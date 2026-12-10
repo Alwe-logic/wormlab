@@ -71,6 +71,7 @@
   import { busyText, byId, examples, h, setStatus } from '../lib/dom';
   import { recordOrdinal } from '../lib/hiscore';
   import { onLang, tr } from '../lib/i18n';
+  import { onNotation, prepare, show as inNotation, shownEl } from '../lib/notation';
   import { bars, bracketDepth, fmtCount, lengthChart, nest, nestTree, wormTree, type BracketParts, type WormNode } from '../lib/charts';
   import { renderTex, texBlock } from '../lib/latex';
 
@@ -87,6 +88,8 @@
     text?: string;
     /** RC_BI の battle では o(A) を係数つき ϑ 表記で（研究中。計算できなければ null で、理由は ordinal_note） */
     ordinal?: string | null;
+    /** RC_BI の battle：o(A) の Veblen 表記（Γ₀ 以上は ψ）。選んだ標準形に書き換えて見せる */
+    ordinal_veblen?: string | null;
     ordinal_note?: string | null;
     size?: number;
     /** 式の LaTeX（長すぎると null） */
@@ -340,7 +343,14 @@
       if (st.ordinal) {
         ordCell.replaceChildren(
           h('span', { class: 'mono' }, `o(A) = ${st.ordinal}`),
-          h('span', { class: 'muted' }, tr('（係数つき ϑ 表記・研究中）', ' (coefficient θ notation; research in progress)')),
+          ...(st.ordinal_veblen ? [h('span', { class: 'mono' }, '  = '), shownEl(st.ordinal_veblen, 'span', 'mono')] : []),
+          h(
+            'span',
+            { class: 'muted' },
+            st.ordinal_veblen
+              ? tr('（係数つき ϑ 表記・研究中。右は Veblen 表記、Γ₀ 以上は ψ）', ' (coefficient θ notation, research in progress; right: Veblen notation, ψ from Γ₀ on)')
+              : tr('（係数つき ϑ 表記・研究中）', ' (coefficient θ notation; research in progress)'),
+          ),
         );
       } else {
         ordCell.textContent =
@@ -360,6 +370,20 @@
     lengthChart(byId('b-chart'), data.steps.map(lengthOf), i, show);
   }
 
+  /** ステップの一覧（RC_BI では o(A) も。Veblen 表記は選んだ標準形で） */
+  function fillList() {
+    if (!data) return;
+    if (data.kind === 'rcbi') prepare(data.steps.map((s) => s.ordinal_veblen ?? '').filter((x) => x));
+    byId('b-list').replaceChildren(
+      ...data.steps.map((s) => {
+        if (data?.kind !== 'rcbi') return h('li', {}, s.ordinal ?? s.text ?? '');
+        if (!s.ordinal) return h('li', {}, s.text ?? '');
+        const o = s.ordinal_veblen ? `${s.ordinal} = ${inNotation(s.ordinal_veblen)}` : s.ordinal;
+        return h('li', {}, `${s.text}   [o = ${o}]`);
+      }),
+    );
+  }
+
   function stop() {
     if (timer !== undefined) window.clearInterval(timer);
     timer = undefined;
@@ -377,7 +401,8 @@
       const n = Math.min(2000, Math.max(1, Number(limit.value) || 200));
       runInput = input.value;
       data = await call<BattleJson>((api) => api.battle(kind.value, runInput, n));
-      if (data.kind !== 'rcbi') recordOrdinal(data.steps[0]?.ordinal, 'battle');
+      // RC_BI の battle は o(A) の Veblen 表記で
+      recordOrdinal(data.kind === 'rcbi' ? data.steps[0]?.ordinal_veblen : data.steps[0]?.ordinal, 'battle');
       viewCache = new Map();
       const steps = data.steps.length - 1;
       const end = data.finished
@@ -392,12 +417,7 @@
       const first = data.kind === 'worm' && !data.steps[0]?.letters ? wormViewOf(0) : null;
       wormMax = first ? Math.max(1, treeMax(first.tree)) : 1;
       bracketMax = data.kind === 'bracket' ? Math.max(1, ...data.steps.map((s) => bracketDepth(s.text ?? ''))) : 1;
-      const list = byId('b-list');
-      list.replaceChildren(
-        ...data.steps.map((s) =>
-          h('li', {}, data?.kind === 'rcbi' ? (s.ordinal ? `${s.text}   [o = ${s.ordinal}]` : (s.text ?? '')) : (s.ordinal ?? s.text ?? '')),
-        ),
-      );
+      fillList();
       result.hidden = false;
       const t = data.latex_table;
       byId('b-tex').replaceChildren(
@@ -461,5 +481,11 @@
     fillExamples();
     if (ran) run(Number(slider.value));
     else play.textContent = playLabel();
+  });
+  // 標準形の切り替え：RC_BI の o(A) の Veblen 表記を描き直す（計算はし直さない）
+  onNotation(() => {
+    if (data?.kind !== 'rcbi') return;
+    fillList();
+    show(Number(slider.value));
   });
 </script>

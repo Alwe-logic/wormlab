@@ -27,7 +27,7 @@
 //!   wormlab bifs "<2>_2 T" [k]       式の形（零・後続・極限）と基本列 (A)_1..k（Def 4.6）
 //!   wormlab bibattle "<1>_2 T" [上限] RC_BI の式の battle（後続なら直前、極限なら (A)_{k+1}）
 //!   wormlab birank "<2>_2 <2>_3 T"   W_BI の式の位置 o(A) を係数つき ϑ 表記で（研究中。--json 可）
-//!   wormlab biwitness "ϑ(Ω^2)"       位置 t の代表の式 B(t)（共有した部分式に名前を付けて）
+//!   wormlab biwitness "ϑ(Ω^2)"       位置 t の代表の式 B(t)（共有した部分式に名前を付けて。t は Veblen 表記でも）
 //!   wormlab fs "ε_0" [k]             標準の基本列 α[0..k] と、worm が作る列の比較
 //!   wormlab hardy "ω^2" 10           Hardy 関数 H_α(n) と急増加関数 f_α(n)
 //!   wormlab blen "ω^2 + ω"           worm battle と標準 battle の長さ
@@ -873,7 +873,8 @@ fn run(args: &[String]) -> Result<(), String> {
                 return Ok(());
             }
             println!("A = {}", v.formula);
-            match &v.cnf {
+            // Veblen 表記（ε₀ 未満なら Cantor 標準形と同じ書き方、Γ₀ 以上は ψ）
+            match v.veblen.as_ref().or(v.cnf.as_ref()) {
                 Some(c) => println!("o(A) = {}  = {c}", v.value),
                 None => println!("o(A) = {}", v.value),
             }
@@ -889,13 +890,14 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         [cmd, a] if cmd == "biwitness" => {
-            let t = rcbi_theta::parse(a)?;
+            // ϑ 表記でも Veblen 表記（ψ(Ω) など）でもよい
+            let t = rcbi_theta::parse_any(a)?;
             let v = rcbi_theta::Theta::new().witness_view(&t)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?);
                 return Ok(());
             }
-            match &v.cnf {
+            match v.veblen.as_ref().or(v.cnf.as_ref()) {
                 Some(c) => println!("t = {}  = {c}", v.value),
                 None => println!("t = {}", v.value),
             }
@@ -1226,7 +1228,7 @@ const USAGE: &str = "使い方:
   wormlab bifs   <式> [k]          式の形と基本列 (A)_1..k
   wormlab bibattle <式> [上限]     RC_BI の式の battle
   wormlab birank <式>              W_BI の式の位置 o(A) を係数つき ϑ 表記で（列挙の探索と上界の降下。--json 可。研究中）
-  wormlab biwitness <ϑ 表記>       位置 t の代表の式 B(t)（共有した部分式に名前を付けて。--json 可）
+  wormlab biwitness <順序数>       位置 t の代表の式 B(t)（ϑ 表記か Veblen 表記。共有した部分式に名前を付けて。--json 可）
   wormlab bbattle <括弧語> [上限]  括弧語の battle
   wormlab thm52  <m>               ATR₀ から独立な命題（Thm 52）の出発点 a'_m
   wormlab fs     <順序数> [k]      標準の基本列 α[0..k] と worm が作る列

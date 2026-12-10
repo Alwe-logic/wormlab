@@ -13,7 +13,7 @@ const EN = {
   lead:
     "Rewrites ordinals in Veblen notation, as worms (with ordinal letters) and as bracket words. Whichever form you enter, you get the normal form of the same ordinal. Numbers beyond Γ₀ can be written with Ω and the collapsing function ψ of Worms and spiders, as in <span class='mono'>ψ(ε_(Ω + 1))</span>, or as impredicative worms with Ω as a letter, as in <span class='mono'>((()))Ω</span>. Wherever an ordinal is asked for (worm letters included), you can also type an expression such as <span class='mono'>ψ(Ω^Ω)</span>, <span class='mono'>ε_0·ω</span> or <span class='mono'>(ω + 1)^2</span>; it is computed to normal form, with the same syntax as the expression card below.",
   theta:
-    "Normal forms of the coefficient θ notation, e.g. <span class='mono'>ϑ(Ω^2)</span>, <span class='mono'>ϑ(Ω·2 + ϑ(1))</span> (<span class='mono'>ω</span>, <span class='mono'>ω^x</span> and <span class='mono'>eps(x)</span> also work): ϑ(1) = ω, ϑ(Ω) = ε₀, ϑ(Ω·2) = φ₂(0), ϑ(Ω²) = Γ₀. The representative B(t) is the W_BI formula at position t, built by finite recursion on the syntax of t; written as a tree it can be exponentially large, so subformulas used more than once get names X₁, X₂, …",
+    "Normal forms of the coefficient θ notation, e.g. <span class='mono'>ϑ(Ω^2)</span>, <span class='mono'>ϑ(Ω·2 + ϑ(1))</span> (<span class='mono'>ω</span>, <span class='mono'>ω^x</span> and <span class='mono'>eps(x)</span> also work, and so does Veblen notation such as <span class='mono'>ψ(Ω)</span> or <span class='mono'>φ(2, 0)</span>): ϑ(1) = ω, ϑ(Ω) = ε₀, ϑ(Ω·2) = φ₂(0), ϑ(Ω²) = Γ₀ = ψ(0). The representative B(t) is the W_BI formula at position t, built by finite recursion on the syntax of t; written as a tree it can be exponentially large, so subformulas used more than once get names X₁, X₂, …",
   rcbi:
     "A &lt;¹₁ B means “B ⊢ ⟨1⟩₁A”. Closed formulas without ∇ are well-ordered by this order and reach up to the Bachmann–Howard ordinal. Syntax: <span class='mono'>&lt;1&gt;_2</span> = ⟨1⟩₂, <span class='mono'>&lt;2&gt;_3</span> = ⟨2⟩₃, <span class='mono'>D</span> = ↓, <span class='mono'>T</span> = ⊤.",
 };
@@ -114,10 +114,10 @@ const EN = {
     <div id="r-info"></div>
     <h3 style="margin:18px 0 6px;font-size:15px" data-en="θ notation → representative formula (research)">ϑ 表記 → 代表の式（研究中）</h3>
     <p class="muted" style="margin:0 0 8px;font-size:13px" data-en-html={EN.theta}>
-      係数つき ϑ 表記の標準形を <span class="mono">ϑ(Ω^2)</span>・<span class="mono">ϑ(Ω·2 + ϑ(1))</span> のように書きます（<span class="mono">ω</span>・<span class="mono">ω^x</span>・<span class="mono">eps(x)</span> も使えます）。ϑ(1) = ω、ϑ(Ω) = ε₀、ϑ(Ω·2) = φ₂(0)、ϑ(Ω²) = Γ₀。代表 B(t) は位置 t の W_BI の式で、t の構文の有限の再帰で作ります。木として書くと指数的に大きくなることがあるので、2 回以上使う部分式には X₁, X₂, … と名前を付けます。
+      係数つき ϑ 表記の標準形を <span class="mono">ϑ(Ω^2)</span>・<span class="mono">ϑ(Ω·2 + ϑ(1))</span> のように書きます（<span class="mono">ω</span>・<span class="mono">ω^x</span>・<span class="mono">eps(x)</span> も使えます。<span class="mono">ψ(Ω)</span>・<span class="mono">φ(2, 0)</span> のような Veblen 表記でも入れられます）。ϑ(1) = ω、ϑ(Ω) = ε₀、ϑ(Ω·2) = φ₂(0)、ϑ(Ω²) = Γ₀ = ψ(0)。代表 B(t) は位置 t の W_BI の式で、t の構文の有限の再帰で作ります。木として書くと指数的に大きくなることがあるので、2 回以上使う部分式には X₁, X₂, … と名前を付けます。
     </p>
     <div class="controls">
-      <input type="text" id="r-t" value="ϑ(Ω^Ω)" aria-label="ϑ 表記の標準形" data-en-aria-label="θ normal form" />
+      <input type="text" id="r-t" value="ϑ(Ω^Ω)" aria-label="ϑ 表記か Veblen 表記の順序数" data-en-aria-label="Ordinal in θ or Veblen notation" />
       <button id="r-wit" type="button" data-en="Representative B(t)">代表 B(t)</button>
     </div>
     <div class="examples" id="r-t-examples"></div>
@@ -130,7 +130,7 @@ const EN = {
   import { call, nextFrame } from '../lib/wasm';
   import { busyText, byId, exampleButtons, examples, exploreOrdinal, h, setStatus } from '../lib/dom';
   import { recordOrdinal } from '../lib/hiscore';
-  import { onLang, tr } from '../lib/i18n';
+  import { lang, onLang, tr } from '../lib/i18n';
   import { texBlock } from '../lib/latex';
   import { fallbackLine, notation, notationName, onNotation, prepare, show, shownEl } from '../lib/notation';
 
@@ -201,7 +201,7 @@ const EN = {
     ['<1>_1 <1>_1 T', '<1>_2 T'],
     ['<2>_3 T', '<2>_2 <2>_2 T'],
   ];
-  const THETA_TERMS = ['ϑ(Ω^Ω)', 'ϑ(Ω)', 'ϑ(Ω·2)', 'ϑ(Ω^2)', 'ϑ(1) + 1', 'ϑ(Ω) + ϑ(1)', 'ϑ(Ω·ϑ(1) + ϑ(Ω·ϑ(2)))', 'ϑ(ϑ(2)·3)·4'];
+  const THETA_TERMS = ['ϑ(Ω^Ω)', 'ϑ(Ω)', 'ϑ(Ω·2)', 'ϑ(Ω^2)', 'ϑ(1) + 1', 'ϑ(Ω) + ϑ(1)', 'ϑ(Ω·ϑ(1) + ϑ(Ω·ϑ(2)))', 'ϑ(ϑ(2)·3)·4', 'ψ(Ω)', 'ψ(Ω + 1)'];
   const RCBI_FORMS = ['<2>_2<2>_3 T', '<1>_2 T', 'D T', '<2>_2 T', 'D <1>_2 T', '<1>_2 T & <1>_1 <1>_1 T', '<1>_1 <1>_1 T & <1>_1 T', 'T & T'];
 
   const kind = byId<HTMLSelectElement>('o-kind');
@@ -426,26 +426,42 @@ const EN = {
     simplified_tree_size?: number;
     simplified?: string | null;
     latex?: string;
+    /** Veblen 表記（Γ₀ 以上は ψ）。選んだ標準形に書き換えて見せる */
+    veblen?: string | null;
   }
   interface Rank {
     formula: string;
     value: string;
     latex: string;
     cnf: string | null;
+    /** Veblen 表記（Γ₀ 以上は ψ）。選んだ標準形に書き換えて見せる */
+    veblen?: string | null;
     method: 'search' | 'fast';
     comparisons: number;
     chain: string[] | null;
     witness: Witness;
   }
 
+  /** 計算した o(A)（標準形や言語を切り替えて出し直すときに、計算し直さない） */
+  const ranks = new Map<string, Rank>();
+
   /** o(A) を計算する（古い wasm なら null）。 */
   async function rankOf(formula: string): Promise<Rank | null> {
-    return call<Rank | null>((api) => (api.rcbi_rank ? api.rcbi_rank(formula) : 'null'));
+    const k = `${lang()}|${formula}`;
+    const hit = ranks.get(k);
+    if (hit) return hit;
+    const r = await call<Rank | null>((api) => (api.rcbi_rank ? api.rcbi_rank(formula) : 'null'));
+    if (r) {
+      if (ranks.size > 200) ranks.clear();
+      ranks.set(k, r);
+    }
+    return r;
   }
 
-  /** o(A) の値（ε₀ 未満なら Cantor 標準形も）。 */
-  function rankText(r: Rank): string {
-    return r.cnf ? `${r.value}  = ${r.cnf}` : r.value;
+  /** ϑ 表記の値と、Veblen 表記（選んだ標準形で。なければ ε₀ 未満の Cantor 標準形）を 1 行に。 */
+  function ordinalLine(prefix: string, value: string, veblen: string | null | undefined, cnf: string | null): HTMLElement {
+    if (veblen) return h('div', { class: 'mono' }, `${prefix}${value}  = `, shownEl(veblen));
+    return h('div', { class: 'mono' }, cnf ? `${prefix}${value}  = ${cnf}` : `${prefix}${value}`);
   }
 
   function methodText(r: Rank): string {
@@ -465,18 +481,20 @@ const EN = {
     const box = byId('r-ranks');
     box.textContent = tr('o(A)・o(B) を計算中…', 'computing o(A) and o(B)…');
     await nextFrame();
-    const one = async (label: string, f: string) => {
+    const one = async (label: string, f: string): Promise<HTMLElement | null> => {
       try {
         const r = await rankOf(f);
-        return r ? `${label} = ${rankText(r)}` : '';
+        return r ? ordinalLine(`${label} = `, r.value, r.veblen, r.cnf) : null;
       } catch (e) {
-        return `${label}: ${e instanceof Error ? e.message : String(e)}`;
+        return h('div', { class: 'mono' }, `${label}: ${e instanceof Error ? e.message : String(e)}`);
       }
     };
-    const parts = [await one('o(A)', a), await one('o(B)', b)].filter((x) => x);
+    const parts = [await one('o(A)', a), await one('o(B)', b)].filter((x): x is HTMLElement => x !== null);
     box.replaceChildren(
-      ...parts.map((x) => h('div', { class: 'mono' }, x)),
-      parts.length ? h('div', {}, tr('係数つき ϑ 表記（研究中）', 'coefficient θ notation (research in progress)')) : '',
+      ...parts,
+      parts.length
+        ? h('div', {}, tr('係数つき ϑ 表記（研究中）と、それを Veblen 表記（Γ₀ 以上は ψ）に直したもの', 'coefficient θ notation (research in progress), converted to Veblen notation (ψ from Γ₀ on)'))
+        : '',
     );
   }
 
@@ -495,7 +513,7 @@ const EN = {
       }
       setStatus(st, '');
       const rows = [
-        row('t', w.cnf ? `${w.value}  = ${w.cnf}` : w.value),
+        row('t', ordinalLine('', w.value, w.veblen, w.cnf)),
         row(tr('大きさ', 'Size'), tr(`木で ${w.tree_size} 節、同じ形をまとめて ${w.dag_size} 節`, `${w.tree_size} nodes as a tree, ${w.dag_size} when equal subformulas are shared`)),
         row(tr('代表 B(t)', 'Representative B(t)'), witnessBody(w)),
       ];
@@ -613,10 +631,11 @@ const EN = {
         if (!k) {
           pending.remove();
         } else {
-          const extra: Node[] = [h('div', { class: 'muted' }, `${methodText(k)}${tr('。係数つき ϑ 表記（研究中）', '; coefficient θ notation (research in progress)')}`)];
+          const extra: Node[] = [h('div', { class: 'muted' }, `${methodText(k)}${tr('。係数つき ϑ 表記（研究中）と、その Veblen 表記（Γ₀ 以上は ψ）', '; coefficient θ notation (research in progress) and its Veblen form (ψ from Γ₀ on)')}`)];
           if (k.chain) extra.push(h('div', { class: 'muted' }, tr('上界の降下：', 'upper bounds: ') + ['h', ...k.chain].join(' > ')));
+          recordOrdinal(k.veblen, 'rcbi');
           pending.replaceWith(
-            row('o(A)', h('div', {}, h('div', { class: 'mono' }, rankText(k)), ...extra)),
+            row('o(A)', h('div', {}, ordinalLine('', k.value, k.veblen, k.cnf), ...extra)),
             row(tr('代表 B(o(A))', 'Representative B(o(A))'), witnessBody(k.witness)),
           );
         }
@@ -639,5 +658,9 @@ const EN = {
   onNotation(() => {
     if (shown.has(run)) run();
     if (shown.has(compare)) compare();
+    // RC_BI の o(A) の Veblen 表記（o(A) は覚えてあるので計算し直さない）
+    if (shown.has(rcbiCompare)) rcbiCompare();
+    if (shown.has(rcbiInfo)) rcbiInfo();
+    if (shown.has(thetaWitness)) thetaWitness();
   });
 </script>

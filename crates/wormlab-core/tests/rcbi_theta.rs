@@ -7,6 +7,7 @@
 //! - 順向きの方法（列挙の探索・第 5 節の降下・上から組み立てる探索）が一致する
 //! - 基本列 α[n] は単調増加で α 未満、列挙した範囲で α に共終
 //! - 比べるための簡約（吸収の規則で連言の成分を消す）は元の式と ⊣⊢（ランダムな式と代表で）
+//! - Veblen 表記（Γ₀ 以上は Worms and spiders の ψ）への換算は順序を保ち、逆向きの換算と往復して戻る
 
 use std::cmp::Ordering;
 use std::fmt::Write;
@@ -14,6 +15,7 @@ use wormlab_core::rcbi::{self, Formula};
 use wormlab_core::rcbi_order;
 use wormlab_core::rcbi_theta::{self, Enumerate, Theta, W};
 use wormlab_core::worm::Worm;
+use wormlab_core::{arith, Veblen};
 
 /// 【Rust メモ】`fmt::Write` を実装すると、`write!` で文字列を作らずに直接ハッシュへ流し込める。
 struct Fnv {
@@ -317,4 +319,131 @@ fn ordinals_and_parser() {
     assert_eq!(rcbi_theta::to_cnf(&p("ϑ(ϑ(1))")).unwrap().to_string(), "ω^ω");
     assert!(rcbi_theta::to_cnf(&p("ϑ(Ω)")).is_none());
     assert_eq!(p("ϑ(Ω^2·ϑ(1)) + 3").to_latex(), "\\vartheta(\\Omega^{2} \\cdot \\vartheta(1)) + 3");
+}
+
+/// Veblen 表記への換算の目印の値。
+#[test]
+fn veblen_landmarks() {
+    let p = |s: &str| rcbi_theta::parse(s).unwrap();
+    let cases = [
+        ("ϑ(ϑ(1))", "ω^ω"),
+        ("ϑ(Ω)", "ε_0"),
+        ("ϑ(Ω + 1)", "ε_1"),
+        ("ϑ(Ω·2)", "φ(2, 0)"),
+        ("ϑ(Ω·ϑ(1))", "φ(ω, 0)"),
+        ("ϑ(Ω + ϑ(Ω·2))", "ε_(φ(2, 0) + 1)"),
+        ("ϑ(Ω^2)", "ψ(0)"),
+        // ϑ は不動点を飛ばす：φ(Γ₀, 0) = Γ₀ なので ϑ(Ω·Γ₀) は次の φ(Γ₀, 1)
+        ("ϑ(Ω·ϑ(Ω^2))", "φ(ψ(0), 1)"),
+        ("ϑ(Ω + ϑ(Ω^2))", "ε_(ψ(0) + 1)"),
+        ("ϑ(Ω^2 + 1)", "ψ(1)"),
+        ("ϑ(Ω^2 + Ω)", "ψ(Ω)"),
+        // ϑ(Ω² + Ω + b) は Γ の不動点を数える（ψ では Ω の倍数）
+        ("ϑ(Ω^2 + Ω + 1)", "ψ(Ω·2)"),
+        ("ϑ(Ω^2 + ϑ(Ω^2 + Ω))", "ψ(Ω + 1)"),
+        ("ϑ(Ω^2 + ϑ(Ω^2 + Ω)·2)", "ψ(Ω + ψ(Ω))"),
+        // 段 q の点は ψ(Ω^q·γ)：ϑ(Ω² + Ω·2) = ψ(Ω²)、ϑ(Ω²·2) = ψ(Ω^Ω)、ϑ(Ω^Ω) = ψ(Ω^{Ω^Ω})
+        ("ϑ(Ω^2 + Ω·2)", "ψ(ω^(Ω·2))"),
+        ("ϑ(Ω^2·2)", "ψ(ω^ω^(Ω·2))"),
+        ("ϑ(Ω^Ω)", "ψ(ω^ω^ω^(Ω·2))"),
+    ];
+    for (t, v) in cases {
+        let got = rcbi_theta::to_veblen(&p(t)).expect(t);
+        assert_eq!(got.to_string(), v, "{t}");
+        assert_eq!(rcbi_theta::from_veblen(&got).unwrap(), p(t), "{v}");
+    }
+    // 引数が大きな可算の係数を持つとき：ϑ(Ω² + Ω·L)（L = ϑ(Ω^Ω)）は ψ(Ω^{Ω^Ω} + Ω^L)
+    let l = rcbi_theta::to_veblen(&p("ϑ(Ω^Ω)")).unwrap();
+    let om = Veblen::big_omega();
+    let big = arith::pow(&om, &arith::pow(&om, &om).unwrap()).unwrap();
+    let expect = Veblen::psi(arith::add(&big, &arith::pow(&om, &l).unwrap()).unwrap());
+    assert_eq!(rcbi_theta::to_veblen(&p("ϑ(Ω^2 + Ω·ϑ(Ω^Ω))")).unwrap(), expect);
+    // どちらの表記でも読める
+    assert_eq!(rcbi_theta::parse_any("ψ(Ω)").unwrap(), p("ϑ(Ω^2 + Ω)"));
+    assert_eq!(rcbi_theta::parse_any("ε_0 + 1").unwrap(), p("ϑ(Ω) + 1"));
+    for bad in ["Ω", "ψ(ε_(Ω + 1))", "x"] {
+        assert!(rcbi_theta::parse_any(bad).is_err(), "{bad}");
+    }
+}
+
+/// ϑ 表記の項：換算は順序を保ち、逆向きの換算で元に戻る。ε₀ 未満は Cantor 標準形と一致。
+#[test]
+fn veblen_conversion_of_enumerated_terms() {
+    let mut terms: Vec<_> = Enumerate::new().take(4000).collect();
+    terms.sort();
+    let mut last: Option<Veblen> = None;
+    let mut above = 0;
+    for t in &terms {
+        let v = rcbi_theta::to_veblen(t).unwrap_or_else(|| panic!("換算できない：{t}"));
+        if let Some(w) = &last {
+            assert!(*w < v, "順序が保たれない：{w} と {v}（{t}）");
+        }
+        if v >= Veblen::psi(Veblen::zero()) {
+            above += 1;
+        }
+        if let Some(o) = rcbi_theta::to_cnf(t) {
+            assert_eq!(v.to_cnf(), Some(o), "{t}");
+        }
+        assert_eq!(rcbi_theta::from_veblen(&v).as_ref(), Ok(t), "{v}");
+        last = Some(v);
+    }
+    assert!(above > 1000, "Γ₀ 以上の項が少ない：{above}");
+}
+
+/// でたらめに作った Veblen 表記の項（ψ の引数は [`Veblen::psi`] が正規形に直す）：ϑ 表記にして戻すと元の項。
+/// 逆向きの換算が全射なので、換算は 2 つの表記の間の順序を保つ全単射、つまり値を変えない。
+#[test]
+fn veblen_conversion_of_random_terms() {
+    struct Rng(u64);
+    impl Rng {
+        fn below(&mut self, k: u64) -> u64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (self.0 >> 33) % k
+        }
+    }
+    fn countable(r: &mut Rng, d: u32) -> Option<Veblen> {
+        if d == 0 {
+            return Some(Veblen::nat(1 + r.below(3)));
+        }
+        Some(match r.below(6) {
+            0 => Veblen::nat(r.below(4)),
+            1 => Veblen::omega_pow(countable(r, d - 1)?),
+            2 => Veblen::phi(countable(r, d - 1)?, countable(r, d - 1)?),
+            3 | 4 => Veblen::psi(argument(r, d - 1)?),
+            _ => arith::add(&countable(r, d - 1)?, &countable(r, d - 1)?).ok()?,
+        })
+    }
+    // ε_{Ω+1} 未満の数（Ω の有限段の冪まで）
+    fn argument(r: &mut Rng, d: u32) -> Option<Veblen> {
+        let om = Veblen::big_omega();
+        if d == 0 {
+            return Some(if r.below(2) == 0 { om } else { Veblen::nat(r.below(3)) });
+        }
+        Some(match r.below(7) {
+            0 => om,
+            1 => arith::add(&argument(r, d - 1)?, &countable(r, d - 1)?).ok()?,
+            2 => arith::add(&argument(r, d - 1)?, &argument(r, d - 1)?).ok()?,
+            3 => arith::mul(&om, &countable(r, d - 1)?).ok()?,
+            4 => arith::pow(&om, &countable(r, d - 1)?).ok()?,
+            5 => arith::pow(&om, &argument(r, d - 1)?).ok()?,
+            _ => countable(r, d - 1)?,
+        })
+    }
+    let mut r = Rng(12345);
+    let mut done: Vec<(Veblen, rcbi_theta::TOrd)> = Vec::new();
+    let mut psis = 0;
+    for _ in 0..3000 {
+        let Some(x) = countable(&mut r, 5) else { continue };
+        let t = rcbi_theta::from_veblen(&x).unwrap_or_else(|e| panic!("{x}: {e}"));
+        assert_eq!(rcbi_theta::to_veblen(&t).as_ref(), Some(&x), "{x} → {t}");
+        if x >= Veblen::psi(Veblen::zero()) {
+            psis += 1;
+        }
+        // 近くで作った項と、順序が両方の表記で同じ
+        for (y, s) in done.iter().rev().take(20) {
+            assert_eq!(x.cmp(y), t.cmp(s), "{x} と {y}");
+        }
+        done.push((x, t));
+    }
+    assert!(psis > 1500, "ψ を含む項が少ない：{psis}");
 }

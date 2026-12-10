@@ -36,7 +36,10 @@
 //! 上限つきで RC_BI の式に直す。
 
 use crate::i18n::tr;
+use crate::arith;
+use crate::latex::ToLatex;
 use crate::rcbi::{Formula, Model, Rank};
+use crate::veblen::Veblen;
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap};
@@ -2667,6 +2670,282 @@ const MAX_ITER: usize = 64;
 
 
 // ----------------------------------------------------------------------
+// Veblen 表記・Worms and spiders の ψ への換算
+// ----------------------------------------------------------------------
+//
+// RW の ϑ（係数つき）と wormlab の Veblen 表記（2 変数の φ と、Ω・ψ。ψ は Worms and spiders Def 6.19、
+// ψ(0) = Γ₀）の対応：
+//
+//   Γ₀ 未満（u < Ω²）：ϑ(Ω·a + b) = φ(a, h(b))
+//     h は「φ(a, ·) の不動点でない x ≥ x₀」を小さい順に数える添字（x₀ は a が強臨界数なら 1、ほかは 0）：
+//     y = x₀ + b、y が「φ(a, ·) の不動点 F + 有限」の形なら y + 1（ϑ(Ω·Γ₀) = φ(Γ₀, 1)、ϑ(Ω + Γ₀) = ε_{Γ₀+1}）
+//
+//   Γ₀ 以上（u = Ω² + Ω·q + b、b は可算）：ϑ(u) = ψ(ξ)
+//     ϑ(Ω² + Ω·q + ·) は「段 q の点」（段 q' < q のすべての関数で閉じた強臨界数で q^* より大きいもの）を
+//     数える Veblen 型の関数、ψ のほうでは段 q の点は D = Ω^q で割り切れる正規形の ξ の ψ(ξ)。
+//     P = ψ(Z_P) を q の係数に現れる最大の ψ、F = ψ(Z_F) を b 以下で最大の段 q + 1 の点（D·Ω | Z_F、Z_F > Z_P）として
+//       F があるとき：b = F + δ なら ξ = Z_F + D·(δ + 1)（δ が有限）、Z_F + D·δ（δ が無限）
+//       ないとき　　：ξ = D·(γ₀ + b)（γ₀ = (Z_P ÷ D) + 1、P がなければ q ≥ 1 で 1、q = 0 で 0）
+//     例：ϑ(Ω² + Ω + 1) = ψ(Ω·2)、ϑ(Ω²·2) = ψ(Ω^Ω)、ϑ(Ω^Ω) = ψ(Ω^{Ω^Ω})、ϑ(Ω² + ψ(Ω)) = ψ(Ω + 1)
+//
+// どちらの表記も Bachmann–Howard 順序数未満の数をちょうど 1 回ずつ表すので、順序を保つ全単射なら値も一致する。
+// 検査：ϑ の比較と Veblen の比較が一致すること、逆向きの換算（[`from_veblen`]）と往復して元に戻ること
+// （ϑ の項からも、でたらめに作った Veblen 表記の項からも）、ε₀ 未満で Cantor 標準形と一致すること。
+
+/// ϑ 表記の数を Veblen 表記（Ω・ψ を含む）に。途中の計算が大きくなりすぎたら `None`。
+pub fn to_veblen(t: &TOrd) -> Option<Veblen> {
+    let mut out = Veblen::zero();
+    for (u, m) in t.terms() {
+        out = arith::add(&out, &principal_to_veblen(u)?.mul_nat(*m)).ok()?;
+    }
+    Some(out)
+}
+
+/// 単独の主項 ϑ(u) の値。
+fn principal_to_veblen(u: &TArg) -> Option<Veblen> {
+    let two = count(nat(2));
+    let lead = u.terms().first().map(|(e, _)| e.clone()).unwrap_or_default();
+    if lead < two {
+        // u = Ω·a + b
+        let (mut a, mut b) = (TOrd::zero(), TOrd::zero());
+        for (e, c) in u.terms() {
+            if e.is_zero() {
+                b = c.clone();
+            } else {
+                a = c.clone();
+            }
+        }
+        let av = to_veblen(&a)?;
+        let bv = to_veblen(&b)?;
+        let x0 = if Veblen::phi(av.clone(), Veblen::zero()) == av { 1 } else { 0 };
+        let mut y = arith::add(&Veblen::nat(x0), &bv).ok()?;
+        let (head, _) = y.split_nat();
+        if let Some((qa, _)) = head.phi_parts()
+            && qa > av
+        {
+            y = arith::add(&y, &Veblen::one()).ok()?;
+        }
+        return Some(Veblen::phi(av, y));
+    }
+    // u = Ω² + v、v = Ω·q + b（b は可算）。Ω² の係数が無限なら −Ω² + u = u
+    let mut terms = u.terms().to_vec();
+    if terms[0].0 == two
+        && let Some(n) = terms[0].1.as_nat()
+    {
+        if n == 1 {
+            terms.remove(0);
+        } else {
+            terms[0].1 = nat(n - 1);
+        }
+    }
+    let (q, b) = arg_div_omega(&TArg::from(terms));
+    let qv = arg_to_veblen(&q)?;
+    let bv = to_veblen(&b)?;
+    let om = Veblen::big_omega();
+    // D = Ω^q = ω^{Ω·q}、D·Ω = ω^{Ω·(q+1)}
+    let d_exp = arith::mul(&om, &qv).ok()?;
+    let d = Veblen::omega_pow(d_exp.clone());
+    let dd_exp = arith::mul(&om, &(qv.clone() + Veblen::one())).ok()?;
+    // P = q の中で最大の ψ(Z_P)（q^* 以下で最大の強臨界数）
+    let zp = qv.max_k();
+    // F = b 以下で最大の「段 q + 1 の点」ψ(Z_F)（D·Ω で割り切れる Z_F > Z_P）
+    let zf = bv.max_k().and_then(|y| {
+        let z = arith::mul(&Veblen::omega_pow(dd_exp.clone()), &div_omega_power(&y, &dd_exp)?).ok()?;
+        (!z.is_zero() && zp.as_ref().is_none_or(|p| z > *p)).then_some(z)
+    });
+    let xi = match zf {
+        Some(zf) => {
+            if !zf.in_c(&zf) {
+                return None;
+            }
+            // b = F + δ：ξ = Z_F + D·(δ + 1)（δ が有限のとき、ϑ は不動点を飛ばす）、D·δ（δ が無限のとき）
+            let delta = Veblen::psi(zf.clone()).sub_left(&bv)?;
+            let delta = if delta.is_finite() { delta + Veblen::one() } else { delta };
+            arith::add(&zf, &arith::mul(&d, &delta).ok()?).ok()?
+        }
+        None => {
+            // 段 q の点の最初は D·γ₀（γ₀ は D·γ₀ > Z_P となる最小の数、q = 0 なら 0）
+            let g0 = match &zp {
+                Some(p) => div_omega_power(p, &d_exp)? + Veblen::one(),
+                None if qv.is_zero() => Veblen::zero(),
+                None => Veblen::one(),
+            };
+            arith::mul(&d, &arith::add(&g0, &bv).ok()?).ok()?
+        }
+    };
+    if !xi.in_c(&xi) {
+        return None;
+    }
+    Some(Veblen::psi(xi))
+}
+
+/// v = Ω·q + b（b < Ω）と分ける。Ω^e·c ↦ Ω^{−1+e}·c（e ≥ 1）。
+fn arg_div_omega(v: &TArg) -> (TArg, TOrd) {
+    let mut q = Vec::new();
+    let mut b = TOrd::zero();
+    for (e, c) in v.terms() {
+        if e.is_zero() {
+            b = c.clone();
+            continue;
+        }
+        // −1 + e：有限なら 1 引く、無限ならそのまま
+        let e1 = match e.terms() {
+            [(z, n)] if z.is_zero() && n.as_nat().is_some() => {
+                let n = n.as_nat().unwrap_or(1);
+                if n == 1 { TArg::from(Vec::new()) } else { count(nat(n - 1)) }
+            }
+            _ => e.clone(),
+        };
+        q.push((e1, c.clone()));
+    }
+    (TArg::from(q), b)
+}
+
+/// ω^e·γ ≤ z となる最大の γ（z = Σ ω^{z_i}·k_i なら Σ_{z_i ≥ e} ω^{−e + z_i}·k_i）。
+fn div_omega_power(z: &Veblen, e: &Veblen) -> Option<Veblen> {
+    let mut out = Veblen::zero();
+    for (zi, k) in z.cnf() {
+        if zi < *e {
+            break;
+        }
+        out = arith::add(&out, &Veblen::omega_pow(e.sub_left(&zi)?).mul_nat(k)).ok()?;
+    }
+    Some(out)
+}
+
+/// Veblen 表記（Ω・ψ を含む、Bachmann–Howard 順序数未満の可算順序数）から ϑ 表記へ（[`to_veblen`] の逆）。
+/// 主項ごとに、[`to_veblen`] の式を逆にたどる。
+pub fn from_veblen(v: &Veblen) -> Res<TOrd> {
+    if !v.is_countable() {
+        return Err(tr("可算順序数を入れてください", "please enter a countable ordinal").to_string());
+    }
+    let mut out = TOrd::zero();
+    for (p, k) in v.principal_terms() {
+        let u = principal_from_veblen(&p)?;
+        out = plus(&out, &TOrd::from(vec![(u, k)]));
+    }
+    Ok(out)
+}
+
+/// ϑ 表記か Veblen 表記（φ・ε・Ω・ψ など、[`Veblen`] の書き方）の可算順序数を読む。
+/// ϑ 表記として読めなければ Veblen 表記として読み、[`from_veblen`] で ϑ 表記にする。
+pub fn parse_any(src: &str) -> Res<TOrd> {
+    match parse(src) {
+        Ok(t) => Ok(t),
+        Err(e) => match src.parse::<Veblen>() {
+            Ok(v) => from_veblen(&v),
+            Err(_) => Err(e),
+        },
+    }
+}
+
+fn veblen_err(v: &Veblen) -> String {
+    format!("{} {v}", tr("ϑ 表記に換算できません：", "cannot be converted to θ notation:"))
+}
+
+/// 可算の主項 p について ϑ(u) = p となる u。
+fn principal_from_veblen(p: &Veblen) -> Res<TArg> {
+    if let Some(xi) = p.as_psi() {
+        return psi_from_veblen(xi);
+    }
+    let (a, y) = p.phi_parts().ok_or_else(|| veblen_err(p))?;
+    // φ(a, y) = ϑ(Ω·a + b)：y = x₀ + b（y が「φ(a, ·) の不動点 + 有限」ならさらに + 1）を逆に
+    let fixed = y.split_nat().0.phi_parts().is_some_and(|(qa, _)| qa > a);
+    let y = if fixed { y.pred().ok_or_else(|| veblen_err(p))? } else { y };
+    let x0 = if Veblen::phi(a.clone(), Veblen::zero()) == a { 1 } else { 0 };
+    let b = Veblen::nat(x0).sub_left(&y).ok_or_else(|| veblen_err(p))?;
+    Ok(arg_plus(&monomial(count(nat(1)), from_veblen(&a)?), &count(from_veblen(&b)?)))
+}
+
+/// ψ(ξ) = ϑ(Ω² + Ω·q + b) となる引数。ξ = D·γ（D = Ω^q は ξ を割り切る最大の Ω の冪）から q と b を読む。
+fn psi_from_veblen(xi: &Veblen) -> Res<TArg> {
+    let err = || veblen_err(&Veblen::psi(xi.clone()));
+    let om = Veblen::big_omega();
+    // q = （ξ の最後の指数）÷ Ω
+    let qv = div_omega_power(&xi.last_exponent(), &om).ok_or_else(err)?;
+    let d_exp = arith::mul(&om, &qv).map_err(|e| e.to_string())?;
+    let d = Veblen::omega_pow(d_exp.clone());
+    let gamma = div_omega_power(xi, &d_exp).ok_or_else(err)?;
+    // γ = Ω·γ' + δ（δ < Ω）
+    let gamma_hi = arith::mul(&om, &div_omega_power(&gamma, &om).ok_or_else(err)?).map_err(|e| e.to_string())?;
+    let delta = gamma_hi.sub_left(&gamma).ok_or_else(err)?;
+    let zf = arith::mul(&d, &gamma_hi).map_err(|e| e.to_string())?;
+    let zp = qv.max_k();
+    let b = if !gamma_hi.is_zero() && zp.as_ref().is_none_or(|p| zf > *p) {
+        // b = F + δ'（F = ψ(D·Ω·γ')、δ が有限なら δ' = δ − 1）
+        let rest = if delta.is_finite() { delta.pred().ok_or_else(err)? } else { delta };
+        arith::add(&Veblen::psi(zf), &rest).map_err(|e| e.to_string())?
+    } else {
+        let g0 = match &zp {
+            Some(p) => div_omega_power(p, &d_exp).ok_or_else(err)? + Veblen::one(),
+            None if qv.is_zero() => Veblen::zero(),
+            None => Veblen::one(),
+        };
+        g0.sub_left(&gamma).ok_or_else(err)?
+    };
+    if !b.is_countable() {
+        return Err(err());
+    }
+    // u = Ω² + Ω·q + b
+    let q = arg_from_veblen(&qv)?;
+    let omega_q: Vec<(TArg, TOrd)> = q.terms().iter().map(|(e, c)| (one_plus_arg(e), c.clone())).collect();
+    let v = arg_plus(&TArg::from(omega_q), &count(from_veblen(&b)?));
+    Ok(arg_plus(&monomial(count(nat(2)), nat(1)), &v))
+}
+
+/// 1 + e（e が有限ならひとつ増やす、無限ならそのまま）。
+fn one_plus_arg(e: &TArg) -> TArg {
+    if e.is_zero() {
+        return count(nat(1));
+    }
+    match e.terms() {
+        [(z, n)] if z.is_zero() && n.as_nat().is_some() => count(nat(n.as_nat().unwrap_or(0) + 1)),
+        _ => e.clone(),
+    }
+}
+
+/// Veblen 表記の数 x（ε_{Ω+1} 未満）を Ω を底とする標準形 Σ Ω^E·C に（[`arg_to_veblen`] の逆）。
+/// ω^e = Ω^{e ÷ Ω}·ω^{e mod Ω} とまとめ直す。
+fn arg_from_veblen(x: &Veblen) -> Res<TArg> {
+    let om = Veblen::big_omega();
+    let too_big = || tr("ε_{Ω+1} 未満の数だけ換算できます", "only numbers below ε_{Ω+1} can be converted").to_string();
+    let mut groups: Vec<(Veblen, Veblen)> = Vec::new();
+    for (e, k) in x.cnf() {
+        let big = div_omega_power(&e, &om).ok_or_else(too_big)?;
+        if big >= *x {
+            return Err(too_big());
+        }
+        let low = arith::mul(&om, &big).map_err(|e| e.to_string())?.sub_left(&e).ok_or_else(too_big)?;
+        let part = Veblen::omega_pow(low).mul_nat(k);
+        match groups.last_mut() {
+            Some((b, c)) if *b == big => *c = arith::add(c, &part).map_err(|e| e.to_string())?,
+            _ => groups.push((big, part)),
+        }
+    }
+    let mut terms = Vec::new();
+    for (big, c) in groups {
+        terms.push((arg_from_veblen(&big)?, from_veblen(&c)?));
+    }
+    Ok(TArg::from(terms))
+}
+
+/// Ω を底とする標準形 Σ Ω^e·c を Veblen 表記の（非可算の）数に。
+fn arg_to_veblen(u: &TArg) -> Option<Veblen> {
+    let mut out = Veblen::zero();
+    for (e, c) in u.terms() {
+        let cv = to_veblen(c)?;
+        let part = if e.is_zero() {
+            cv
+        } else {
+            let p = arith::pow(&Veblen::big_omega(), &arg_to_veblen(e)?).ok()?;
+            arith::mul(&p, &cv).ok()?
+        };
+        out = arith::add(&out, &part).ok()?;
+    }
+    Some(out)
+}
+
+// ----------------------------------------------------------------------
 // 表示用のまとめ（CLI・Web）
 // ----------------------------------------------------------------------
 
@@ -2679,6 +2958,10 @@ pub struct WitnessView {
     pub value: String,
     /// ε₀ 未満なら Cantor 標準形
     pub cnf: Option<String>,
+    /// Veblen 表記（Γ₀ 以上は Worms and spiders の ψ。[`to_veblen`]）
+    pub veblen: Option<String>,
+    /// その LaTeX
+    pub veblen_latex: Option<String>,
     /// 木として書いたときの節の数（上限を超えたら上限 + 1）
     pub tree_size: u64,
     /// 同じ形をまとめた節の数
@@ -2703,6 +2986,10 @@ pub struct RankView {
     /// LaTeX の o(A)
     pub latex: String,
     pub cnf: Option<String>,
+    /// Veblen 表記（Γ₀ 以上は Worms and spiders の ψ。[`to_veblen`]）
+    pub veblen: Option<String>,
+    /// その LaTeX
+    pub veblen_latex: Option<String>,
     /// 答えを見つけた方法（search：列挙の探索、fast：上から組み立てる探索）
     pub method: Method,
     /// 比べた回数（A と代表 B(t) の <¹₁ 比較）
@@ -2722,9 +3009,12 @@ impl Theta {
         let v = self.simplified(t)?;
         let (defs, top) = w.compact();
         let tree_size = w.tree_size(u64::MAX - 1);
+        let veblen = to_veblen(t);
         Ok(WitnessView {
             value: t.to_string(),
             cnf: to_cnf(t).map(|o| o.to_string()),
+            veblen: veblen.as_ref().map(|v| v.to_string()),
+            veblen_latex: veblen.as_ref().map(|v| v.to_latex()),
             tree_size,
             dag_size: w.dag_size(),
             defs,
@@ -2754,6 +3044,8 @@ impl Theta {
             value: r.value.to_string(),
             latex: r.value.to_latex(),
             cnf: to_cnf(&r.value).map(|o| o.to_string()),
+            veblen: to_veblen(&r.value).map(|v| v.to_string()),
+            veblen_latex: to_veblen(&r.value).map(|v| v.to_latex()),
             method,
             comparisons: r.comparisons,
             chain,

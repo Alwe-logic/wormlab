@@ -3,7 +3,7 @@
 // 最初の表は、理論の Π¹₁ 証明論的順序数 |T|_{Π¹₁}（BI の ψ(ε_{Ω+1}) から RCA₀ の ω^ω まで、9 行と空き 1 行）。
 // RCA₀・PA 以外は RC_BI の論文（arXiv:2610.20115）§6 の値（Cor 6.6：|A*|_{Π¹₁} = ε_{o(A)}）。
 // PRA・EFA のような 1 階の弱い理論は、Π¹₁ と Π⁰₂ のどちらの順序数かで値が変わるので入れない。
-// 順序数電卓・演算・battle で計算した可算な順序数が、大きければ表に入る（同じ大きさなら先の記録が上）。
+// 順序数電卓・演算・battle・RC_BI の o(A) で計算した可算な順序数が、大きければ表に入る（同じ大きさなら先の記録が上）。
 // 1 位を超えると、右上の HI-ORDINAL もその数になる。Ω 以上（数えられない数）は記録にならない。
 //
 // 記録はこのブラウザ（localStorage）にだけ置く。読めない・書けない環境でも、このページの中では動く。
@@ -162,6 +162,7 @@ function render(focus?: number): void {
     arith: tr('演算', 'arithmetic'),
     expr: tr('式', 'expression'),
     battle: 'battle',
+    rcbi: tr('RC_BI の o(A)', 'RC_BI o(A)'),
   };
   const rows = table.map((e, i) => {
     let name: HTMLElement;

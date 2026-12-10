@@ -1250,6 +1250,10 @@ A <^1_1 B &\iff B \vdash \langle 1 \rangle_1 A, \qquad A \equiv^1_1 B \iff \nabl
                 "forward direction: F(A) = t_{μn [A ≡¹₁ B(t_n)]} (t₀, t₁, … enumerate the normal forms); when a short enumeration does not find it, wormlab builds the normal form from the top (below each principal term ϑ(v) it looks for the least index in a family covering it, by the same procedure); either way the answer is confirmed by A ≡¹₁ B(t) with the decision procedure for <¹₁; comparisons use a formula ⊣⊢ B(t) from which conjuncts are removed by absorption ⟨i⟩_k⟨j⟩_m Z ⊢ ⟨j⟩_m Z (m ≤ k) and similar rules (most of the exponential duplication in B(t) written as a tree disappears)",
             ),
             (
+                "Veblen 表記への換算：Γ₀ 未満は ϑ(Ω·a + b) = φ(a, h(b))（h は φ(a, ·) の不動点を飛ばす添字）。Γ₀ 以上は Worms and spiders の ψ（ψ(0) = Γ₀）で、ϑ(Ω² + Ω·q + b) = ψ(Ω^q·γ)：ϑ(Ω² + Ω·q + ·) は段 q の点（段 q' < q の関数のすべての不動点）を数え、ψ の側ではそれは Ω^q で割り切れる引数。b が段 q + 1 の点 F = ψ(Z_F) 以上なら γ は Z_F から数え直す（例：ϑ(Ω² + Ω + 1) = ψ(Ω·2)、ϑ(Ω²·2) = ψ(Ω^Ω)、ϑ(Ω² + ψ(Ω)) = ψ(Ω + 1)）。逆向きの換算もあり、往復と順序の一致を、ϑ 表記の項とでたらめな ψ の項で確かめた",
+                "conversion to Veblen notation: below Γ₀, ϑ(Ω·a + b) = φ(a, h(b)) (h skips the fixed points of φ(a, ·)); from Γ₀ on, the ψ of Worms and spiders (ψ(0) = Γ₀) with ϑ(Ω² + Ω·q + b) = ψ(Ω^q·γ): ϑ(Ω² + Ω·q + ·) counts the level-q points (common fixed points of the level-q' functions, q' < q), which on the ψ side are the arguments divisible by Ω^q; when b is at least a level-(q+1) point F = ψ(Z_F), γ is counted again from Z_F (e.g. ϑ(Ω² + Ω + 1) = ψ(Ω·2), ϑ(Ω²·2) = ψ(Ω^Ω), ϑ(Ω² + ψ(Ω)) = ψ(Ω + 1)); the inverse conversion is implemented too, and round trips and agreement of the orders were checked on θ terms and on random ψ terms",
+            ),
+            (
                 "研究中：順位の補題 o(B(t)) = t はノートの論証によるもので、形式検証はしていない。計算機では、最初の 2,000 個の標準形の代表がノートの Python 実装と一致し、列挙の範囲で s < t ⟺ B(s) <¹₁ B(t)、⟨1⟩ だけの式では worm の o と一致することを確かめた",
                 "research in progress: the rank lemma o(B(t)) = t rests on the argument in the notes and has not been formally verified; by computer, the representatives of the first 2,000 normal forms agree with the Python implementation of the notes, s < t ⟺ B(s) <¹₁ B(t) on the enumerated range, and on formulas with ⟨1⟩ only the values agree with the worm ordinal o",
             ),
@@ -1259,13 +1263,14 @@ A <^1_1 B &\iff B \vdash \langle 1 \rangle_1 A, \qquad A \equiv^1_1 B \iff \nabl
 &\vartheta(u) < \vartheta(v) \iff (u < v \wedge u^* < \vartheta(v)) \vee \vartheta(u) \le v^*\\
 &J_k(0, U) = U, \quad J_k(\gamma + 1, U) = U \wedge R_k J_k(\gamma, U), \quad J_k(\varepsilon_\gamma, U) = U \wedge D\, B(\gamma)\\
 &J_k(\omega^\eta, U) = J_{k+1}(\eta, U), \quad J_k(\beta + \omega^\eta, U) = J_{k+1}(\eta, U \wedge R_k J_k(\beta, U))\\
-&F(A) = t_{\mu n\,[A \equiv^1_1 B(t_n)]}
+&F(A) = t_{\mu n\,[A \equiv^1_1 B(t_n)]}\\
+&\vartheta(\Omega a + b) = \varphi(a, h(b)), \qquad \vartheta(\Omega^2 + \Omega q + b) = \psi(\Omega^q \gamma)
 \end{align*}",
         source: (
             "未公開のノート（W_BI の式から係数版 ϑ 標準形への一般式）。座標と操作名は Probst の IV.1–IV.5・III.6.19–21（ノートの引用による）。RC_BI と o(A) は F. Pakhomov & V. Lazar（arXiv:2610.20115）",
             "unpublished notes (a general formula from W_BI formulas to coefficient θ normal forms); the coordinates and operation names follow Probst, IV.1–IV.5 and III.6.19–21 (as cited in the notes); RC_BI and o(A) are from F. Pakhomov & V. Lazar (arXiv:2610.20115)",
         ),
-        related: &["rcbi-order", "rcbi-fs", "rcbi-battle"],
+        related: &["rcbi-order", "rcbi-fs", "rcbi-battle", "hyper-nf"],
         general: &[],
         tab: Some("ordinal"),
         research: true,
@@ -2067,12 +2072,24 @@ fn examples_of(key: &str) -> Result<Vec<Example>, String> {
             let rank = |s: &str| -> Result<String, String> {
                 let a: rcbi::Formula = s.parse().map_err(|e: rcbi::ParseError| e.to_string())?;
                 let (r, _) = theta.rank_auto(&a, None)?;
-                Ok(format!("o({a}) = {}", r.value))
+                match rcbi_theta::to_veblen(&r.value) {
+                    Some(v) => Ok(format!("o({a}) = {} = {v}", r.value)),
+                    None => Ok(format!("o({a}) = {}", r.value)),
+                }
+            };
+            let veblen = |s: &str| -> Result<String, String> {
+                let t = rcbi_theta::parse(s)?;
+                let v = rcbi_theta::to_veblen(&t).ok_or("Veblen")?;
+                Ok(format!("{t} = {v}"))
             };
             vec![
                 ex(("代表（ε 数でない t）", "representatives (t not an epsilon number)"), each(&["ϑ(1) + 1", "ϑ(2)", "ϑ(ϑ(1))", "ϑ(Ω) + ϑ(1)"], |s| rep(s))?)?,
                 ex(("代表（t = ε_t）", "representatives (t = ε_t)"), each(&["ϑ(Ω)", "ϑ(Ω·2)", "ϑ(Ω^2)", "ϑ(Ω^Ω)"], |s| rep(s))?)?,
                 ex(("順向き o(A)", "forward o(A)"), each(&["<1>_3 T", "D <1>_1 T", "D D T", "<2>_2 <2>_3 T & D T", "<1>_2 <2>_4 T"], |s| rank(s))?)?,
+                ex(
+                    ("Veblen 表記（Γ₀ 以上は ψ）", "Veblen notation (ψ from Γ₀ on)"),
+                    each(&["ϑ(Ω·ϑ(Ω^2))", "ϑ(Ω^2 + Ω)", "ϑ(Ω^2 + Ω + 1)", "ϑ(Ω^2 + ϑ(Ω^2 + Ω))", "ϑ(Ω^2·2)"], |s| veblen(s))?,
+                )?,
             ]
         }
         "rcbi-battle" => {

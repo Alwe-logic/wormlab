@@ -869,12 +869,15 @@ fn battle_impl(kind: &str, input: &str, limit: usize) -> Result<Value, String> {
                 let f = cur.to_latex();
                 let mut ordinal: Option<String> = None;
                 let mut ordinal_latex: Option<String> = None;
+                let mut ordinal_veblen: Option<String> = None;
                 let mut ordinal_note: Option<String> = None;
                 if ranking && cur.size() <= MAX_RANK_SIZE {
                     match theta.rank_auto(&cur, prev.as_ref()) {
                         Ok((r, _)) => {
                             ordinal = Some(r.value.to_string());
                             ordinal_latex = Some(r.value.to_latex());
+                            // Veblen 表記（Γ₀ 以上は ψ）でも。Web では選んだ標準形に書き換えて見せる
+                            ordinal_veblen = rcbi_theta::to_veblen(&r.value).map(|v| v.to_string());
                             prev = Some(r.value);
                         }
                         Err(e) => {
@@ -897,6 +900,7 @@ fn battle_impl(kind: &str, input: &str, limit: usize) -> Result<Value, String> {
                     "latex": short_tex(f),
                     "ordinal": ordinal,
                     "ordinal_latex": ordinal_latex,
+                    "ordinal_veblen": ordinal_veblen,
                     "ordinal_note": ordinal_note,
                 }));
                 if steps.len() > limit {
@@ -1366,11 +1370,11 @@ pub fn rcbi_rank(input: &str) -> String {
     })())
 }
 
-/// 係数つき ϑ 表記の標準形 t から、位置 t の代表の式 B(t)（共有した部分式には名前を付ける）。
+/// 係数つき ϑ 表記の標準形 t（Veblen 表記でもよい）から、位置 t の代表の式 B(t)（共有した部分式には名前を付ける）。
 #[wasm_bindgen]
 pub fn theta_witness(input: &str) -> String {
     out((|| {
-        let t = rcbi_theta::parse(input)?;
+        let t = rcbi_theta::parse_any(input)?;
         let v = Theta::with_budget(theta_budget()).witness_view(&t)?;
         let mut j = serde_json::to_value(&v).map_err(|e| e.to_string())?;
         j["latex"] = json!(t.to_latex());
@@ -1778,15 +1782,21 @@ mod tests {
     fn rcbi_theta_api() {
         let v = parse(&rcbi_rank("D D T"));
         assert_eq!(v["value"], "ϑ(Ω + ϑ(Ω))");
+        assert_eq!(v["veblen"], "ε_(ε_0)");
         assert_eq!(v["witness"]["formula"], "↓↓⊤");
         let w = parse(&theta_witness("ϑ(Ω^2)"));
         assert_eq!(w["formula"], "⟨2⟩₂⟨2⟩₃⟨2⟩₂⊤");
         assert!(parse(&theta_witness("x")).get("error").is_some());
+        // Veblen 表記でも入れられる
+        let w = parse(&theta_witness("ψ(Ω)"));
+        assert_eq!(w["value"], "ϑ(Ω^(2) + Ω)");
+        assert_eq!(w["veblen"], "ψ(Ω)");
         assert!(parse(&rcbi_rank("p")).get("error").is_some());
         let b = parse(&battle("rcbi", "D T", 6));
         let steps = b["steps"].as_array().unwrap();
         assert_eq!(steps[0]["ordinal"], "ϑ(Ω)");
-        assert!(steps.iter().all(|s| s["ordinal"].is_string()));
+        assert_eq!(steps[0]["ordinal_veblen"], "ε_0");
+        assert!(steps.iter().all(|s| s["ordinal"].is_string() && s["ordinal_veblen"].is_string()));
     }
 
     #[test]
