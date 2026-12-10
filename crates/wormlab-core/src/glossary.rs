@@ -25,6 +25,7 @@ use crate::notation::{self, Notation};
 use crate::rc;
 use crate::rcbi;
 use crate::rcbi_order::{self, Form};
+use crate::rcbi_theta;
 use crate::spf::Sequent;
 use crate::veblen::Veblen;
 use crate::worm::Worm;
@@ -1218,10 +1219,56 @@ A <^1_1 B &\iff B \vdash \langle 1 \rangle_1 A, \qquad A \equiv^1_1 B \iff \nabl
             "F. Pakhomov & V. Lazar（arXiv:2610.20115）Def 4.1・Thm 4.11・Cor 6.6",
             "F. Pakhomov & V. Lazar (arXiv:2610.20115), Def 4.1, Thm 4.11 and Cor 6.6",
         ),
-        related: &["rcbi-fs", "rcbi-battle", "rcbi-frame"],
+        related: &["rcbi-fs", "rcbi-battle", "rcbi-frame", "rcbi-theta"],
         general: &[],
         tab: Some("ordinal"),
         research: false,
+    },
+    Raw {
+        key: "rcbi-theta",
+        symbol: "o(A) = t",
+        name: ("W_BI の式の位置（ϑ 表記）", "Positions of W_BI formulas in θ notation"),
+        lines: &[
+            (
+                "係数つき ϑ 表記：t = ϑ(u₁)·m₁ + ⋯ + ϑ(u_r)·m_r（主項の降順）。引数は Ω を底とする遺伝的な標準形 u = Ω^{e₁}·c₁ + ⋯（e₁ > e₂ > ⋯、係数 c_i は 0 でない可算順序数）。ϑ(0) = 1、ϑ(1) = ω、ϑ(Ω) = ε₀、ϑ(Ω·2) = φ₂(0)、ϑ(Ω²) = Γ₀、ϑ(ε_{Ω+1}) = Bachmann–Howard 順序数",
+                "coefficient θ notation: t = ϑ(u₁)·m₁ + ⋯ + ϑ(u_r)·m_r (principal terms decreasing); the argument is a hereditary normal form to base Ω, u = Ω^{e₁}·c₁ + ⋯ (e₁ > e₂ > ⋯, each coefficient c_i a nonzero countable ordinal); ϑ(0) = 1, ϑ(1) = ω, ϑ(Ω) = ε₀, ϑ(Ω·2) = φ₂(0), ϑ(Ω²) = Γ₀, ϑ(ε_{Ω+1}) = the Bachmann–Howard ordinal",
+            ),
+            (
+                "主項の比較：ϑ(u) < ϑ(v) ⟺ (u < v ∧ u^* < ϑ(v)) ∨ ϑ(u) ≤ v^*。u^* は u の全階層の可算係数の最大",
+                "comparing principal terms: ϑ(u) < ϑ(v) ⟺ (u < v ∧ u^* < ϑ(v)) ∨ ϑ(u) ≤ v^*, where u^* is the largest countable coefficient at any level of u",
+            ),
+            (
+                "代表 B(t)：t が単一の ε 数 t = ε_t でなければ B(t) = J₁(t, ⊤)。J_k(0, U) = U、J_k(γ+1, U) = U ∧ R_k J_k(γ, U)、J_k(ε_γ, U) = U ∧ D B(γ)、J_k(ω^η, U) = J_{k+1}(η, U)、J_k(β + ω^η, U) = J_{k+1}(η, U ∧ R_k J_k(β, U))（R_k = ⟨1⟩_k、D = ↓）",
+                "the representative B(t): unless t is a single epsilon number t = ε_t, B(t) = J₁(t, ⊤), where J_k(0, U) = U, J_k(γ+1, U) = U ∧ R_k J_k(γ, U), J_k(ε_γ, U) = U ∧ D B(γ), J_k(ω^η, U) = J_{k+1}(η, U) and J_k(β + ω^η, U) = J_{k+1}(η, U ∧ R_k J_k(β, U)) (R_k = ⟨1⟩_k, D = ↓)",
+            ),
+            (
+                "t = ε_t のとき：Probst の座標 t = g̃_x(β) と、名 x を ⟨2⟩_k の worm に展開する操作（III.6.19–21）から V を作り、B(t) = K_V^d(V または J₁(q(ν), R₂ V))（K_V(Z) = V ∧ S Z、S = R₁、β = ν + d）",
+                "when t = ε_t: Probst's coordinates t = g̃_x(β) and the operations unfolding the name x into a worm of ⟨2⟩_k (III.6.19–21) give V, and B(t) = K_V^d(V or J₁(q(ν), R₂ V)) (K_V(Z) = V ∧ S Z, S = R₁, β = ν + d)",
+            ),
+            (
+                "順向き：F(A) = t_{μn [A ≡¹₁ B(t_n)]}（t₀, t₁, … は標準形の列挙）。wormlab は、短い列挙の探索で見つからなければ、標準形を上から組み立てる探索（各主項 ϑ(v) の下を覆う族の中で最小の添字を同じ手続きで探す）を使う。どちらの答えも A ≡¹₁ B(t) を <¹₁ の判定で確かめたもの。比べるときは、吸収の規則 ⟨i⟩_k⟨j⟩_m Z ⊢ ⟨j⟩_m Z（m ≤ k）などで連言の成分を消した、B(t) と ⊣⊢ な式を使う（木として書いた B(t) の指数的な重複の多くが消える）",
+                "forward direction: F(A) = t_{μn [A ≡¹₁ B(t_n)]} (t₀, t₁, … enumerate the normal forms); when a short enumeration does not find it, wormlab builds the normal form from the top (below each principal term ϑ(v) it looks for the least index in a family covering it, by the same procedure); either way the answer is confirmed by A ≡¹₁ B(t) with the decision procedure for <¹₁; comparisons use a formula ⊣⊢ B(t) from which conjuncts are removed by absorption ⟨i⟩_k⟨j⟩_m Z ⊢ ⟨j⟩_m Z (m ≤ k) and similar rules (most of the exponential duplication in B(t) written as a tree disappears)",
+            ),
+            (
+                "研究中：順位の補題 o(B(t)) = t はノートの論証によるもので、形式検証はしていない。計算機では、最初の 2,000 個の標準形の代表がノートの Python 実装と一致し、列挙の範囲で s < t ⟺ B(s) <¹₁ B(t)、⟨1⟩ だけの式では worm の o と一致することを確かめた",
+                "research in progress: the rank lemma o(B(t)) = t rests on the argument in the notes and has not been formally verified; by computer, the representatives of the first 2,000 normal forms agree with the Python implementation of the notes, s < t ⟺ B(s) <¹₁ B(t) on the enumerated range, and on formulas with ⟨1⟩ only the values agree with the worm ordinal o",
+            ),
+        ],
+        latex: r"
+\begin{align*}
+&\vartheta(u) < \vartheta(v) \iff (u < v \wedge u^* < \vartheta(v)) \vee \vartheta(u) \le v^*\\
+&J_k(0, U) = U, \quad J_k(\gamma + 1, U) = U \wedge R_k J_k(\gamma, U), \quad J_k(\varepsilon_\gamma, U) = U \wedge D\, B(\gamma)\\
+&J_k(\omega^\eta, U) = J_{k+1}(\eta, U), \quad J_k(\beta + \omega^\eta, U) = J_{k+1}(\eta, U \wedge R_k J_k(\beta, U))\\
+&F(A) = t_{\mu n\,[A \equiv^1_1 B(t_n)]}
+\end{align*}",
+        source: (
+            "未公開のノート（W_BI の式から係数版 ϑ 標準形への一般式）。座標と操作名は Probst の IV.1–IV.5・III.6.19–21（ノートの引用による）。RC_BI と o(A) は F. Pakhomov & V. Lazar（arXiv:2610.20115）",
+            "unpublished notes (a general formula from W_BI formulas to coefficient θ normal forms); the coordinates and operation names follow Probst, IV.1–IV.5 and III.6.19–21 (as cited in the notes); RC_BI and o(A) are from F. Pakhomov & V. Lazar (arXiv:2610.20115)",
+        ),
+        related: &["rcbi-order", "rcbi-fs", "rcbi-battle"],
+        general: &[],
+        tab: Some("ordinal"),
+        research: true,
     },
     Raw {
         key: "bc-tau",
@@ -2011,6 +2058,23 @@ fn examples_of(key: &str) -> Result<Vec<Example>, String> {
                 ex(("始めの k を変える", "another starting k"), vec![lens("ω^2", &[1, 3])?, lens("ω·2", &[1, 2, 3])?, lens("ω^ω", &[1, 2])?])?,
             ]
         }
+        "rcbi-theta" => {
+            let theta = rcbi_theta::Theta::new();
+            let rep = |s: &str| -> Result<String, String> {
+                let t = rcbi_theta::parse(s)?;
+                Ok(format!("B({t}) = {}", theta.representative(&t)?.pretty()))
+            };
+            let rank = |s: &str| -> Result<String, String> {
+                let a: rcbi::Formula = s.parse().map_err(|e: rcbi::ParseError| e.to_string())?;
+                let (r, _) = theta.rank_auto(&a, None)?;
+                Ok(format!("o({a}) = {}", r.value))
+            };
+            vec![
+                ex(("代表（ε 数でない t）", "representatives (t not an epsilon number)"), each(&["ϑ(1) + 1", "ϑ(2)", "ϑ(ϑ(1))", "ϑ(Ω) + ϑ(1)"], |s| rep(s))?)?,
+                ex(("代表（t = ε_t）", "representatives (t = ε_t)"), each(&["ϑ(Ω)", "ϑ(Ω·2)", "ϑ(Ω^2)", "ϑ(Ω^Ω)"], |s| rep(s))?)?,
+                ex(("順向き o(A)", "forward o(A)"), each(&["<1>_3 T", "D <1>_1 T", "D D T", "<2>_2 <2>_3 T & D T", "<1>_2 <2>_4 T"], |s| rank(s))?)?,
+            ]
+        }
         "rcbi-battle" => {
             let runs: Vec<RcbiSteps> =
                 ["<1>_2 <1>_2 T", "<1>_3 T", "D T", "<2>_2 T"].iter().map(|s| rcbi_battle_steps(s)).collect::<Result<_, _>>()?;
@@ -2754,6 +2818,7 @@ pub const KEYS_WITH_EXAMPLES: &[&str] = &[
     "bracket-nf",
     "iworm",
     "rcbi-order",
+    "rcbi-theta",
     "bc-tau",
     "bc-frame",
     "bc-psi",

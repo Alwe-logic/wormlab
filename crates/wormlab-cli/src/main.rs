@@ -26,6 +26,8 @@
 //!   wormlab bicmp "D T" "<2>_2 T"    RC_BI の順序 <¹₁（B ⊢ ⟨1⟩₁A）・≡¹₁（∇A ⊣⊢ ∇B）で比較
 //!   wormlab bifs "<2>_2 T" [k]       式の形（零・後続・極限）と基本列 (A)_1..k（Def 4.6）
 //!   wormlab bibattle "<1>_2 T" [上限] RC_BI の式の battle（後続なら直前、極限なら (A)_{k+1}）
+//!   wormlab birank "<2>_2 <2>_3 T"   W_BI の式の位置 o(A) を係数つき ϑ 表記で（研究中。--json 可）
+//!   wormlab biwitness "ϑ(Ω^2)"       位置 t の代表の式 B(t)（共有した部分式に名前を付けて）
 //!   wormlab fs "ε_0" [k]             標準の基本列 α[0..k] と、worm が作る列の比較
 //!   wormlab hardy "ω^2" 10           Hardy 関数 H_α(n) と急増加関数 f_α(n)
 //!   wormlab blen "ω^2 + ω"           worm battle と標準 battle の長さ
@@ -61,7 +63,7 @@ use wormlab_core::iworm::{self, IWorm};
 use wormlab_core::latex::{self, BattleRow, ToLatex};
 use wormlab_core::modelview::ModelView;
 use wormlab_core::proof::Proof;
-use wormlab_core::{Bracket, Letter, Sequent, Veblen, Worm, headbody, rc, rcbi, rcbi_order, rcproof};
+use wormlab_core::{Bracket, Letter, Sequent, Veblen, Worm, headbody, rc, rcbi, rcbi_order, rcbi_theta, rcproof};
 
 /// --latex・--standalone・--rel の指定。
 struct Tex {
@@ -247,6 +249,20 @@ fn rc_cmd<L: Letter>(seq: Sequent<L>, show_proof: bool, json: bool, tex: Option<
 }
 
 /// RC_BI の W_BI の式として読む。
+/// 代表 B(t) を表示する（共有した部分式には名前を付ける）。
+fn print_witness(w: &rcbi_theta::WitnessView) {
+    println!("代表 B({})：木で {} 節、共有して {} 節", w.value, w.tree_size, w.dag_size);
+    for (name, body) in &w.defs {
+        println!("  {name} = {}", shorten(body.clone(), 200));
+    }
+    println!("  B = {}", shorten(w.top.clone(), 200));
+    match &w.simplified {
+        Some(f) if w.simplified_tree_size < w.tree_size => println!("比べるのに使う簡約形（B と ⊣⊢）：木で {} 節  {}", w.simplified_tree_size, shorten(f.clone(), 200)),
+        Some(_) => {}
+        None => println!("比べるのに使う簡約形（B と ⊣⊢）：木で {} 節", w.simplified_tree_size),
+    }
+}
+
 fn parse_wbi(s: &str) -> Result<rcbi::Formula, String> {
     let a: rcbi::Formula = s.parse().map_err(|e: rcbi::ParseError| e.to_string())?;
     if !a.in_wbi() {
@@ -849,6 +865,43 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             Ok(())
         }
+        [cmd, a] if cmd == "birank" => {
+            let x = parse_wbi(a)?;
+            let v = rcbi_theta::Theta::new().rank_view(&x)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?);
+                return Ok(());
+            }
+            println!("A = {}", v.formula);
+            match &v.cnf {
+                Some(c) => println!("o(A) = {}  = {c}", v.value),
+                None => println!("o(A) = {}", v.value),
+            }
+            match v.method {
+                rcbi_theta::Method::Search => println!("  列挙の探索（式 (1)）で発見：比較 {} 回", v.comparisons),
+                rcbi_theta::Method::Fast => println!("  上から組み立てる探索で発見：比較 {} 回（列挙の探索は 2000 候補で届かず）", v.comparisons),
+            }
+            if let Some(chain) = &v.chain {
+                println!("  上界の降下（第 5 節）：h > {}", chain.join(" > "));
+            }
+            print_witness(&v.witness);
+            println!("（研究中：代表の順位補題 o(B(t)) = t は形式検証していません）");
+            Ok(())
+        }
+        [cmd, a] if cmd == "biwitness" => {
+            let t = rcbi_theta::parse(a)?;
+            let v = rcbi_theta::Theta::new().witness_view(&t)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?);
+                return Ok(());
+            }
+            match &v.cnf {
+                Some(c) => println!("t = {}  = {c}", v.value),
+                None => println!("t = {}", v.value),
+            }
+            print_witness(&v);
+            Ok(())
+        }
         [cmd, a, rest @ ..] if cmd == "bibattle" && rest.len() <= 1 => {
             let x = parse_wbi(a)?;
             let limit: usize = match rest.first() {
@@ -1172,6 +1225,8 @@ const USAGE: &str = "使い方:
   wormlab bicmp  <式> <式>         RC_BI の順序 <¹₁・≡¹₁ で比較
   wormlab bifs   <式> [k]          式の形と基本列 (A)_1..k
   wormlab bibattle <式> [上限]     RC_BI の式の battle
+  wormlab birank <式>              W_BI の式の位置 o(A) を係数つき ϑ 表記で（列挙の探索と上界の降下。--json 可。研究中）
+  wormlab biwitness <ϑ 表記>       位置 t の代表の式 B(t)（共有した部分式に名前を付けて。--json 可）
   wormlab bbattle <括弧語> [上限]  括弧語の battle
   wormlab thm52  <m>               ATR₀ から独立な命題（Thm 52）の出発点 a'_m
   wormlab fs     <順序数> [k]      標準の基本列 α[0..k] と worm が作る列

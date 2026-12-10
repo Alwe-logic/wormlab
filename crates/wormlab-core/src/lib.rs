@@ -35,6 +35,7 @@
 //! - [`rcbi`]：Pakhomov–Lazar の RC_BI / RC_BIω（構文的反映・ω モデル反映・↓・∇）。
 //!   有限モデル M_A による閉じた式の判定（arXiv:2610.20115, Thm 3.19）とフレーム条件の検査
 //! - [`rcbi_order`]：RC_BI の順序 <¹₁・≡¹₁（Def 4.1）、式の形（零・後続・極限）、基本列 (A)_n（Def 4.6）、battle
+//! - [`rcbi_theta`]：W_BI の式の位置 o(A) を係数つき ϑ 表記で（代表の式 B(t) と、<¹₁ による順向きの探索）。研究中
 //! - [`hierarchy`]：Hardy 階層・急増加関数（標準の基本列 α[n] による）、battle の長さ（多倍長でも）
 //! - [`arith`]：順序数の演算（足し算・掛け算・べき乗、Ω・ψ を含む数も）と計算の過程
 //! - [`expr`]：順序数の式（+・·・^・φ・ε・超指数関数 e^α・ψ）を、使った定義つきで 1 段ずつ標準形に。定義の一覧（出典つき）
@@ -73,6 +74,7 @@ pub mod proof;
 pub mod rc;
 pub mod rcbi;
 pub mod rcbi_order;
+pub mod rcbi_theta;
 pub mod rcproof;
 pub mod repeats;
 pub mod rules;

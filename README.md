@@ -76,6 +76,8 @@ cargo run --release -p wormlab-core --example rcbi_sizes # M_A の大きさの�
 cargo run -q -- bicmp "<1>_3<2>_3 T" "<2>_2<2>_3 T"     # RC_BI の順序 <¹₁ で比較
 cargo run -q -- bifs "<2>_2<2>_3 T" 4         # 式の形と基本列 (A)_1..4（Γ₀ への基本列）
 cargo run -q -- bibattle "D T"                # RC_BI の式の battle
+cargo run -q -- birank "<1>_2 <2>_4 T"        # W_BI の式の位置 o(A) を係数つき ϑ 表記で（研究中。--json 可）
+cargo run -q -- biwitness "ϑ(Ω^2)"            # 位置 t の代表の式 B(t)（共有した部分式に名前を付けて）
 cargo run --release -p wormlab-core --example rcbi_order # 線形性（Thm 4.11）と基本列の共終性の実験
 cargo run -q -- fs "ε_0" 5                    # 標準の基本列 ε_0[n] と、worm が作る列の比較
 cargo run -q -- hardy "ω^2" 10                # Hardy 関数 H_α(n)・急増加関数 f_α(n)
@@ -142,7 +144,7 @@ cargo run -q -- battle "2 0 2" 10 --latex                      # battle の表
 - [ ] spiders（Worms and spiders §7、Buchholz 型の ψ_η と Conjecture 7.27）
 - [x] RC_BI 手順 1：式・パーサ、有限モデル M_A による閉じた式の判定（arXiv:2610.20115）
 - [x] RC_BI 手順 2：順序 <¹₁・≡¹₁、基本列 (A)_n、線形性の検証
-- [ ] RC_BI 手順 3：o(A) の計算（ε₀ → Γ₀ → Bachmann–Howard）
+- [x] RC_BI 手順 3（研究中）：o(A) を係数つき ϑ 表記で（代表の式 B(t)、列挙の探索・ノートの第 5 節の降下・上から組み立てる探索）。Web の RC_BI のカードと battle に o(A)
 - [x] 段階3: Web 可視化（Astro ＋ WebAssembly）：battle・順序数電卓・証明（証明図）・規則の一覧・Kripke モデル
 - [x] Web の公開（GitHub Pages：<https://alwe-logic.github.io/wormlab/>）
 - [ ] 以降: spiders / GLP₀ / 一般 RC の証明（TRC）/ 一般 GLP
