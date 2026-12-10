@@ -8,6 +8,8 @@
 //! - [`Notation::Worm`]：Beklemishev 標準形の worm（文字は順序数）
 //! - [`Notation::Bracket`]：括弧語の正規形（Γ₀ 未満）
 //! - [`Notation::IWorm`]：impredicative worm（Ω を文字に持つ括弧語、可算な数）
+//! - [`Notation::Theta`]：係数つき ϑ 表記（Rathjen–Weiermann の ϑ の係数版、Bachmann–Howard 順序数未満の可算な数。
+//!   換算は [`crate::rcbi_theta::from_veblen`]）
 //!
 //! # 超指数標準形（Worms and spiders, arXiv:1605.08867, Prop 5.14・5.15）
 //! ξ > 0 は、β が 1 か加法的に分解できる数であるような ξ = e^α(β) の形に、ただ一通りに書ける
@@ -39,13 +41,14 @@ pub enum Notation {
     Worm,
     Bracket,
     IWorm,
+    Theta,
 }
 
 impl Notation {
-    pub const ALL: [Notation; 6] =
-        [Notation::Veblen, Notation::Phi, Notation::Hyper, Notation::Worm, Notation::Bracket, Notation::IWorm];
+    pub const ALL: [Notation; 7] =
+        [Notation::Veblen, Notation::Phi, Notation::Hyper, Notation::Worm, Notation::Bracket, Notation::IWorm, Notation::Theta];
 
-    /// "veblen"・"phi"・"hyper"・"worm"・"bracket"・"iworm"。
+    /// "veblen"・"phi"・"hyper"・"worm"・"bracket"・"iworm"・"theta"。
     pub fn key(self) -> &'static str {
         match self {
             Notation::Veblen => "veblen",
@@ -54,6 +57,7 @@ impl Notation {
             Notation::Worm => "worm",
             Notation::Bracket => "bracket",
             Notation::IWorm => "iworm",
+            Notation::Theta => "theta",
         }
     }
 
@@ -122,6 +126,18 @@ pub fn render(v: &Veblen, n: Notation) -> Rendered {
                 None => veblen_form(
                     v,
                     Some(tr("ψ(e^{Ω+1}1) 以上は impredicative worm で書けません", "ordinals ≥ ψ(e^{Ω+1}1) have no impredicative worm").to_string()),
+                ),
+            }
+        }
+        Notation::Theta => {
+            if !v.is_countable() {
+                return veblen_form(v, Some(tr("Ω 以上（非可算）は ϑ 表記で書けません", "uncountable ordinals have no θ normal form").to_string()));
+            }
+            match crate::rcbi_theta::from_veblen(v) {
+                Ok(t) => Rendered { text: t.to_string(), latex: t.to_latex(), note: None },
+                Err(_) => veblen_form(
+                    v,
+                    Some(tr("Bachmann–Howard 順序数以上は ϑ 表記で書けません", "ordinals ≥ the Bachmann–Howard ordinal have no θ normal form").to_string()),
                 ),
             }
         }
@@ -467,6 +483,28 @@ pub fn notations() -> Vec<NotationInfo> {
                 "a bracket word that may use Ω as a letter: the standard worm w with value p(w) = α (for countable α below ψ(e^{Ω+1}1))",
             )],
             ("Worms and spiders（arXiv:1605.08867）Def 6.33・Thm 6.36", "Worms and spiders (arXiv:1605.08867), Def 6.33 and Thm 6.36"),
+        ),
+        info(
+            Notation::Theta,
+            ("係数つき ϑ 表記", "Coefficient θ notation"),
+            &[
+                (
+                    "t = ϑ(u₁)·m₁ + ⋯ + ϑ(u_r)·m_r（主項の降順）。引数 u は Ω を底とする標準形 Ω^{e₁}·c₁ + ⋯（係数 c_i は可算順序数、それもこの形で書く）。ϑ(0) = 1、ϑ(1) = ω、ϑ(Ω) = ε₀、ϑ(Ω·2) = φ(2, 0)、ϑ(Ω²) = Γ₀ = ψ(0)、ϑ(ε_{Ω+1}) = Bachmann–Howard 順序数",
+                    "t = ϑ(u₁)·m₁ + ⋯ + ϑ(u_r)·m_r (principal terms decreasing); the argument u is a normal form to base Ω, Ω^{e₁}·c₁ + ⋯ (each coefficient c_i a countable ordinal, itself written this way); ϑ(0) = 1, ϑ(1) = ω, ϑ(Ω) = ε₀, ϑ(Ω·2) = φ(2, 0), ϑ(Ω²) = Γ₀ = ψ(0), ϑ(ε_{Ω+1}) = the Bachmann–Howard ordinal",
+                ),
+                (
+                    "比較：ϑ(u) < ϑ(v) ⟺ (u < v ∧ u* < ϑ(v)) ∨ ϑ(u) ≤ v*（u* は u の全階層の可算係数の最大）。ϑ は不動点を飛ばすので、ψ・φ とは添字がずれる（ϑ(Ω² + Ω + 1) = ψ(Ω·2)、ϑ(Ω·Γ₀) = φ(Γ₀, 1)）",
+                    "comparison: ϑ(u) < ϑ(v) ⟺ (u < v ∧ u* < ϑ(v)) ∨ ϑ(u) ≤ v* (u* the largest countable coefficient at any level of u); ϑ skips fixed points, so its indices differ from those of ψ and φ (ϑ(Ω² + Ω + 1) = ψ(Ω·2), ϑ(Ω·Γ₀) = φ(Γ₀, 1))",
+                ),
+                (
+                    "Bachmann–Howard 順序数未満の可算な数だけ。入力の欄にも ϑ(Ω^2) のように書ける",
+                    "only countable ordinals below the Bachmann–Howard ordinal; input fields also accept it, e.g. ϑ(Ω^2)",
+                ),
+            ],
+            (
+                "Rathjen & Weiermann（1993）の ϑ の係数版（W. Buchholz, A survey on ordinal notations around the Bachmann–Howard ordinal, 2016 の ϑ^H）。Veblen 表記との換算は同サーベイの Cor 5.7・6.10",
+                "the coefficient version of the ϑ of Rathjen & Weiermann (1993) (ϑ^H in W. Buchholz, A survey on ordinal notations around the Bachmann–Howard ordinal, 2016); the conversion to Veblen notation follows Cor 5.7 and 6.10 of that survey",
+            ),
         ),
     ]
 }

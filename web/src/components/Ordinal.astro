@@ -158,6 +158,8 @@ const EN = {
     predicative: boolean;
     /** 値がこの数になる impredicative worm（ψ(e_{Ω+1}1) 未満の可算な数だけ） */
     iworm: string | null;
+    /** 係数つき ϑ 表記（可算で Bachmann–Howard 順序数未満だけ。古い wasm にはない） */
+    theta?: string | null;
     countable: boolean;
     fundamental: string[];
     worm_fundamental: string[];
@@ -283,6 +285,17 @@ const EN = {
       if (r.iworm !== null && r.input.kind !== 'iworm') rows.push(row('impredicative worm', r.iworm || '⊤'));
       if (r.input.kind === 'iworm' && r.iworm !== r.input.text) {
         rows.push(row(tr('impredicative worm の標準形', 'impredicative worm (normal form)'), r.iworm || '⊤'));
+      }
+      if (r.theta) {
+        // ϑ 表記から、その位置の RC_BI の代表の式 B(t) へ（下の RC_BI のカード）
+        const theta = r.theta;
+        const toWitness = h('button', { type: 'button', class: 'small' }, tr('RC_BI の代表の式 B(t)', 'RC_BI representative B(t)'));
+        toWitness.addEventListener('click', () => {
+          byId<HTMLInputElement>('r-t').value = theta;
+          thetaWitness();
+          byId('r-t').scrollIntoView({ block: 'center' });
+        });
+        rows.push(row(tr('係数つき ϑ 表記', 'coefficient θ notation'), h('div', {}, h('span', { class: 'mono' }, theta), ' ', toWitness)));
       }
       if (r.bracket !== null) {
         rows.push(
@@ -460,6 +473,8 @@ const EN = {
 
   /** ϑ 表記の値と、Veblen 表記（選んだ標準形で。なければ ε₀ 未満の Cantor 標準形）を 1 行に。 */
   function ordinalLine(prefix: string, value: string, veblen: string | null | undefined, cnf: string | null): HTMLElement {
+    // ϑ 表記を選んでいるときは、右側も同じ ϑ の式になるので書かない
+    if (veblen && notation() === 'theta') return h('div', { class: 'mono' }, `${prefix}${value}`);
     if (veblen) return h('div', { class: 'mono' }, `${prefix}${value}  = `, shownEl(veblen));
     return h('div', { class: 'mono' }, cnf ? `${prefix}${value}  = ${cnf}` : `${prefix}${value}`);
   }
@@ -493,7 +508,13 @@ const EN = {
     box.replaceChildren(
       ...parts,
       parts.length
-        ? h('div', {}, tr('係数つき ϑ 表記（研究中）と、それを Veblen 表記（Γ₀ 以上は ψ）に直したもの', 'coefficient θ notation (research in progress), converted to Veblen notation (ψ from Γ₀ on)'))
+        ? h(
+            'div',
+            {},
+            notation() === 'theta'
+              ? tr('係数つき ϑ 表記（研究中）', 'coefficient θ notation (research in progress)')
+              : tr('係数つき ϑ 表記（研究中）と、それを Veblen 表記（Γ₀ 以上は ψ）に直したもの', 'coefficient θ notation (research in progress), converted to Veblen notation (ψ from Γ₀ on)'),
+          )
         : '',
     );
   }
@@ -631,7 +652,7 @@ const EN = {
         if (!k) {
           pending.remove();
         } else {
-          const extra: Node[] = [h('div', { class: 'muted' }, `${methodText(k)}${tr('。係数つき ϑ 表記（研究中）と、その Veblen 表記（Γ₀ 以上は ψ）', '; coefficient θ notation (research in progress) and its Veblen form (ψ from Γ₀ on)')}`)];
+          const extra: Node[] = [h('div', { class: 'muted' }, `${methodText(k)}${notation() === 'theta' ? tr('。係数つき ϑ 表記（研究中）', '; coefficient θ notation (research in progress)') : tr('。係数つき ϑ 表記（研究中）と、その Veblen 表記（Γ₀ 以上は ψ）', '; coefficient θ notation (research in progress) and its Veblen form (ψ from Γ₀ on)')}`)];
           if (k.chain) extra.push(h('div', { class: 'muted' }, tr('上界の降下：', 'upper bounds: ') + ['h', ...k.chain].join(' > ')));
           recordOrdinal(k.veblen, 'rcbi');
           pending.replaceWith(

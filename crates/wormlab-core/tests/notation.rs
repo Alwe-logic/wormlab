@@ -87,6 +87,30 @@ proptest! {
             prop_assert_eq!(w.value(), x.clone());
         }
     }
+
+    /// ϑ 表記：可算で Bachmann–Howard 順序数未満なら書け、入力として読み直すと同じ数
+    #[test]
+    fn theta_form_reads_back(x in wide()) {
+        let r = render(&x, Notation::Theta);
+        let bh = Veblen::psi("ε_(Ω + 1)".parse().unwrap());
+        prop_assert_eq!(r.note.is_none(), x.is_countable() && x < bh, "{}", x);
+        if r.note.is_none() {
+            prop_assert_eq!(expr::parse_ordinal(&r.text).unwrap(), x.clone(), "{}", r.text);
+        }
+    }
+}
+
+#[test]
+fn theta_form_examples() {
+    let t = |s: &str| render(&s.parse().unwrap(), Notation::Theta);
+    assert_eq!(t("φ(2, 0) + ε_0·2 + ω^ω + 3").text, "ϑ(Ω·2) + ϑ(Ω)·2 + ϑ(ϑ(1)) + 3");
+    assert_eq!(t("ψ(Ω·2)").text, "ϑ(Ω^(2) + Ω + 1)");
+    assert_eq!(t("ψ(0)").latex, "\\vartheta(\\Omega^{2})");
+    assert!(t("Ω").note.is_some());
+    assert!(t("ψ(ε_(Ω + 1))").note.is_some());
+    // 入力の欄も ϑ 表記を読む
+    assert_eq!(expr::parse_ordinal("ϑ(Ω^2 + Ω)").unwrap().to_string(), "ψ(Ω)");
+    assert!(expr::parse_ordinal("ϑ(").is_err());
 }
 
 #[test]

@@ -182,6 +182,8 @@ fn ordinal_info_impl(kind: &str, input: &str) -> Result<Value, String> {
         "worm_finite": a.to_cnf().map(|c| Worm::from_ordinal(&c).to_string()),
         "predicative": a.is_predicative(),
         "iworm": IWorm::from_value(&a).map(|w| w.to_string()),
+        // 係数つき ϑ 表記（可算で Bachmann–Howard 順序数未満だけ）
+        "theta": if a.is_countable() { rcbi_theta::from_veblen(&a).ok().map(|t| t.to_string()) } else { None },
         "countable": a.is_countable(),
         "bracket": bracket.as_ref().map(|b| b.to_string()),
         "bracket_depth": bracket.as_ref().map(|b| b.depth()),
@@ -2019,7 +2021,7 @@ mod tests {
         let b = parse(&ordinal_render(r#"["ψ(0)"]"#, "bracket"));
         assert!(b[0]["note"].is_string());
         assert!(parse(&ordinal_render("[]", "nothing"))["error"].is_string());
-        assert_eq!(parse(&ordinal_notations()).as_array().unwrap().len(), 6);
+        assert_eq!(parse(&ordinal_notations()).as_array().unwrap().len(), 7);
     }
 
     #[test]
@@ -2039,6 +2041,14 @@ mod tests {
     #[test]
     fn ordinal_inputs_are_expressions() {
         set_lang("ja");
+        // ϑ 表記の入力と、ϑ 表記での表示
+        let r = parse(&ordinal_info("ordinal", "ϑ(Ω^2 + Ω + 1)"));
+        assert_eq!(r["ordinal"], "ψ(Ω·2)");
+        assert_eq!(r["theta"], "ϑ(Ω^(2) + Ω + 1)");
+        assert!(parse(&ordinal_info("ordinal", "Ω"))["theta"].is_null());
+        let v = parse(&ordinal_render(r#"["ψ(0)", "Ω"]"#, "theta"));
+        assert_eq!(v[0]["text"], "ϑ(Ω^(2))");
+        assert!(v[1]["note"].is_string());
         let r = parse(&ordinal_info("ordinal", "ψ(Ω^Ω)"));
         assert_eq!(r["ordinal"], "ψ(ω^ω^(Ω·2))");
         assert_eq!(r["input"]["text"], "ψ(Ω^Ω)");

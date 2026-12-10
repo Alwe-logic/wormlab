@@ -1267,7 +1267,7 @@ const USAGE: &str = "使い方:
   wormlab rules  [体系]            公理と規則の一覧（体系は rc・wc・bc・bwc・rcbi、省略なら全部。--json 可）
   wormlab expr   <式>              順序数の式（+・·・^・φ(α,β)・ε_α・e^α(β)・ψ(α)）を、使った定義つきで 1 段ずつ標準形に
   wormlab defs [分類|鍵]           定義集（games・functions・notations・semantics か、worm-battle などの鍵。--json・--latex 可）
-  wormlab forms  <順序数>          同じ順序数をいろいろな標準形で（Veblen・φ だけ・超指数と ψ・worm・括弧語・impredicative worm）
+  wormlab forms  <順序数>          同じ順序数をいろいろな標準形で（Veblen・φ だけ・超指数と ψ・worm・括弧語・impredicative worm・ϑ 表記）
 worm の書き方: \"1 0 2\", \"<1><0><2>T\", \"⊤\" など
   文字が順序数の worm: \"<ω+1><0><ε_0>\" または \"ω+1, 0, ε_0\"（ord・cmp・lt・wc・wclt で使える）
 順序数の書き方: \"ω^(ω + 1)·2 + 3\", \"ε_0\", \"φ(2, 0)\"（ω は w、ε は e、φ は phi でも可）

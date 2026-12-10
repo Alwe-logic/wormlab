@@ -1,7 +1,7 @@
 // 順序数の書き方（標準形）の選択：順序数電卓のタブに出る数を、選んだ標準形で見せる。
 //
-// - 書き方は 6 つ（Rust の notation.rs の Notation）：Veblen 形（略記つき）・Veblen 形（φ だけ）・
-//   超指数関数と ψ・worm・括弧語・impredicative worm。選んだものはこのブラウザに保存する。
+// - 書き方は 7 つ（Rust の notation.rs の Notation）：Veblen 形（略記つき）・Veblen 形（φ だけ）・
+//   超指数関数と ψ・worm・括弧語・impredicative worm・係数つき ϑ 表記。選んだものはこのブラウザに保存する。
 // - 書き換えは wasm の ordinal_render（JSON の配列で一度にまとめて）。結果は覚えておき、同じ数は呼ばない。
 // - 書き換えるのは「見せる文字」だけ。ボタンで次の数へ行く・別のカードへ渡す・記録に入れるときは、
 //   いつも Rust の Veblen 形の文字（canonical）を使う。
@@ -12,9 +12,9 @@ import { h } from './dom';
 import { lang, tr } from './i18n';
 import { loaded } from './wasm';
 
-export type NotationKey = 'veblen' | 'phi' | 'hyper' | 'worm' | 'bracket' | 'iworm';
+export type NotationKey = 'veblen' | 'phi' | 'hyper' | 'worm' | 'bracket' | 'iworm' | 'theta';
 
-export const NOTATIONS: NotationKey[] = ['veblen', 'phi', 'hyper', 'worm', 'bracket', 'iworm'];
+export const NOTATIONS: NotationKey[] = ['veblen', 'phi', 'hyper', 'worm', 'bracket', 'iworm', 'theta'];
 
 const KEY = 'wormlab-notation';
 const EVENT = 'wormlab:notation';
@@ -133,6 +133,8 @@ export function notationName(n: NotationKey = current): string {
       return tr('括弧語', 'bracket word');
     case 'iworm':
       return 'impredicative worm';
+    case 'theta':
+      return tr('ϑ 表記', 'θ notation');
   }
 }
 

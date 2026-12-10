@@ -71,7 +71,7 @@
   import { busyText, byId, examples, h, setStatus } from '../lib/dom';
   import { recordOrdinal } from '../lib/hiscore';
   import { onLang, tr } from '../lib/i18n';
-  import { onNotation, prepare, show as inNotation, shownEl } from '../lib/notation';
+  import { notation, onNotation, prepare, show as inNotation, shownEl } from '../lib/notation';
   import { bars, bracketDepth, fmtCount, lengthChart, nest, nestTree, wormTree, type BracketParts, type WormNode } from '../lib/charts';
   import { renderTex, texBlock } from '../lib/latex';
 
@@ -363,11 +363,12 @@
       if (st.ordinal) {
         ordCell.replaceChildren(
           h('span', { class: 'mono' }, `o(A) = ${st.ordinal}`),
-          ...(st.ordinal_veblen ? [h('span', { class: 'mono' }, '  = '), shownEl(st.ordinal_veblen, 'span', 'mono')] : []),
+          // ϑ 表記を選んでいるときは、右側も同じ ϑ の式になるので書かない
+          ...(st.ordinal_veblen && notation() !== 'theta' ? [h('span', { class: 'mono' }, '  = '), shownEl(st.ordinal_veblen, 'span', 'mono')] : []),
           h(
             'span',
             { class: 'muted' },
-            st.ordinal_veblen
+            st.ordinal_veblen && notation() !== 'theta'
               ? tr('（係数つき ϑ 表記・研究中。右は Veblen 表記、Γ₀ 以上は ψ）', ' (coefficient θ notation, research in progress; right: Veblen notation, ψ from Γ₀ on)')
               : tr('（係数つき ϑ 表記・研究中）', ' (coefficient θ notation; research in progress)'),
           ),
@@ -413,7 +414,7 @@
         if (data?.kind !== 'rcbi') return h('li', {}, s.ordinal ?? s.text ?? '');
         const text = s.complete === false ? `${(s.text ?? '').slice(0, 80)} …` : (s.text ?? '');
         if (!s.ordinal) return h('li', {}, s.size_text && s.complete === false ? `${text}   (${s.size_text})` : text);
-        const o = s.ordinal_veblen ? `${s.ordinal} = ${inNotation(s.ordinal_veblen)}` : s.ordinal;
+        const o = s.ordinal_veblen && notation() !== 'theta' ? `${s.ordinal} = ${inNotation(s.ordinal_veblen)}` : s.ordinal;
         return h('li', {}, `${text}   [o = ${o}]`);
       }),
     );

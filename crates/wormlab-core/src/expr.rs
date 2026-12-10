@@ -496,10 +496,16 @@ pub fn eval_str(s: &str) -> Result<Eval, String> {
 /// 読めなければ式として計算して標準形にする。だから `Ω^Ω`・`ψ(Ω^Ω)`・`ε_0·ω`・`(ω + 1)^2`・`e^ω(1)` のように、
 /// ふつうの書き方にない演算（順序数どうしの掛け算・べき乗、超指数関数）も書ける。
 /// どちらでも読めなければ、式としてのエラーを返す（式の文法はふつうの書き方を含むので、こちらの方が詳しい）。
+/// ϑ（θ・theta）を含む入力は係数つき ϑ 表記として読む（[`crate::rcbi_theta::parse`]）。
 /// 計算の大きさの上限（[`arith::MAX_SIZE`]）は式の計算と同じ。
 pub fn parse_ordinal(s: &str) -> Result<Veblen, String> {
     if let Ok(v) = s.parse::<Veblen>() {
         return Ok(v);
+    }
+    // 係数つき ϑ 表記（ϑ(Ω^2) など）。ϑ を含むときだけ試す
+    if s.contains(['ϑ', 'θ']) || s.contains("theta") {
+        let t = crate::rcbi_theta::parse(s)?;
+        return crate::rcbi_theta::to_veblen(&t).ok_or_else(|| tr("ϑ 表記を換算できません（計算が大きすぎます）", "cannot convert the θ term (the computation is too large)").to_string());
     }
     eval_str(s).map(|e| e.value)
 }
