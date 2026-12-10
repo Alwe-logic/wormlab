@@ -602,15 +602,27 @@ export function wormTree(container: HTMLElement, nodes: WormNode[], maxValue: nu
 }
 
 /** 長さの推移の折れ線（現在のステップに印）。長さが 100 万を超えたら縦軸を対数にする。 */
-export function lengthChart(container: HTMLElement, lengths: number[], current: number, onPick: (i: number) => void): void {
+export function lengthChart(
+  container: HTMLElement,
+  lengths: number[],
+  current: number,
+  onPick: (i: number) => void,
+  /** log10：長さの log₁₀（10^308 を超える長さもあるときに。縦はこの値で描く）、labels：ツールチップの長さの書き方 */
+  opts?: { log10?: number[]; labels?: string[] },
+): void {
   container.replaceChildren();
   const W = Math.max(320, Math.min(1060, container.clientWidth || 1060));
   const H = 120;
   const pad = { l: 44, r: 10, t: 10, b: 22 };
-  const n = lengths.length;
-  const maxL = Math.max(1, ...lengths);
-  const log = maxL > 1e6;
-  const f = (v: number) => (log ? Math.log10(1 + v) : v);
+  const lg = opts?.log10;
+  // 【メモ】lg があるときは、描く値（values）は log₁₀ そのもの
+  const values = lg ?? lengths;
+  const n = values.length;
+  const maxL = Math.max(1, ...values);
+  const log = lg !== undefined || maxL > 1e6;
+  const f = (v: number) => (lg ? v : log ? Math.log10(1 + v) : v);
+  const axisLabel = (v: number) => (lg ? (v === 0 ? '1' : `10^${Math.round(v)}`) : fmtCount(v));
+  const tipLength = (i: number) => opts?.labels?.[i] ?? fmtCount(lengths[i]);
   const xs = (i: number) => pad.l + (n <= 1 ? 0 : (i / (n - 1)) * (W - pad.l - pad.r));
   const ys = (v: number) => pad.t + (1 - f(v) / f(maxL)) * (H - pad.t - pad.b);
   const svg = s('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img' });
@@ -618,14 +630,14 @@ export function lengthChart(container: HTMLElement, lengths: number[], current: 
   for (const v of [0, maxL]) {
     svg.append(
       s('line', { x1: pad.l, x2: W - pad.r, y1: ys(v), y2: ys(v), stroke: 'var(--grid)', 'stroke-width': 1 }),
-      s('text', { x: pad.l - 6, y: ys(v) + 4, 'font-size': 11, fill: 'var(--text-muted)', 'text-anchor': 'end' }, fmtCount(v)),
+      s('text', { x: pad.l - 6, y: ys(v) + 4, 'font-size': 11, fill: 'var(--text-muted)', 'text-anchor': 'end' }, axisLabel(v)),
     );
   }
   svg.append(
     s('text', { x: pad.l, y: H - 4, 'font-size': 11, fill: 'var(--text-muted)' }, tr('ステップ 0', 'step 0')),
     s('text', { x: W - pad.r, y: H - 4, 'font-size': 11, fill: 'var(--text-muted)', 'text-anchor': 'end' }, `${n - 1}`),
   );
-  const d = lengths.map((v, i) => `${i ? 'L' : 'M'} ${xs(i)} ${ys(v)}`).join(' ');
+  const d = values.map((v, i) => `${i ? 'L' : 'M'} ${xs(i)} ${ys(v)}`).join(' ');
   svg.append(
     s('path', {
       d,
@@ -638,7 +650,7 @@ export function lengthChart(container: HTMLElement, lengths: number[], current: 
   const cross = s('line', { y1: pad.t, y2: H - pad.b, stroke: 'var(--axis)', 'stroke-width': 1, visibility: 'hidden' });
   svg.append(cross);
   svg.append(
-    s('circle', { cx: xs(current), cy: ys(lengths[current] ?? 0), r: 6, fill: 'var(--accent)', stroke: '#000', 'stroke-width': 2 }),
+    s('circle', { cx: xs(current), cy: ys(values[current] ?? 0), r: 6, fill: 'var(--accent)', stroke: '#000', 'stroke-width': 2 }),
   );
   const hit = s('rect', { x: pad.l, y: 0, width: W - pad.l - pad.r, height: H, fill: 'transparent', style: 'cursor:pointer' });
   const pick = (e: MouseEvent) => {
@@ -651,7 +663,7 @@ export function lengthChart(container: HTMLElement, lengths: number[], current: 
     cross.setAttribute('x1', String(xs(i)));
     cross.setAttribute('x2', String(xs(i)));
     cross.setAttribute('visibility', 'visible');
-    showTip(tr(`ステップ ${i}：長さ ${fmtCount(lengths[i])}`, `step ${i}: length ${fmtCount(lengths[i])}`), e.clientX, e.clientY);
+    showTip(tr(`ステップ ${i}：長さ ${tipLength(i)}`, `step ${i}: length ${tipLength(i)}`), e.clientX, e.clientY);
   });
   hit.addEventListener('mouseleave', () => {
     cross.setAttribute('visibility', 'hidden');

@@ -322,6 +322,10 @@ a\{\!\{0\}\!\} &= a, \qquad a\{\!\{k\}\!\} = a\{\!\{k-1\}\!\}\{k\} \quad (a\{n\}
                 "<¹₁ は整礎（Thm 4.11）なので必ず ⊤ に着く",
                 "since <¹₁ is well-founded (Thm 4.11), every battle reaches ⊤",
             ),
+            (
+                "近似 (A)_{n+1} = ⟨i⟩_{α−1}(A′ ∧ (A)_n) は A′ と (A)_n をそのまま中に入れるので、木として書くと式は 1 ステップごとにおよそ k 倍になる（↓↓⊤ の 14 ステップ目で約 450 万記号、300 ステップ目で約 10^590 記号）。wormlab は同じ部分式を共有した形で進めるので、1 ステップで増える節は k 個ほどで済む。後続形の直前の式は、形から b ⊢ ⟨1⟩₁a が分かればそれで、分からなければ小さい式に限って決定手続きで選ぶ",
+                "the approximation (A)_{n+1} = ⟨i⟩_{α−1}(A′ ∧ (A)_n) contains A′ and (A)_n as they are, so written out as a tree the formula grows by a factor of about k at each step (↓↓⊤ has about 4.5 million symbols at step 14 and about 10^590 at step 300); wormlab runs the battle in a form that shares equal subformulas, which adds only about k nodes per step; the predecessor of a successor form is chosen from the shape when b ⊢ ⟨1⟩₁a can be read off, and otherwise by the decision procedure (for small formulas only)",
+            ),
         ],
         latex: r"
 \begin{align*}

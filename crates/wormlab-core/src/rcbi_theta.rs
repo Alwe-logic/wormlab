@@ -969,16 +969,46 @@ pub enum W {
 }
 
 impl W {
-    fn r(k: u32, x: W) -> W {
+    pub(crate) fn r(k: u32, x: W) -> W {
         W::One(k, Rc::new(x))
     }
 
-    fn m(k: u32, x: W) -> W {
+    pub(crate) fn m(k: u32, x: W) -> W {
         W::Two(k, Rc::new(x))
     }
 
-    fn down(x: W) -> W {
+    pub(crate) fn down(x: W) -> W {
         W::Down(Rc::new(x))
+    }
+
+    /// 連言（結合と X ∧ ⊤ = X だけで整理し、同じ成分も順番も残す）。RC_BI の battle の式は
+    /// 成分の並び（重複を含む）で次の式が決まるので、こちらを使う（[`crate::rcbi_order::SharedBattle`]）。
+    pub(crate) fn and_keep(xs: Vec<W>) -> W {
+        let mut parts: Vec<W> = Vec::new();
+        for x in xs {
+            match &x {
+                W::Top => {}
+                W::And(cs) => parts.extend(cs.iter().cloned()),
+                _ => parts.push(x),
+            }
+        }
+        match parts.len() {
+            0 => W::Top,
+            1 => parts.pop().unwrap_or(W::Top),
+            _ => W::And(Rc::new(parts)),
+        }
+    }
+
+    /// W_BI の閉じた式を、成分の重複と順番を残したまま W に（変数・∇・⟨1⟩_ω があれば `None`）。
+    pub fn from_formula_keep(f: &Formula) -> Option<W> {
+        Some(match f {
+            Formula::Top => W::Top,
+            Formula::Dia(1, Rank::Fin(k), x) => W::r(*k, W::from_formula_keep(x)?),
+            Formula::Dia(2, Rank::Fin(k), x) => W::m(*k, W::from_formula_keep(x)?),
+            Formula::Down(x) => W::down(W::from_formula_keep(x)?),
+            Formula::And(x, y) => W::and_keep(vec![W::from_formula_keep(x)?, W::from_formula_keep(y)?]),
+            _ => return None,
+        })
     }
 
     /// 連言（結合・冪等・X ∧ ⊤ = X で整理）。
@@ -1095,6 +1125,251 @@ impl W {
     }
 }
 
+// ----------------------------------------------------------------------
+// 深い式を扱うための、再帰を使わない処理（RC_BI の battle の式は入れ子が数万段になる）
+// ----------------------------------------------------------------------
+
+thread_local! {
+    /// 捨てるときに子と入れ替える ⊤（使い回して、節ごとに確保しない）
+    static SPARE_TOP: Rc<W> = Rc::new(W::Top);
+    static SPARE_VEC: Rc<Vec<W>> = Rc::new(Vec::new());
+}
+
+fn spare_top() -> Rc<W> {
+    SPARE_TOP.try_with(Rc::clone).unwrap_or_else(|_| Rc::new(W::Top))
+}
+
+fn spare_vec() -> Rc<Vec<W>> {
+    SPARE_VEC.try_with(Rc::clone).unwrap_or_else(|_| Rc::new(Vec::new()))
+}
+
+/// 【Rust メモ】`Drop` は値を捨てるときに呼ばれる。ふつうは子も再帰で捨てるので、入れ子が数万段の式を
+/// 捨てるとスタックが溢れる。ここでは子を取り出して積み、ほかから使われていない子だけを順に捨てる。
+impl Drop for W {
+    fn drop(&mut self) {
+        let mut nodes: Vec<Rc<W>> = Vec::new();
+        let mut lists: Vec<Rc<Vec<W>>> = Vec::new();
+        fn take(w: &mut W, nodes: &mut Vec<Rc<W>>, lists: &mut Vec<Rc<Vec<W>>>) {
+            match w {
+                W::Top => {}
+                W::One(_, x) | W::Two(_, x) | W::Down(x) => {
+                    if Rc::strong_count(x) == 1 {
+                        nodes.push(std::mem::replace(x, spare_top()));
+                    }
+                }
+                W::And(cs) => {
+                    if Rc::strong_count(cs) == 1 {
+                        lists.push(std::mem::replace(cs, spare_vec()));
+                    }
+                }
+            }
+        }
+        take(self, &mut nodes, &mut lists);
+        loop {
+            if let Some(x) = nodes.pop() {
+                if let Ok(mut w) = Rc::try_unwrap(x) {
+                    take(&mut w, &mut nodes, &mut lists);
+                }
+            } else if let Some(v) = lists.pop() {
+                if let Ok(mut items) = Rc::try_unwrap(v) {
+                    for w in items.iter_mut() {
+                        take(w, &mut nodes, &mut lists);
+                    }
+                }
+            } else {
+                break;
+            }
+        }
+    }
+}
+
+/// 式の大きさ（木として書いたときの記号の数。[`Formula::size`] と同じ数え方）。大きすぎて u64 に入らなければ `exact` は `None`。
+#[derive(Clone, Copy, Debug)]
+pub struct TreeSize {
+    pub exact: Option<u64>,
+    /// log₁₀（記号の数）
+    pub log10: f64,
+    /// 入れ子の深さ
+    pub depth: u64,
+}
+
+impl TreeSize {
+    fn leaf() -> TreeSize {
+        TreeSize { exact: Some(1), log10: 0.0, depth: 1 }
+    }
+
+    /// own + Σ 子（own は自分の記号の数：単項演算子は 1、成分 k 個の連言は ∧ が k − 1 個）
+    fn node(own: u64, children: &[TreeSize]) -> TreeSize {
+        let exact = children.iter().try_fold(own, |a, c| c.exact.and_then(|x| a.checked_add(x)));
+        // log₁₀(own + Σ 10^{l_i})：大きいものに合わせて足す
+        let m = children.iter().map(|c| c.log10).fold(0.0f64, f64::max);
+        let sum: f64 = own as f64 * 10f64.powf(-m) + children.iter().map(|c| 10f64.powf(c.log10 - m)).sum::<f64>();
+        let log10 = match exact {
+            Some(x) if x < (1u64 << 52) => (x as f64).log10(),
+            _ => m + sum.log10(),
+        };
+        TreeSize { exact, log10, depth: 1 + children.iter().map(|c| c.depth).max().unwrap_or(0) }
+    }
+
+    /// 「4,492,290」や「≈ 10^{24.3}」のような書き方。
+    pub fn text(&self) -> String {
+        match self.exact {
+            Some(x) if x < 1_000_000_000_000_000 => {
+                let s = x.to_string();
+                let mut out = String::new();
+                for (i, ch) in s.chars().enumerate() {
+                    if i > 0 && (s.len() - i) % 3 == 0 {
+                        out.push(',');
+                    }
+                    out.push(ch);
+                }
+                out
+            }
+            _ => format!("≈ 10^{:.1}", self.log10),
+        }
+    }
+}
+
+/// 式の大きさを測る（再帰を使わない。測った節は覚えておくので、前のステップと共有した部分は測り直さない）。
+///
+/// 覚えるのは節の番地なので、測った式（[`Measure::keep`] で渡したもの）を持ち続けて、番地が別の節に使い回されないようにする。
+#[derive(Default)]
+pub struct Measure {
+    memo: HashMap<*const W, TreeSize>,
+    keep: Vec<W>,
+}
+
+impl Measure {
+    /// これまでに測った節の数（共有した形の大きさの目安）。
+    pub fn nodes(&self) -> usize {
+        self.memo.len()
+    }
+
+    /// w を測り、w を持っておく。
+    pub fn keep(&mut self, w: &W) -> TreeSize {
+        let v = self.size(w);
+        self.keep.push(w.clone());
+        v
+    }
+
+    fn size(&mut self, root: &W) -> TreeSize {
+        // 【メモ】行きがけに子を積み、帰りがけ（2 度目に見たとき）に子の値から自分の値を作る
+        let mut stack: Vec<(&W, bool)> = vec![(root, false)];
+        let mut root_value = TreeSize::leaf();
+        while let Some((w, done)) = stack.pop() {
+            let key = w as *const W;
+            if self.memo.contains_key(&key) {
+                continue;
+            }
+            let children: Vec<&W> = match w {
+                W::Top => vec![],
+                W::One(_, x) | W::Two(_, x) | W::Down(x) => vec![&**x],
+                W::And(cs) => cs.iter().collect(),
+            };
+            if !done {
+                stack.push((w, true));
+                for c in children {
+                    if !self.memo.contains_key(&(c as *const W)) {
+                        stack.push((c, false));
+                    }
+                }
+                continue;
+            }
+            let sizes: Vec<TreeSize> = children.iter().map(|c| self.memo[&(*c as *const W)]).collect();
+            let own = if let W::And(cs) = w { cs.len().saturating_sub(1) as u64 } else { 1 };
+            let v = if sizes.is_empty() { TreeSize::leaf() } else { TreeSize::node(own, &sizes) };
+            if std::ptr::eq(w, root) {
+                root_value = v;
+            }
+            // 根は呼び出し側の値なので番地が変わりうる。根は覚えない
+            if !std::ptr::eq(w, root) {
+                self.memo.insert(key, v);
+            }
+        }
+        root_value
+    }
+}
+
+impl W {
+    /// 木として書いたときの記号の数が cap 以下ならその数（再帰を使わず、cap を超えたらすぐやめる）。
+    pub fn small_size(&self, cap: u64) -> Option<u64> {
+        let mut stack: Vec<&W> = vec![self];
+        let mut n: u64 = 0;
+        while let Some(w) = stack.pop() {
+            n += 1;
+            if n > cap {
+                return None;
+            }
+            match w {
+                W::Top => {}
+                W::One(_, x) | W::Two(_, x) | W::Down(x) => stack.push(x),
+                W::And(cs) => {
+                    // 連言は (…(a ∧ b) ∧ c)… と書くので、成分 k 個に ∧ が k − 1 個
+                    n += cs.len().saturating_sub(1) as u64;
+                    stack.extend(cs.iter());
+                }
+            }
+        }
+        Some(n)
+    }
+
+    /// RC_BI の式としての書き方の先頭 max_chars 文字ほど（全部書けたら true）。再帰を使わない。
+    pub fn text_prefix(&self, max_chars: usize) -> (String, bool) {
+        enum Tok<'a> {
+            W(&'a W),
+            /// 単項演算子の後ろ（連言なら括弧でくくる）
+            Operand(&'a W),
+            S(&'static str),
+        }
+        let mut out = String::new();
+        let mut len = 0usize;
+        let mut stack: Vec<Tok> = vec![Tok::W(self)];
+        let push_str = |out: &mut String, len: &mut usize, t: &str| {
+            out.push_str(t);
+            *len += t.chars().count();
+        };
+        while let Some(t) = stack.pop() {
+            if len >= max_chars {
+                return (out, false);
+            }
+            match t {
+                Tok::S(x) => push_str(&mut out, &mut len, x),
+                Tok::Operand(w) => {
+                    if let W::And(_) = w {
+                        stack.push(Tok::S(")"));
+                        stack.push(Tok::W(w));
+                        stack.push(Tok::S("("));
+                    } else {
+                        stack.push(Tok::W(w));
+                    }
+                }
+                Tok::W(w) => match w {
+                    W::Top => push_str(&mut out, &mut len, "⊤"),
+                    W::One(k, x) | W::Two(k, x) => {
+                        let i = if matches!(w, W::One(..)) { 1 } else { 2 };
+                        push_str(&mut out, &mut len, &format!("⟨{i}⟩{}", Rank::Fin(*k)));
+                        stack.push(Tok::Operand(x));
+                    }
+                    W::Down(x) => {
+                        push_str(&mut out, &mut len, "↓");
+                        stack.push(Tok::Operand(x));
+                    }
+                    W::And(cs) => {
+                        for (j, c) in cs.iter().enumerate().rev() {
+                            // 成分が連言になることはない（平らにしてある）ので括弧は要らない
+                            stack.push(Tok::W(c));
+                            if j > 0 {
+                                stack.push(Tok::S(" ∧ "));
+                            }
+                        }
+                    }
+                },
+            }
+        }
+        (out, true)
+    }
+}
+
 /// 比べるための簡約：連言の成分のうち、ほかの成分から次の規則で導けるものを消す（結果は元の式と ⊣⊢）。
 ///
 /// ```text
@@ -1109,13 +1384,29 @@ pub fn simplify(w: &W) -> W {
     s.run(w)
 }
 
+/// [`simplify`] と同じ規則で d ⊢ c を形から導く（真なら d ⊢ c。偽でも成り立たないとは限らない）。
+/// 部分式は番地で見分けるので、同じ形でも別に作った式は別のものとして扱う。
+#[derive(Default)]
+pub struct Entails(Simplifier);
+
+impl Entails {
+    pub fn holds(&mut self, d: &W, c: &W) -> bool {
+        self.0.implies(d, c)
+    }
+}
+
 #[derive(Default)]
 struct Simplifier {
     /// 入力の節（中身の番地）→ 簡約した節
     done: HashMap<NodeId, W>,
     /// 導けるかの覚え書き
     implied: HashMap<(NodeId, NodeId), bool>,
+    /// implies の再帰の深さ（深すぎたら「導けない」として打ち切る。スタックを溢れさせないため）
+    depth: usize,
 }
+
+/// implies の再帰の深さの上限。
+const IMPLIES_DEPTH: usize = 1_000;
 
 /// 節の同一性（種類・添字・中身の番地）。
 type NodeId = (u8, u32, usize);
@@ -1173,7 +1464,19 @@ impl Simplifier {
         if let Some(&v) = self.implied.get(&key) {
             return v;
         }
-        let v = match (d, c) {
+        if self.depth >= IMPLIES_DEPTH {
+            // 「導けない」と答えても正しさは崩れない（導けたときだけ使う）。覚え書きには残さない
+            return false;
+        }
+        self.depth += 1;
+        let v = self.implies_step(d, c);
+        self.depth -= 1;
+        self.implied.insert(key, v);
+        v
+    }
+
+    fn implies_step(&mut self, d: &W, c: &W) -> bool {
+        match (d, c) {
             (_, W::And(cs)) => cs.iter().all(|x| self.implies(d, x)),
             (W::And(ds), _) => ds.iter().any(|x| self.implies(x, c)),
             (W::One(k, y) | W::Two(k, y), W::One(m, z) | W::Two(m, z)) => {
@@ -1182,16 +1485,14 @@ impl Simplifier {
             }
             (W::Down(y), W::Down(z)) => self.implies(y, z) || self.implies(y, c),
             // ↓⟨1⟩_m Z ⊢ ⟨1⟩_m Z は Z に ⟨2⟩ があると成り立たない（↓⟨1⟩₂⟨2⟩₂⊤ ⊬ ⟨1⟩₂⟨2⟩₂⊤）ので使わない
-            _ => d == c,
-        };
-        self.implied.insert(key, v);
-        v
+            _ => wid(d) == wid(c),
+        }
     }
 }
 
 impl W {
     /// 連言の成分（連言でなければ自分だけ）。
-    fn conjuncts(&self) -> Vec<W> {
+    pub(crate) fn conjuncts(&self) -> Vec<W> {
         match self {
             W::Top => vec![],
             W::And(cs) => cs.as_ref().clone(),

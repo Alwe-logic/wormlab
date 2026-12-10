@@ -21,6 +21,7 @@
 
 use crate::i18n::tr;
 use crate::rcbi::{Formula, Rank, entails};
+use crate::rcbi_theta::{Entails, W, simplify};
 use std::cmp::Ordering;
 
 // ----------------------------------------------------------------------
@@ -265,6 +266,235 @@ impl Iterator for Battle {
     }
 }
 
+// ----------------------------------------------------------------------
+// 部分式を共有した形での battle
+// ----------------------------------------------------------------------
+//
+// 近似 (A)_{n+1} = ⟨i⟩_{α−1}(A′ ∧ (A)_n) は A′ と (A)_n をそのまま使うので、木として書くと
+// battle の 1 ステップごとに式がおよそ k 倍になる（D D T の 14 ステップ目で 450 万記号）。
+// 部分式を `Rc` で共有した形（[`W`]）で同じ計算をすれば、1 ステップで増える節は k 個ほどで済む。
+// 成分の並び（重複を含む）は木の式の top conjuncts と同じにしてあるので、進み方は [`battle`] と
+// 同じ（∧ の結合のしかただけが違う）。
+
+/// 共有した形の式の形。
+#[derive(Clone, Debug)]
+pub enum SharedForm {
+    Zero,
+    /// 後続形。中身は直前の式
+    Successor(W),
+    Limit,
+}
+
+/// 後続形の直前の式を選ぶときに、決定手続き（有限モデル）で比べる式の木の大きさの上限（簡約してから）。
+pub const SHARED_COMPARE_TREE: u64 = 600;
+
+fn w_is_limit(cs: &[W]) -> bool {
+    cs.iter().any(|c| match c {
+        W::Down(_) | W::Two(..) => true,
+        W::One(k, _) => *k >= 2,
+        _ => false,
+    })
+}
+
+/// 2 つの式を <¹₁ で比べる。まず形から（[`Entails`]：b ⊢ ⟨1⟩₁a なら a < b）、
+/// 決まらなければ簡約してから決定手続きで（木の大きさが [`SHARED_COMPARE_TREE`] 以下のとき）。
+fn shared_compare(a: &W, b: &W, ent: &mut Entails) -> Result<Ordering, String> {
+    if ent.holds(b, &W::r(1, a.clone())) {
+        return Ok(Ordering::Less);
+    }
+    if ent.holds(a, &W::r(1, b.clone())) {
+        return Ok(Ordering::Greater);
+    }
+    // 簡約で木はせいぜい数分の 1 にしかならないので、先に元の大きさで絞る（深い式を簡約の再帰にかけない）
+    let small = |x: &W| x.small_size(8 * SHARED_COMPARE_TREE).and_then(|_| simplify(x).to_formula(SHARED_COMPARE_TREE));
+    if let (Some(x), Some(y)) = (small(a), small(b)) {
+        return compare(&x, &y).ok_or_else(|| tr("比較できない式の組がありました（Thm 4.11 に反する。バグです）", "found an incomparable pair (contradicts Thm 4.11; a bug)").to_string());
+    }
+    // 大きくて決定手続きにかけられないとき：形から ⊢ が分かれば ≤ として使う
+    if ent.holds(a, b) {
+        return Ok(Ordering::Greater);
+    }
+    if ent.holds(b, a) {
+        return Ok(Ordering::Less);
+    }
+    Err(tr(
+        "後続形の直前の式を選ぶ比較が、式が大きすぎてできません",
+        "the formulas to compare (to find the predecessor of a successor form) are too large",
+    )
+    .to_string())
+}
+
+/// 共有した形の式の形（[`form`] と同じ。後続形なら直前の式も）。
+pub fn shared_form(a: &W) -> Result<SharedForm, String> {
+    let cs = a.conjuncts();
+    if w_is_limit(&cs) {
+        return Ok(SharedForm::Limit);
+    }
+    let mut ent = Entails::default();
+    let mut best: Option<W> = None;
+    for c in cs {
+        let W::One(1, ref b) = c else {
+            return Err(format!("{}: {}", tr("想定外の成分（バグです）", "unexpected component (a bug)"), c.pretty()));
+        };
+        let b = (**b).clone();
+        best = Some(match best {
+            None => b,
+            Some(cur) => {
+                if same(&cur, &b) {
+                    cur
+                } else {
+                    match shared_compare(&cur, &b, &mut ent)? {
+                        Ordering::Less => b,
+                        _ => cur,
+                    }
+                }
+            }
+        });
+    }
+    Ok(match best {
+        None => SharedForm::Zero,
+        Some(b) => SharedForm::Successor(b),
+    })
+}
+
+/// 同じ節か（番地で。中身が同じでも別に作った節は別）。
+fn same(a: &W, b: &W) -> bool {
+    match (a, b) {
+        (W::Top, W::Top) => true,
+        (W::One(i, x), W::One(j, y)) | (W::Two(i, x), W::Two(j, y)) => i == j && std::rc::Rc::ptr_eq(x, y),
+        (W::Down(x), W::Down(y)) => std::rc::Rc::ptr_eq(x, y),
+        (W::And(x), W::And(y)) => std::rc::Rc::ptr_eq(x, y),
+        _ => false,
+    }
+}
+
+/// 共有した形の近似 (A)_n（[`approx`] と同じ式を、部分式を共有して作る）。
+pub fn shared_approx(a: &W, n: u32) -> Option<W> {
+    assert!(n >= 1, "近似の番号は 1 から");
+    let cs = a.conjuncts();
+    if !w_is_limit(&cs) {
+        return None;
+    }
+    if cs.len() == 1 {
+        return Some(match &cs[0] {
+            W::One(k, x) => w_single(1, *k, x, n),
+            W::Two(k, x) => w_single(2, *k, x, n),
+            W::Down(c) => w_down_approx(c, n),
+            _ => unreachable!("極限形の単独の成分"),
+        });
+    }
+    let has_down = cs.iter().any(|c| matches!(c, W::Down(_)));
+    if has_down {
+        let mut items: Vec<W> = cs
+            .iter()
+            .filter_map(|c| match c {
+                W::Down(x) => Some(w_down_approx(x, n)),
+                _ => None,
+            })
+            .collect();
+        items.extend(cs.iter().filter(|c| !matches!(c, W::Down(_))).cloned());
+        return Some(W::and_keep(items));
+    }
+    let mut dias: Vec<(u8, u32, W)> = cs
+        .iter()
+        .filter_map(|c| match c {
+            W::One(k, x) => Some((1, *k, (**x).clone())),
+            W::Two(k, x) => Some((2, *k, (**x).clone())),
+            _ => None,
+        })
+        .collect();
+    dias.sort_by_key(|d| std::cmp::Reverse(d.1));
+    let alpha = dias[0].1;
+    let m = dias.iter().take_while(|d| d.1 == alpha).count();
+    let top: Vec<(u8, W)> = dias[..m].iter().map(|(i, _, x)| (*i, x.clone())).collect();
+    let rest: Vec<W> = dias[m..].iter().map(|(i, k, x)| dia(*i, *k, x.clone())).collect();
+    Some(w_conj_approx(&top, alpha, &rest, n))
+}
+
+fn dia(i: u8, k: u32, x: W) -> W {
+    if i == 1 { W::r(k, x) } else { W::m(k, x) }
+}
+
+/// A = ⟨i⟩_α A′ の近似（(A)₁ = A′ から 1 段ずつ。前の段をそのまま中に入れるので共有される）。
+fn w_single(i: u8, alpha: u32, a1: &std::rc::Rc<W>, n: u32) -> W {
+    let a1 = (**a1).clone();
+    let mut cur = a1.clone();
+    for _ in 1..n {
+        cur = if alpha > i as u32 { dia(i, alpha - 1, W::and_keep(vec![a1.clone(), cur])) } else { W::r(1, W::and_keep(vec![a1.clone(), W::down(cur)])) };
+    }
+    cur
+}
+
+/// 最大の添字 α の成分 top と残り rest からなる式の近似（巡回シフトを n − 1 回）。
+fn w_conj_approx(top: &[(u8, W)], alpha: u32, rest: &[W], n: u32) -> W {
+    // (A)_n = ⟨i_{s}⟩(C_{s}′ ∧ (A⟲^{s+1})_{n−1})：内側（n = 1）から作る。
+    // 内側から j 段目（j = 1, …, n − 1）で使う成分は top[(n − 1 − j) mod m]
+    let m = top.len();
+    let mut cur = W::and_keep(rest.to_vec());
+    for j in 1..n {
+        let (i1, c1) = &top[((n - 1 - j) as usize) % m];
+        cur = if alpha > *i1 as u32 { dia(*i1, alpha - 1, W::and_keep(vec![c1.clone(), cur])) } else { W::r(1, W::and_keep(vec![c1.clone(), W::down(cur)])) };
+    }
+    cur
+}
+
+/// A = ↓C の近似。
+fn w_down_approx(c: &std::rc::Rc<W>, n: u32) -> W {
+    let cs = c.conjuncts();
+    if w_is_limit(&cs) {
+        return W::r(n, W::down(shared_approx(c, n).expect("極限形")));
+    }
+    let es: Vec<W> = cs
+        .into_iter()
+        .map(|x| match x {
+            W::One(1, ref e) => W::r(n, W::down((**e).clone())),
+            _ => unreachable!("極限形でない式の成分は ⟨1⟩₁E"),
+        })
+        .collect();
+    if es.is_empty() { W::r(n, W::Top) } else { W::and_keep(es) }
+}
+
+/// 共有した形での battle の 1 ステップ（[`step`] と同じ）。
+pub fn shared_step(a: &W, k: u32) -> Result<Option<W>, String> {
+    Ok(match shared_form(a)? {
+        SharedForm::Zero => None,
+        SharedForm::Successor(b) => Some(b),
+        SharedForm::Limit => shared_approx(a, k + 1),
+    })
+}
+
+/// 共有した形での battle（[`battle`] と同じ進み方）。各ステップは `Ok(式)`。
+/// 次の式が求められなくなったら（後続形の比較が大きすぎる）、最後の式のあとに `Err(理由)` を 1 回返して終わる。
+pub struct SharedBattle {
+    current: Option<W>,
+    error: Option<String>,
+    k: u32,
+}
+
+impl SharedBattle {
+    /// W_BI の式から始める（W_BI でなければ `None`）。
+    pub fn new(a: &Formula) -> Option<SharedBattle> {
+        Some(SharedBattle { current: Some(W::from_formula_keep(a)?), error: None, k: 0 })
+    }
+}
+
+impl Iterator for SharedBattle {
+    type Item = Result<W, String>;
+
+    fn next(&mut self) -> Option<Result<W, String>> {
+        if let Some(e) = self.error.take() {
+            return Some(Err(e));
+        }
+        let cur = self.current.take()?;
+        self.k += 1;
+        match shared_step(&cur, self.k) {
+            Ok(next) => self.current = next,
+            Err(e) => self.error = Some(e),
+        }
+        Some(Ok(cur))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,6 +544,45 @@ mod tests {
             let x = approx(&f("<2>_2<2>_3 T"), n).unwrap();
             assert!(lt(&x, &f("<2>_2<2>_3 T")), "{x}");
         }
+    }
+
+    /// 共有した形の battle は木の式の battle と同じ式の列（∧ の結合のしかたを除く）。
+    #[test]
+    fn shared_battle_agrees_with_tree_battle() {
+        use crate::rcbi_theta::Measure;
+        for start in ["D D T", "<2>_2<2>_3 T & D T", "<1>_2 <2>_4 T", "<2>_2 <2>_2 T", "<1>_2 T & <1>_1 <1>_1 T", "<1>_2 <1>T & <1>_2 D T", "D <1>_2 T", "<1>_3 T"] {
+            let a = f(start);
+            let tree: Vec<Formula> = battle(&a).take(40).take_while(|x| x.size() <= 20_000).collect();
+            let mut m = Measure::default();
+            for (k, w) in SharedBattle::new(&a).unwrap().take(tree.len()).enumerate() {
+                let w = w.unwrap();
+                let t = W::from_formula_keep(&tree[k]).unwrap();
+                let (wf, tf) = (w.to_formula(u64::MAX - 1).unwrap(), t.to_formula(u64::MAX - 1).unwrap());
+                assert_eq!(wf.to_string(), tf.to_string(), "{start} のステップ {k}");
+                assert_eq!(m.keep(&w).exact, Some(tree[k].size() as u64), "{start} のステップ {k} の大きさ");
+                let (text, complete) = w.text_prefix(usize::MAX);
+                assert!(complete);
+                assert_eq!(text, wf.to_string());
+            }
+        }
+    }
+
+    /// 入れ子が数万段になっても（テストのスレッドのスタックは小さい）、進めて・測って・捨てられる。
+    #[test]
+    fn long_shared_battle() {
+        use crate::rcbi_theta::Measure;
+        let mut m = Measure::default();
+        let mut last = None;
+        for w in SharedBattle::new(&f("D D T")).unwrap().take(250) {
+            let w = w.unwrap();
+            last = Some(m.keep(&w));
+            let (head, complete) = w.text_prefix(100);
+            assert!(complete || head.chars().count() >= 100);
+        }
+        let last = last.unwrap();
+        assert!(last.depth > 50_000, "深さ {}", last.depth);
+        assert!(last.log10 > 400.0, "大きさ {}", last.text());
+        drop(m);
     }
 
     #[test]

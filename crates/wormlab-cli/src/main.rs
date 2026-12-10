@@ -910,17 +910,42 @@ fn run(args: &[String]) -> Result<(), String> {
                 Some(s) => s.parse().map_err(|_| format!("上限が数値ではありません: {s}"))?,
                 None => 30,
             };
+            // 部分式を共有した形で進める（木として書くと 1 ステップごとにおよそ k 倍になる）
+            let battle = rcbi_order::SharedBattle::new(&x).ok_or("W_BI の式ではありません")?;
             if let Some(t) = tex {
-                let all: Vec<rcbi::Formula> = rcbi_order::battle(&x).take(limit + 2).collect();
-                let more = all.len() > limit + 1;
-                let rows: Vec<BattleRow> =
-                    all.iter().take(limit + 1).map(|c| BattleRow { formula: c.to_latex(), ordinal: None }).collect();
+                // 表は木として 400 記号までの式で
+                let mut rows: Vec<BattleRow> = Vec::new();
+                let mut more = false;
+                for (i, cur) in battle.take(limit + 2).enumerate() {
+                    let cur = cur?;
+                    match cur.small_size(400).and_then(|_| cur.to_formula(400)) {
+                        Some(f) if i <= limit => rows.push(BattleRow { formula: f.to_latex(), ordinal: None }),
+                        _ => {
+                            more = true;
+                            break;
+                        }
+                    }
+                }
                 t.emit(vec![latex::battle_table(&rows, "A", None, more)]);
                 return Ok(());
             }
             let mut steps = 0;
-            for (i, cur) in rcbi_order::battle(&x).take(limit + 1).enumerate() {
-                println!("{i:>4}: {}", shorten(cur.to_string(), 100));
+            let mut measure = rcbi_theta::Measure::default();
+            for (i, cur) in battle.take(limit + 1).enumerate() {
+                let cur = match cur {
+                    Ok(w) => w,
+                    Err(e) => {
+                        println!("（打ち切り：{e}）");
+                        return Ok(());
+                    }
+                };
+                let size = measure.keep(&cur);
+                let (text, complete) = cur.text_prefix(100);
+                if complete {
+                    println!("{i:>4}: {text}");
+                } else {
+                    println!("{i:>4}: {text}…  （{} 記号、深さ {}）", size.text(), size.depth);
+                }
                 steps = i;
             }
             if steps == limit {

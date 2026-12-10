@@ -408,7 +408,12 @@ fn descent(a: &Veblen, start: u64) -> Value {
 
 /// 括弧語の文字数・式の記号数の上限（ブラウザが固まらないように）。worm はまとめたまま進めるので長さの上限はない。
 const MAX_TEXT_LEN: usize = 6000;
-const MAX_FORMULA_SIZE: usize = 120;
+/// RC_BI の battle：木の式に戻して全文・LaTeX を付ける大きさの上限（記号の数）。
+const MAX_BATTLE_TREE: u64 = 400;
+/// RC_BI の battle：大きい式は先頭のこの文字数だけ送る。
+const MAX_STEP_TEXT: usize = 200;
+/// RC_BI の battle：共有した形の節の数の上限（メモリ。D D T なら 200 ステップほどで 85 万節）。
+const MAX_BATTLE_NODES: usize = 1_500_000;
 /// 1 ステップの式の LaTeX をこれより長くは送らない（長い worm は数万文字になる）。
 const MAX_STEP_LATEX: usize = 1500;
 /// battle の LaTeX の表に入れる式の文字数の合計の上限。
@@ -846,64 +851,94 @@ fn battle_impl(kind: &str, input: &str, limit: usize) -> Result<Value, String> {
         }
         "rcbi" => {
             let a = parse_wbi(input)?;
-            let mut it = rcbi_order::battle(&a);
+            // 部分式を共有した形で進める（木として書くと 1 ステップごとにおよそ k 倍になる）。
+            // 小さいうちは木の式に戻して、全文・LaTeX・o(A) を付ける。大きくなったら先頭だけと大きさ
+            let mut it = rcbi_order::SharedBattle::new(&a).ok_or_else(|| tr("W_BI の式ではありません", "not a W_BI formula").to_string())?;
             // 各ステップの o(A)（係数つき ϑ 表記。研究中）。o は減っていくので前の値を上界に使う。
-            // 式が大きくなったら（比較が重くなるので）そこから先は計算しない
+            // 式が大きくなるか、1 度でも求められなかったら、そこから先は計算しない（重い比較を繰り返さない）
             let theta = Theta::with_budget(theta_budget());
+            let mut measure = rcbi_theta::Measure::default();
             let mut prev: Option<rcbi_theta::TOrd> = None;
             let mut ranking = true;
             loop {
-                let Some(cur) = it.next() else {
-                    finished = true;
-                    break;
+                let cur = match it.next() {
+                    None => {
+                        finished = true;
+                        break;
+                    }
+                    Some(Err(e)) => {
+                        stopped = Some(e);
+                        finished = false;
+                        break;
+                    }
+                    Some(Ok(w)) => w,
                 };
-                if cur.size() > MAX_FORMULA_SIZE {
-                    stopped = Some(if i18n::is_en() {
-                        format!("stopped: the formula has more than {MAX_FORMULA_SIZE} symbols")
-                    } else {
-                        format!("式の記号数が {MAX_FORMULA_SIZE} を超えたので打ち切り")
-                    });
-                    finished = false;
-                    break;
-                }
-                let f = cur.to_latex();
+                let size = measure.keep(&cur);
+                let small = cur.small_size(MAX_BATTLE_TREE).and_then(|_| cur.to_formula(MAX_BATTLE_TREE));
+                let (text, complete) = match &small {
+                    Some(f) => (f.to_string(), true),
+                    None => cur.text_prefix(MAX_STEP_TEXT),
+                };
+                let f = small.as_ref().map(|f| f.to_latex());
                 let mut ordinal: Option<String> = None;
                 let mut ordinal_latex: Option<String> = None;
                 let mut ordinal_veblen: Option<String> = None;
                 let mut ordinal_note: Option<String> = None;
-                if ranking && cur.size() <= MAX_RANK_SIZE {
-                    match theta.rank_auto(&cur, prev.as_ref()) {
-                        Ok((r, _)) => {
-                            ordinal = Some(r.value.to_string());
-                            ordinal_latex = Some(r.value.to_latex());
-                            // Veblen 表記（Γ₀ 以上は ψ）でも。Web では選んだ標準形に書き換えて見せる
-                            ordinal_veblen = rcbi_theta::to_veblen(&r.value).map(|v| v.to_string());
-                            prev = Some(r.value);
-                        }
-                        Err(e) => {
-                            ordinal_note = Some(e);
-                            prev = None;
+                if ranking {
+                    match small.as_ref().filter(|f| f.size() <= MAX_RANK_SIZE) {
+                        Some(f) => match theta.rank_auto(f, prev.as_ref()) {
+                            Ok((r, _)) => {
+                                ordinal = Some(r.value.to_string());
+                                ordinal_latex = Some(r.value.to_latex());
+                                // Veblen 表記（Γ₀ 以上は ψ）でも。Web では選んだ標準形に書き換えて見せる
+                                ordinal_veblen = rcbi_theta::to_veblen(&r.value).map(|v| v.to_string());
+                                prev = Some(r.value);
+                            }
+                            Err(e) => {
+                                ranking = false;
+                                ordinal_note = Some(format!(
+                                    "{e}{}",
+                                    tr("（ここから先の o(A) は計算しません）", " (o(A) is not computed from here on)")
+                                ));
+                            }
+                        },
+                        None => {
+                            ranking = false;
+                            ordinal_note = Some(format!(
+                                "{} {MAX_RANK_SIZE} {}",
+                                tr("式の記号数が", "the formula has more than"),
+                                tr("を超えたので、ここから先の o(A) は計算しません", "symbols, so o(A) is not computed from here on")
+                            ));
                         }
                     }
-                } else if ranking {
-                    ranking = false;
-                    ordinal_note = Some(format!(
-                        "{} {MAX_RANK_SIZE} {}",
-                        tr("式の記号数が", "the formula has more than"),
-                        tr("を超えたので、ここから先の o(A) は計算しません", "symbols, so o(A) is not computed from here on")
-                    ));
                 }
-                rows.push(BattleRow { formula: f.clone(), ordinal: ordinal_latex.clone() });
+                rows.push(BattleRow { formula: f.clone().unwrap_or_default(), ordinal: ordinal_latex.clone() });
                 steps.push(json!({
-                    "text": cur.to_string(),
-                    "size": cur.size(),
-                    "latex": short_tex(f),
+                    "text": text,
+                    // text が式の全体か（false なら先頭だけ）
+                    "complete": complete,
+                    // 記号の数（木として書いたとき）。グラフ用の近似値、書き方、log₁₀、入れ子の深さ
+                    "size": size.exact.map(|x| x as f64).unwrap_or_else(|| 10f64.powf(size.log10.min(300.0))),
+                    "size_text": size.text(),
+                    "size_log10": size.log10,
+                    "depth": size.depth,
+                    "latex": f.and_then(short_tex),
                     "ordinal": ordinal,
                     "ordinal_latex": ordinal_latex,
                     "ordinal_veblen": ordinal_veblen,
                     "ordinal_note": ordinal_note,
                 }));
                 if steps.len() > limit {
+                    finished = false;
+                    break;
+                }
+                if measure.nodes() > MAX_BATTLE_NODES {
+                    stopped = Some(format!(
+                        "{} {} {}",
+                        tr("共有した形でも節が", "the shared form has more than"),
+                        MAX_BATTLE_NODES,
+                        tr("個を超えたので打ち切り", "nodes, so the battle stops here")
+                    ));
                     finished = false;
                     break;
                 }
@@ -1344,8 +1379,9 @@ pub fn rcbi_compare(a: &str, b: &str) -> String {
 // W_BI の式の位置 o(A)（係数つき ϑ 表記。研究中）
 // ----------------------------------------------------------------------
 
-/// o(A) を計算する式の記号数の上限（入力の式の有限モデルは 1 度だけ作るが、大きいと重い）。
-const MAX_RANK_SIZE: usize = 120;
+/// o(A) を計算する式の記号数の上限（入力の式の有限モデルは 1 度だけ作るが、大きいと重い。
+/// 予算を超えたら分かった範囲を返す）。
+const MAX_RANK_SIZE: usize = 300;
 
 /// ブラウザで使う計算の量の上限。代表の大きさは 2000 記号まで、有限モデルを作る手間は
 /// 点の数の 3 乗の和で 3×10¹⁰ まで（手元の計算機で 2 秒ほど）。超えたら分かった範囲を返す。
@@ -1797,6 +1833,16 @@ mod tests {
         assert_eq!(steps[0]["ordinal"], "ϑ(Ω)");
         assert_eq!(steps[0]["ordinal_veblen"], "ε_0");
         assert!(steps.iter().all(|s| s["ordinal"].is_string() && s["ordinal_veblen"].is_string()));
+        // 式が大きくなっても（部分式を共有した形で）進み続ける。大きい式は先頭だけと大きさ
+        let b = parse(&battle("rcbi", "D D T", 200));
+        let steps = b["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), 201, "{:?}", b["stopped"]);
+        let last = &steps[200];
+        assert_eq!(last["complete"], false);
+        assert!(last["size_log10"].as_f64().unwrap() > 300.0);
+        assert!(last["size_text"].as_str().unwrap().starts_with("≈ 10^"));
+        // o(A) は記号数 300 以下の式だけ（6 ステップ目は 341 記号）
+        assert!(steps[5]["ordinal"].is_string() && steps[6]["ordinal"].is_null() && steps[6]["ordinal_note"].is_string());
     }
 
     #[test]

@@ -90,6 +90,11 @@
     ordinal?: string | null;
     /** RC_BI の battle：o(A) の Veblen 表記（Γ₀ 以上は ψ）。選んだ標準形に書き換えて見せる */
     ordinal_veblen?: string | null;
+    /** RC_BI の battle：text が式の全体か（false なら先頭だけ）、記号の数の書き方・log₁₀、入れ子の深さ */
+    complete?: boolean;
+    size_text?: string;
+    size_log10?: number;
+    depth?: number;
     ordinal_note?: string | null;
     size?: number;
     /** 式の LaTeX（長すぎると null） */
@@ -223,6 +228,21 @@
   function drawStepText(i: number, st: Step, c: Compact | null) {
     const cell = byId('b-text-cell');
     const raw = rawText(st);
+    if (data?.kind === 'rcbi' && st.complete === false) {
+      // RC_BI の大きい式は先頭だけ（部分式を共有した形で進めているので、木として書いた全体は送らない）
+      cell.replaceChildren(
+        h('div', { class: 'step-text' }, `${raw} …`),
+        h(
+          'div',
+          { class: 'muted', style: 'font-size:12px;margin:2px 0 4px' },
+          tr(
+            `先頭だけ。全体は木として書くと ${st.size_text} 記号、入れ子の深さ ${fmtCount(st.depth ?? 0)}（同じ部分式を共有した形で計算しています）`,
+            `Only the beginning. Written out as a tree the whole formula has ${st.size_text} symbols and nesting depth ${fmtCount(st.depth ?? 0)} (computed in a form that shares equal subformulas).`,
+          ),
+        ),
+      );
+      return;
+    }
     const rawDiv = h('div', { class: 'step-text' }, raw);
     if (!c || !data) {
       cell.replaceChildren(rawDiv);
@@ -304,7 +324,7 @@
     if (!data) return;
     const st = data.steps[i];
     slider.value = String(i);
-    byId('b-pos').textContent = `STEP ${i}/${data.steps.length - 1}  LEN ${st.length !== undefined ? fmtCount(st.length) : lengthOf(st)}`;
+    byId('b-pos').textContent = `STEP ${i}/${data.steps.length - 1}  LEN ${st.size_text ?? (st.length !== undefined ? fmtCount(st.length) : lengthOf(st))}`;
     const barsBox = byId('b-bars');
     // 新しい wasm の worm の battle：まとめたまま進めた worm を、見ているステップの分だけ取って描く
     const wv = data.kind === 'worm' && !st.letters ? wormViewOf(i) : null;
@@ -367,6 +387,20 @@
     // 長い式は繰り返しでまとめた形で（それでも長すぎれば省略）
     stepTex = stepLatex(data.kind, i, compact && compact.latex.length <= 3000 ? compact.latex : st.latex, st.ordinal_latex);
     drawMath(stepTex);
+    drawChart(i);
+  }
+
+  /** 長さの推移。RC_BI の式は 10^数百 記号になるので、log₁₀ の値で描く */
+  function drawChart(i: number) {
+    if (!data) return;
+    const logs = data.steps.map((st) => st.size_log10);
+    if (data.kind === 'rcbi' && logs.every((x) => x !== undefined) && Math.max(...(logs as number[])) > 15) {
+      lengthChart(byId('b-chart'), data.steps.map(lengthOf), i, show, {
+        log10: logs as number[],
+        labels: data.steps.map((st) => st.size_text ?? fmtCount(lengthOf(st))),
+      });
+      return;
+    }
     lengthChart(byId('b-chart'), data.steps.map(lengthOf), i, show);
   }
 
@@ -377,9 +411,10 @@
     byId('b-list').replaceChildren(
       ...data.steps.map((s) => {
         if (data?.kind !== 'rcbi') return h('li', {}, s.ordinal ?? s.text ?? '');
-        if (!s.ordinal) return h('li', {}, s.text ?? '');
+        const text = s.complete === false ? `${(s.text ?? '').slice(0, 80)} …` : (s.text ?? '');
+        if (!s.ordinal) return h('li', {}, s.size_text && s.complete === false ? `${text}   (${s.size_text})` : text);
         const o = s.ordinal_veblen ? `${s.ordinal} = ${inNotation(s.ordinal_veblen)}` : s.ordinal;
-        return h('li', {}, `${s.text}   [o = ${o}]`);
+        return h('li', {}, `${text}   [o = ${o}]`);
       }),
     );
   }
