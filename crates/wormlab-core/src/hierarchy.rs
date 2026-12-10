@@ -66,7 +66,7 @@ pub fn hardy(alpha: &Veblen, n: u128, budget: Budget) -> Option<u128> {
             if steps > budget.max_steps || work > HARDY_MAX_WORK {
                 return None;
             }
-            // Ω・ψ を含む数の基本列はまだ定義していないので、そこで打ち切る
+            // 可算でない数（Ω 以上）には自然数で添字をとる基本列がないので、そこで打ち切る
             a = a.fundamental(u64::try_from(n).ok()?)?;
         }
     }
@@ -520,9 +520,9 @@ pub fn worm_battle_length_any(alpha: &Veblen, budget: BigBudget) -> Option<BigVa
 /// [`hardy`] の多倍長版。末尾の有限部分 k、ω·c、ω²·c はまとめて計算する
 /// （H_{β+k}(n) = H_β(n + k)、H_{β+ω·c}(n) = H_β(n·2^c)、H_{ω²}(n) = n·2^n）。
 /// それ以外の極限では α[n] を取るので、n が u64 に収まらなくなったらそこで止める
-/// （H_β(m) ≥ m なので、そのときの n が下界）。Ω・ψ を含む数では `None`。
+/// （H_β(m) ≥ m なので、そのときの n が下界）。可算でない数（Ω 以上）では `None`。
 pub fn hardy_big(alpha: &Veblen, n: &BigNat, budget: BigBudget) -> Option<BigValue> {
-    if !alpha.is_predicative() {
+    if !alpha.is_countable() {
         return None;
     }
     let (mut a, mut n) = (alpha.clone(), n.clone());

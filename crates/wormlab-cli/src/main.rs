@@ -1191,7 +1191,7 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             println!("{:>3}  {:<40} worm の基本列（正規形の worm から 1 ステップ）", "n", format!("{x}[n]（標準）"));
             for n in 0..=k {
-                let std = x.fundamental(n).map_or("-（Ω・ψ を含む数は未対応）".to_string(), |y| y.to_string());
+                let std = x.fundamental(n).map_or("-（Ω 以上の数は可算の添字で）".to_string(), |y| y.to_string());
                 let worm = hierarchy::worm_fundamental(&x, n as usize).map_or("-".to_string(), |y| y.to_string());
                 println!("{n:>3}  {:<40} {}", shorten(std, 40), shorten(worm, 60));
             }
@@ -1199,8 +1199,8 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         [cmd, a, n] if cmd == "hardy" => {
             let x = parse_ordinal(a)?;
-            if !x.is_predicative() {
-                return Err(format!("{x} は Ω・ψ を含むので未対応です（基本列をまだ定義していない）"));
+            if !x.is_countable() {
+                return Err(format!("{x} は可算でない（Ω 以上）ので、自然数を添字にとる基本列がありません"));
             }
             let n: u128 = n.parse().map_err(|_| format!("n が数値ではありません: {n}"))?;
             let n = BigNat::from(n);
@@ -1210,15 +1210,20 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         [cmd, a] if cmd == "blen" => {
             let x = parse_ordinal(a)?;
-            if !x.is_predicative() {
-                return Err(format!("{x} は Ω・ψ を含むので未対応です（基本列をまだ定義していない）"));
+            if !x.is_countable() {
+                return Err(format!("{x} は可算でない（Ω 以上）ので、自然数を添字にとる基本列がありません"));
             }
             let budget = Budget { max_steps: 10_000_000 };
             let show = |v: Option<u64>| v.map_or("1000 万ステップで打ち切り".to_string(), |v| v.to_string());
             println!("α = {x}");
             // ε₀ 未満は閉じた形 α{m} = D(α, m+1) を多倍長で（G_α の合成、worm を作らないので速い）。
             // ε₀ 以上は括弧語の battle を実際に動かす
-            let worm = big_line(hierarchy::worm_battle_length_any(&x, big_budget), full).trim_start_matches("= ").to_string();
+            // worm battle は括弧語で書ける Γ₀ 未満の数だけ
+            let worm = if x.is_predicative() {
+                big_line(hierarchy::worm_battle_length_any(&x, big_budget), full).trim_start_matches("= ").to_string()
+            } else {
+                "-（Γ₀ 以上は括弧語で書けないので未対応）".to_string()
+            };
             println!("  worm battle（正規形の worm から）: {worm}");
             println!("  標準 battle（α ← α[k], k = 1, 2, …）: {}", show(hierarchy::ordinal_battle_length(&x, 1, budget)));
             Ok(())

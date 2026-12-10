@@ -322,13 +322,13 @@ pub fn ordinal_explore(input: &str, from: u32, count: u32, start: u32) -> String
         } else {
             "limit"
         };
-        // Ω・ψ を含む数の基本列はまだ定義していない
-        let defined = a.is_predicative();
+        // 自然数を添字にとる基本列は可算な数に（Γ₀ 以上は Buchholz 型の ψ の規則）。worm が作る列は Γ₀ 未満だけ
+        let defined = a.is_countable();
         let to = (from + count.clamp(1, MAX_FS_COUNT) - 1).min(MAX_FS_N);
         let (mut fs, mut wfs) = (Vec::new(), Vec::new());
         if a.is_limit() && defined {
             for n in from..=to {
-                let v = a.fundamental(n).expect("Γ0 未満の極限");
+                let v = a.fundamental(n).expect("可算な極限");
                 if v.size() > MAX_FS_SIZE {
                     break;
                 }
@@ -347,6 +347,7 @@ pub fn ordinal_explore(input: &str, from: u32, count: u32, start: u32) -> String
             "kind": kind,
             "pred": a.pred().map(|p| p.to_string()),
             "defined": defined,
+            "worm_defined": a.is_predicative(),
             "fundamental": fs,
             "worm_fundamental": wfs,
             "max_n": MAX_FS_N,
@@ -361,7 +362,7 @@ pub fn ordinal_explore(input: &str, from: u32, count: u32, start: u32) -> String
 /// [`hierarchy::ordinal_battle_length`] と同じで、CLI と hierarchy.md の表は start = 1）。
 /// 最初の [`DESCENT_SHOWN`] 個を並べ、0 に着くまでの回数も数える（数えきれなければ下界）。
 fn descent(a: &Veblen, start: u64) -> Value {
-    if !a.is_predicative() {
+    if !a.is_countable() {
         return json!({ "path": [a.to_string()], "defined": false });
     }
     let mut path = vec![a.to_string()];
@@ -387,7 +388,7 @@ fn descent(a: &Veblen, start: u64) -> Value {
             // 数えきれない：ここまでの回数は下界
             return result(&path, steps, false);
         }
-        cur = cur.fundamental(k).expect("Γ0 未満");
+        cur = cur.fundamental(k).expect("可算");
         k += 1;
         steps += 1;
         if listing {
@@ -1956,9 +1957,17 @@ mod tests {
         // ε0 から k = 1 で始めると ε0[1] = 1 なので 2 回（hierarchy.md の注意）。k = 3 からだと長い（下界だけ）
         assert_eq!(parse(&ordinal_explore("ε_0", 0, 1, 1))["descent"]["length"], "2");
         assert_eq!(parse(&ordinal_explore("ε_0", 0, 1, 3))["descent"]["exact"], false);
-        // 後続順序数は直前の数、Ω・ψ を含む数は基本列なし
+        // 後続順序数は直前の数。Γ₀ 以上（ψ）も基本列があるが worm が作る列はない。Ω 以上は基本列なし
         assert_eq!(parse(&ordinal_explore("ω + 3", 0, 4, 1))["pred"], "ω + 2");
-        assert_eq!(parse(&ordinal_explore("ψ(0)", 0, 4, 1))["defined"], false);
+        let g = parse(&ordinal_explore("ψ(0)", 0, 4, 1));
+        assert_eq!(g["defined"], true);
+        assert_eq!(g["worm_defined"], false);
+        let fs: Vec<&str> = g["fundamental"].as_array().unwrap().iter().map(|t| t["value"].as_str().unwrap()).collect();
+        assert_eq!(fs, ["0", "1", "ε_0", "φ(ε_0, 0)"]);
+        assert_eq!(g["descent"]["length"], "2");
+        let bh = parse(&ordinal_explore("ψ(ε_(Ω + 1))", 0, 2, 1));
+        assert_eq!(bh["fundamental"][1]["value"], "ψ(ω^(Ω + 1))");
+        assert_eq!(parse(&ordinal_explore("Ω", 0, 4, 1))["defined"], false);
         assert!(parse(&ordinal_explore("ω", 501, 1, 1))["error"].is_string());
     }
 

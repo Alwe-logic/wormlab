@@ -714,8 +714,20 @@ const FUNDAMENTAL: &[Raw] = &[
                 "φ(λ, 0)[n] = φ(λ[n], 0) and φ(λ, b + 1)[n] = φ(λ[n], φ(λ, b) + 1) (λ a limit)",
             ),
             (
-                "どの n でも α[n] < α で、極限なら n について増加し、上限は α。Ω・ψ を含む数（Γ₀ 以上）にはまだ定義していない",
-                "α[n] < α for every n, and for a limit it increases in n with supremum α; numbers with Ω or ψ (from Γ₀ on) have no fundamental sequence here yet",
+                "Γ₀ 以上（Ω・ψ を含む数）でも同じ規則を使い、次を足す。Ω や Ω·2、Ω^{α+1} のように共終数が Ω の数 λ は、可算の η を添字にとる：Ω[η] = η（ほかは上の規則と同じ形で λ[η]）",
+                "from Γ₀ on (numbers with Ω or ψ) the same rules are used, plus the following; a number λ of cofinality Ω such as Ω, Ω·2 or Ω^{α+1} takes countable indices η: Ω[η] = η (otherwise λ[η] follows the rules above)",
+            ),
+            (
+                "ψ(0)[n] = φ(·, 0)ⁿ(0)（Γ₀[n]）、ψ(ξ + 1)[n] = φ(·, 0)ⁿ(ψ(ξ) + 1)（ψ(ξ) の次の強臨界数）",
+                "ψ(0)[n] = φ(·, 0)ⁿ(0) (Γ₀[n]) and ψ(ξ + 1)[n] = φ(·, 0)ⁿ(ψ(ξ) + 1) (the next strongly critical number after ψ(ξ))",
+            ),
+            (
+                "ψ(ξ)[n] = ψ(ξ[n])（ξ の共終数が ω）、ψ(ξ)[n] = ψ(ξ[ψ(ξ)[n − 1]])、ψ(ξ)[0] = 0（ξ の共終数が Ω）。例：ψ(Ω)[n] = ψ(ψ(⋯ψ(0)⋯))、Bachmann–Howard 順序数 ψ(ε_{Ω+1})[n] = ψ(ω^ω^⋯^{Ω+1})",
+                "ψ(ξ)[n] = ψ(ξ[n]) (ξ of cofinality ω) and ψ(ξ)[n] = ψ(ξ[ψ(ξ)[n − 1]]) with ψ(ξ)[0] = 0 (ξ of cofinality Ω); e.g. ψ(Ω)[n] = ψ(ψ(⋯ψ(0)⋯)) and, for the Bachmann–Howard ordinal, ψ(ε_{Ω+1})[n] = ψ(ω^ω^⋯^{Ω+1})",
+            ),
+            (
+                "どの n でも α[n] < α で、極限なら n について増加し、上限は α（Γ₀ 以上は、でたらめに作った数で確かめた）",
+                "α[n] < α for every n, and for a limit it increases in n with supremum α (from Γ₀ on this was checked on random numbers)",
             ),
         ],
         latex: r"
@@ -724,11 +736,13 @@ const FUNDAMENTAL: &[Raw] = &[
 \omega^{b+1}[n] &= \omega^b \cdot n, \qquad \omega^\lambda[n] = \omega^{\lambda[n]}\\
 \varphi(a, \lambda)[n] &= \varphi(a, \lambda[n]) \quad (a \ge 1)\\
 \varphi(a+1, 0)[n] &= \varphi(a, \cdot)^n(0), \qquad \varphi(a+1, b+1)[n] = \varphi(a, \cdot)^n(\varphi(a+1, b) + 1)\\
-\varphi(\lambda, 0)[n] &= \varphi(\lambda[n], 0), \qquad \varphi(\lambda, b+1)[n] = \varphi(\lambda[n], \varphi(\lambda, b) + 1)
+\varphi(\lambda, 0)[n] &= \varphi(\lambda[n], 0), \qquad \varphi(\lambda, b+1)[n] = \varphi(\lambda[n], \varphi(\lambda, b) + 1)\\
+\Omega[\eta] &= \eta, \qquad \psi(0)[n] = \varphi(\cdot, 0)^n(0), \qquad \psi(\xi+1)[n] = \varphi(\cdot, 0)^n(\psi(\xi) + 1)\\
+\psi(\xi)[n] &= \psi(\xi[n]) \quad (\operatorname{cof} \xi = \omega), \qquad \psi(\xi)[n+1] = \psi(\xi[\psi(\xi)[n]]),\ \psi(\xi)[0] = 0 \quad (\operatorname{cof} \xi = \Omega)
 \end{align*}",
         source: (
-            "wormlab の veblen.rs（Veblen 関数についての標準的な選び方。hierarchy.md）",
-            "wormlab's veblen.rs (the standard choice for the Veblen function; hierarchy.md)",
+            "wormlab の veblen.rs（Veblen 関数についての標準的な選び方。hierarchy.md）。Γ₀ 以上は Buchholz 型の ψ でよく使われる規則を Worms and spiders の ψ（ψ(0) = Γ₀）に合わせたもの",
+            "wormlab's veblen.rs (the standard choice for the Veblen function; hierarchy.md); from Γ₀ on, the rules commonly used for Buchholz-style ψ, adapted to the ψ of Worms and spiders (ψ(0) = Γ₀)",
         ),
         related: &["worm-fs", "hardy", "fgh", "ordinal-battle"],
         general: &[],
@@ -2168,6 +2182,10 @@ fn examples_of(key: &str) -> Result<Vec<Example>, String> {
             exf("φ(a + 1, b + 1)[n] = φ(a, ·)ⁿ(φ(a + 1, b) + 1)", fss(&[("ε_1", 2), ("ε_2", 1), ("φ(2, 1)", 2)])?)?,
             exf("φ(λ, 0)[n] = φ(λ[n], 0)", fss(&[("φ(ω, 0)", 3), ("φ(ε_0, 0)", 2), ("φ(ω^2, 0)", 2)])?)?,
             exf("φ(λ, b + 1)[n] = φ(λ[n], φ(λ, b) + 1)", fss(&[("φ(ω, 1)", 2), ("φ(ε_0, 1)", 1), ("φ(ω, 2)", 1)])?)?,
+            exf("ψ(0)[n] = φ(·, 0)ⁿ(0)", fss(&[("ψ(0)", 3), ("ψ(0)", 4)])?)?,
+            exf("ψ(ξ + 1)[n] = φ(·, 0)ⁿ(ψ(ξ) + 1)", fss(&[("ψ(1)", 1), ("ψ(Ω + 1)", 1)])?)?,
+            exf("ψ(ξ)[n] = ψ(ξ[n])", fss(&[("ψ(ω)", 3), ("ψ(Ω + ω)", 2), ("ψ(ε_(Ω + 1))", 2)])?)?,
+            exf("ψ(ξ)[n] = ψ(ξ[ψ(ξ)[n − 1]])", fss(&[("ψ(Ω)", 3), ("ψ(Ω·2)", 2), ("ψ(ω^(Ω·2))", 2)])?)?,
         ],
         "nat-worm-fs" => {
             let less = |s: &str, n: usize| -> Result<String, String> {

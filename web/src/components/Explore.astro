@@ -47,8 +47,10 @@
     latex: string;
     kind: 'zero' | 'successor' | 'limit';
     pred: string | null;
-    /** Γ0 未満（基本列が定義されている）か */
+    /** 可算（自然数を添字にとる基本列がある）か */
     defined: boolean;
+    /** Γ₀ 未満（worm が作る列がある）か。古い wasm にはない */
+    worm_defined?: boolean;
     fundamental: Term[];
     worm_fundamental: Term[];
     max_n: number;
@@ -70,8 +72,8 @@
     via: Via | null;
   }
 
-  // 最初の 6 個が見えていて、残りは「もっと」で開く（ψ(0) は基本列がまだないことの例）
-  const EXAMPLES = ['ε_0', 'ω^ω', 'ω·2 + 1', 'ε_0·ω', 'φ(2, 0)', 'φ(ω, 0)', 'ω', 'ω^2', 'ω^ω^ω', 'ε_1', 'ε_ω', 'φ(3, 0)', 'φ(ε_0, 0)', 'ψ(0)'];
+  // 最初の 6 個が見えていて、残りは「もっと」で開く（ψ(…) は Γ₀ 以上。ψ(ε_(Ω + 1)) は Bachmann–Howard 順序数）
+  const EXAMPLES = ['ε_0', 'ω^ω', 'ω·2 + 1', 'ε_0·ω', 'φ(2, 0)', 'ψ(0)', 'φ(ω, 0)', 'ω', 'ω^2', 'ω^ω^ω', 'ε_1', 'ε_ω', 'φ(3, 0)', 'φ(ε_0, 0)', 'ψ(Ω)', 'ψ(ε_(Ω + 1))'];
   /** 基本列を一度に並べる個数 */
   const COUNT = 8;
 
@@ -221,7 +223,7 @@
       h('span', { class: 'muted' }, tr('から 1 ずつ増やす', 'upward')),
     );
     if (!d.defined) {
-      return [h('div', { class: 'muted' }, tr('Ω・ψ を含む数の基本列はまだ定義していないので、battle もありません。', 'Fundamental sequences of numbers with Ω or ψ are not defined yet, so there is no battle either.'))];
+      return [h('div', { class: 'muted' }, tr('可算でない数（Ω 以上）には自然数を添字にとる基本列がないので、battle もありません。', 'Uncountable numbers (Ω and above) have no fundamental sequence indexed by natural numbers, so there is no battle either.'))];
     }
     const len = d.exact
       ? tr(`${d.length} ステップで 0 に着く`, `reaches 0 in ${d.length} steps`)
@@ -289,7 +291,7 @@
         rows.push(
           row(
             tr('基本列', 'Fundamental sequence'),
-            tr('Ω・ψ を含む数の基本列はまだ定義していません（たどれるのは Γ₀ 未満の数だけ）。', 'Fundamental sequences of numbers with Ω or ψ are not defined yet (only numbers below Γ₀ can be explored).'),
+            tr('可算でない数（Ω 以上）には自然数を添字にとる基本列がありません（たどれるのは可算な数だけ）。', 'Uncountable numbers (Ω and above) have no fundamental sequence indexed by natural numbers (only countable numbers can be explored).'),
           ),
         );
       } else {
@@ -298,7 +300,9 @@
         const worm =
           r.worm_fundamental.length > 0
             ? terms(r.worm_fundamental, (n) => ({ kind: 'worm', n }))
-            : h('span', { class: 'muted' }, tr(`n ≤ ${r.max_worm_n} だけ出します（括弧語の計算が重くなるため）。`, `shown only for n ≤ ${r.max_worm_n} (the bracket-word computation gets slow).`));
+            : r.worm_defined === false
+              ? h('span', { class: 'muted' }, tr('Γ₀ 以上の数は括弧語（worm）で書けないので、この列はありません。', 'Numbers from Γ₀ on cannot be written as bracket words (worms), so there is no such sequence.'))
+              : h('span', { class: 'muted' }, tr(`n ≤ ${r.max_worm_n} だけ出します（括弧語の計算が重くなるため）。`, `shown only for n ≤ ${r.max_worm_n} (the bracket-word computation gets slow).`));
         rows.push(row(tr('worm が作る列 α{n}', 'Worm sequence α{n}'), worm));
       }
       rows.push(row(tr('標準 battle', 'Standard battle'), ...descentBlock(r)));

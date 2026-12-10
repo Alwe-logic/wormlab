@@ -65,6 +65,97 @@ impl Prin {
     fn to_veblen(&self) -> Veblen {
         Veblen { terms: vec![(self.clone(), 1)] }
     }
+
+    /// 共終数（[`Veblen::cofinality`]）。
+    fn cofinality(&self) -> Cofinality {
+        match self {
+            Prin::Omega => Cofinality::BigOmega,
+            Prin::Psi(_) => Cofinality::Omega,
+            Prin::V(a, b) => {
+                if a.is_zero() && b.is_zero() {
+                    Cofinality::Successor
+                } else if b.is_limit() {
+                    b.cofinality()
+                } else if a.is_zero() || a.is_successor() {
+                    Cofinality::Omega
+                } else {
+                    a.cofinality()
+                }
+            }
+        }
+    }
+
+    /// 極限の主項の基本列の 1 項（[`Veblen::fundamental`] の規則）。
+    fn fs(&self, i: FsIndex) -> Veblen {
+        let n = || match i {
+            FsIndex::Nat(n) => n,
+            FsIndex::Ord(_) => unreachable!("共終数 ω の数に可算の添字"),
+        };
+        match self {
+            Prin::Omega => match i {
+                FsIndex::Ord(eta) => eta.clone(),
+                FsIndex::Nat(_) => unreachable!("Ω に自然数の添字"),
+            },
+            Prin::Psi(xi) => match xi.cofinality() {
+                Cofinality::Zero => iterate_phi0(Veblen::zero(), n()),
+                Cofinality::Successor => iterate_phi0(Veblen::psi(xi.pred().expect("後続")) + Veblen::one(), n()),
+                Cofinality::Omega => Veblen::psi(xi.fs(FsIndex::Nat(n()))),
+                Cofinality::BigOmega => {
+                    let mut t = Veblen::zero();
+                    for _ in 0..n() {
+                        t = Veblen::psi(xi.fs(FsIndex::Ord(&t)));
+                    }
+                    t
+                }
+            },
+            Prin::V(a, b) => {
+                if a.is_zero() {
+                    // ω^b（b ≥ 1）
+                    return match b.pred() {
+                        Some(bp) => Veblen::omega_pow(bp).mul_nat(n()),
+                        None => Veblen::omega_pow(b.fs(i)),
+                    };
+                }
+                if b.is_limit() {
+                    return Veblen::phi(a.clone(), b.fs(i));
+                }
+                // b は 0 か後続：φ(a, b) は「φ(a, b−1) の次の不動点」
+                let start = match b.pred() {
+                    None => Veblen::zero(),
+                    Some(bp) => Veblen::phi(a.clone(), bp) + Veblen::one(),
+                };
+                match a.pred() {
+                    Some(ap) => (0..n()).fold(start, |x, _| Veblen::phi(ap.clone(), x)),
+                    None => Veblen::phi(a.fs(i), start),
+                }
+            }
+        }
+    }
+}
+
+/// x ↦ φ(x, 0) を n 回（強臨界数への列。φ(·, 0)^n(x)）。
+fn iterate_phi0(start: Veblen, n: u64) -> Veblen {
+    (0..n).fold(start, |x, _| Veblen::phi(x, Veblen::zero()))
+}
+
+/// 共終数（基本列の長さ）。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Cofinality {
+    /// 0（基本列はない）
+    Zero,
+    /// 後続順序数（直前の数）
+    Successor,
+    /// 長さ ω の基本列 α[n]
+    Omega,
+    /// 長さ Ω の基本列 α[η]（η < Ω）
+    BigOmega,
+}
+
+/// 基本列の添字。
+#[derive(Clone, Copy)]
+enum FsIndex<'a> {
+    Nat(u64),
+    Ord(&'a Veblen),
 }
 
 /// 順序数（正規形）。
@@ -496,7 +587,7 @@ impl Veblen {
     }
 
     /// 基本列 α[n]（標準的な定義）。α = 0 なら `None`、後続順序数なら直前の数。
-    /// Ω・ψ を含む数では（まだ）定義していないので `None`。
+    /// 可算でない数（共終数 Ω の数の基本列は [`Veblen::fundamental_at`]）でも `None`。
     ///
     /// 極限順序数 α = β + φ(a, b) では α[n] = β + φ(a, b)[n] とし、主項は
     /// ```text
@@ -510,11 +601,53 @@ impl Veblen {
     /// ```
     /// 例：ω[n] = n、ε_0[n] = ω^ω^…（n 段）、φ(2, 0)[n] = ε_ε_…（n 段）。
     /// どの n でも α[n] < α で、n について増加し、上限が α になる。
+    ///
+    /// Ω・ψ を含む数（Γ₀ 以上）でも同じ規則に、次を足す（Buchholz 型の ψ の標準的な基本列）。
+    /// 添字の λ[η] は、共終数 Ω の λ（Ω、Ω·2、Ω^{α+1}、ε_{Ω·2} など）では可算の η を添字にとる。
+    /// ```text
+    /// Ω[η]              = η
+    /// ψ(0)[n]           = φ(·, 0)^n (0)                    （Γ₀[n]）
+    /// ψ(ξ+1)[n]         = φ(·, 0)^n (ψ(ξ) + 1)             （ψ(ξ) の次の強臨界数）
+    /// ψ(ξ)[n]           = ψ(ξ[n])                          （ξ の共終数が ω）
+    /// ψ(ξ)[n]           = ψ(ξ[ψ(ξ)[n−1]])、ψ(ξ)[0] = 0     （ξ の共終数が Ω）
+    /// ```
+    /// 例：ψ(Ω)[n] = ψ(ψ(…ψ(0)…))、ψ(ε_{Ω+1})[n] = ψ(ω^ω^…^{Ω+1})（Bachmann–Howard 順序数）。
     pub fn fundamental(&self, n: u64) -> Option<Veblen> {
-        if self.is_zero() || !self.is_predicative() {
+        if self.is_zero() {
             return None;
         }
-        Some(self.fundamental_predicative(n))
+        if self.is_predicative() {
+            return Some(self.fundamental_predicative(n));
+        }
+        match self.cofinality() {
+            Cofinality::Zero | Cofinality::BigOmega => None,
+            Cofinality::Successor => self.pred(),
+            Cofinality::Omega => Some(self.fs(FsIndex::Nat(n))),
+        }
+    }
+
+    /// 共終数 Ω の数 λ の基本列 λ[η]（η は可算の数。λ[η] < λ で、η について増加し、上限が λ）。
+    /// 共終数が Ω でなければ `None`。
+    pub fn fundamental_at(&self, eta: &Veblen) -> Option<Veblen> {
+        (self.cofinality() == Cofinality::BigOmega && eta.is_countable()).then(|| self.fs(FsIndex::Ord(eta)))
+    }
+
+    /// 共終数（基本列の長さ）：0、後続、ω、Ω のどれか。
+    pub fn cofinality(&self) -> Cofinality {
+        match self.terms.last() {
+            None => Cofinality::Zero,
+            Some((p, _)) => p.cofinality(),
+        }
+    }
+
+    /// 極限 λ の基本列の 1 項（共終数に合った添字で呼ぶ）。最後の主項だけを下げる。
+    fn fs(&self, i: FsIndex) -> Veblen {
+        let (p, c) = self.terms.last().expect("0 でない");
+        let mut head = Veblen { terms: self.terms[..self.terms.len() - 1].to_vec() };
+        if *c > 1 {
+            head.terms.push((p.clone(), c - 1));
+        }
+        head + p.fs(i)
     }
 
     /// [`Veblen::fundamental`] の本体（0 でなく Γ0 未満の数について）。
@@ -931,6 +1064,31 @@ mod tests {
 
     fn v(s: &str) -> Veblen {
         s.parse().unwrap_or_else(|e| panic!("{s}: {e}"))
+    }
+
+    /// Γ₀ 以上のための一般の規則（fs）は、Γ₀ 未満では今までの規則（fundamental_predicative）と同じ。
+    #[test]
+    fn general_fundamental_agrees_below_gamma0() {
+        let mut xs = vec![Veblen::nat(1)];
+        for round in 0..3 {
+            let base = xs.clone();
+            for a in base.iter().take(12 + round * 6) {
+                for b in base.iter().take(12 + round * 6) {
+                    xs.push(Veblen::phi(a.clone(), b.clone()));
+                    xs.push(a.clone() + b.clone());
+                }
+            }
+            xs.sort();
+            xs.dedup();
+        }
+        let mut checked = 0;
+        for x in xs.iter().filter(|x| x.is_limit() && x.is_predicative()) {
+            for n in 0..5 {
+                assert_eq!(x.fs(FsIndex::Nat(n)), x.fundamental_predicative(n), "{x}[{n}]");
+                checked += 1;
+            }
+        }
+        assert!(checked > 500, "{checked}");
     }
 
     #[test]

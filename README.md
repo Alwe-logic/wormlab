@@ -79,7 +79,7 @@ cargo run -q -- bibattle "D T"                # RC_BI の式の battle
 cargo run -q -- birank "<1>_2 <2>_4 T"        # W_BI の式の位置 o(A) を係数つき ϑ 表記と Veblen 表記（Γ₀ 以上は ψ）で（研究中。--json 可）
 cargo run -q -- biwitness "ϑ(Ω^2)"            # 位置 t の代表の式 B(t)（共有した部分式に名前を付けて。t は "ψ(Ω)" のような Veblen 表記でも）
 cargo run --release -p wormlab-core --example rcbi_order # 線形性（Thm 4.11）と基本列の共終性の実験
-cargo run -q -- fs "ε_0" 5                    # 標準の基本列 ε_0[n] と、worm が作る列の比較
+cargo run -q -- fs "ε_0" 5                    # 標準の基本列 ε_0[n] と、worm が作る列の比較（"ψ(ε_(Ω + 1))" のような Γ₀ 以上の数も）
 cargo run -q -- hardy "ω^2" 10                # Hardy 関数 H_α(n)・急増加関数 f_α(n)
 cargo run -q -- blen "ω^2 + ω·4"              # worm battle（ε₀ 未満は閉じた形でちょうど）と標準 battle の長さ
 cargo run -q --release -- blen "ω^2 + ω·18"   # 多倍長：31 万桁の長さ（--full で全桁、--bits=N で途中の値の上限）
@@ -135,7 +135,7 @@ cargo run -q -- battle "2 0 2" 10 --latex                      # battle の表
 - [x] 段階2-2/3: 文字の汎用化（Letter trait）、順序数を文字に持つ worm で RC・head/body・WC
 - [x] 段階2-4: 順序数を文字に持つ worm の順序数 o（超指数関数）・逆写像・Ω_ξ
 - [x] 段階2-5: 括弧記法（Beklemishev の autonomous worm）、正規形、基本列と battle
-- [x] 順序数の標準基本列 α[n]（Γ0 未満）、Hardy 階層・急増加関数、battle の長さの比較
+- [x] 順序数の標準基本列 α[n]（Γ0 未満、のちに ψ で Bachmann–Howard 順序数の先まで）、Hardy 階層・急増加関数、battle の長さの比較
 - [x] RC の導出の構成と検査器（変数・∧ を含む一般の式、順序数モダリティ）
 - [x] Bracket Calculus：順序数を使わない括弧語の比較・正規形、BC の判定・導出・検査器
 - [x] BC の研究：導出の大きさの上界、括弧語だけの体系 BWC、worm の基本列の閉じた形と battle の長さ（G(2) > 2^128）
