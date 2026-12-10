@@ -29,6 +29,7 @@
       <button type="button" class="small" data-def="worm-battle">worm battle</button>
       <button type="button" class="small" data-def="bracket-battle" data-en="bracket-word battle">括弧語の battle</button>
       <button type="button" class="small" data-def="rcbi-battle" data-en="RC_BI battle">RC_BI の battle</button>
+      <button type="button" class="small" data-def="rcbi-theta" data-en="o(A) in θ notation">o(A) の ϑ 表記</button>
       <button type="button" class="small" data-def="battle-length" data-en="battle length">battle の長さ</button>
       <button type="button" class="small" data-def="thm52">G(m)</button>
     </div>
@@ -84,11 +85,13 @@
     ranks?: number[];
     letter_ordinals?: string[];
     text?: string;
-    ordinal?: string;
+    /** RC_BI の battle では o(A) を係数つき ϑ 表記で（研究中。計算できなければ null で、理由は ordinal_note） */
+    ordinal?: string | null;
+    ordinal_note?: string | null;
     size?: number;
     /** 式の LaTeX（長すぎると null） */
     latex?: string | null;
-    ordinal_latex?: string;
+    ordinal_latex?: string | null;
   }
   interface BattleJson {
     kind: string;
@@ -331,12 +334,26 @@
       barsBox.replaceChildren();
     }
     drawStepText(i, st, compact);
-    byId('b-ord').textContent =
-      st.ordinal ??
-      tr(
-        '（標準表記での o(A) は未計算。論文もこの対応は直接計算していない）',
-        '(o(A) in standard notation is not computed; the paper does not compute this correspondence directly either)',
-      );
+    if (data.kind === 'rcbi') {
+      // RC_BI の式の位置は係数つき ϑ 表記（研究中の式による。答えは A ≡¹₁ B(t) を確かめたもの）
+      const ordCell = byId('b-ord');
+      if (st.ordinal) {
+        ordCell.replaceChildren(
+          h('span', { class: 'mono' }, `o(A) = ${st.ordinal}`),
+          h('span', { class: 'muted' }, tr('（係数つき ϑ 表記・研究中）', ' (coefficient θ notation; research in progress)')),
+        );
+      } else {
+        ordCell.textContent =
+          st.ordinal_note ?? tr('（o(A) は未計算）', '(o(A) is not computed)');
+      }
+    } else {
+      byId('b-ord').textContent =
+        st.ordinal ??
+        tr(
+          '（標準表記での o(A) は未計算。論文もこの対応は直接計算していない）',
+          '(o(A) in standard notation is not computed; the paper does not compute this correspondence directly either)',
+        );
+    }
     // 長い式は繰り返しでまとめた形で（それでも長すぎれば省略）
     stepTex = stepLatex(data.kind, i, compact && compact.latex.length <= 3000 ? compact.latex : st.latex, st.ordinal_latex);
     drawMath(stepTex);
@@ -376,7 +393,11 @@
       wormMax = first ? Math.max(1, treeMax(first.tree)) : 1;
       bracketMax = data.kind === 'bracket' ? Math.max(1, ...data.steps.map((s) => bracketDepth(s.text ?? ''))) : 1;
       const list = byId('b-list');
-      list.replaceChildren(...data.steps.map((s) => h('li', {}, s.ordinal ?? s.text ?? '')));
+      list.replaceChildren(
+        ...data.steps.map((s) =>
+          h('li', {}, data?.kind === 'rcbi' ? (s.ordinal ? `${s.text}   [o = ${s.ordinal}]` : (s.text ?? '')) : (s.ordinal ?? s.text ?? '')),
+        ),
+      );
       result.hidden = false;
       const t = data.latex_table;
       byId('b-tex').replaceChildren(

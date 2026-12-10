@@ -29,6 +29,10 @@ export interface Api {
   rcbi_model(input: string): string;
   rcbi_info(input: string, k: number): string;
   rcbi_compare(a: string, b: string): string;
+  /** W_BI の式の位置 o(A)（係数つき ϑ 表記。研究中）と代表 B(o(A))（古い wasm にはない） */
+  rcbi_rank?: (input: string) => string;
+  /** ϑ 表記の標準形 t から、位置 t の代表の式 B(t)（古い wasm にはない） */
+  theta_witness?: (input: string) => string;
   model_tikz(model: string, shown: string, base: boolean): string;
   /** LaTeX の断片をプリアンブルつきの文書にする（JSON ではなく文字列） */
   latex_document(body: string): string;

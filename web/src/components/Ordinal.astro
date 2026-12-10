@@ -12,6 +12,8 @@ import NotationPicker from './NotationPicker.astro';
 const EN = {
   lead:
     "Rewrites ordinals in Veblen notation, as worms (with ordinal letters) and as bracket words. Whichever form you enter, you get the normal form of the same ordinal. Numbers beyond Γ₀ can be written with Ω and the collapsing function ψ of Worms and spiders, as in <span class='mono'>ψ(ε_(Ω + 1))</span>, or as impredicative worms with Ω as a letter, as in <span class='mono'>((()))Ω</span>. Wherever an ordinal is asked for (worm letters included), you can also type an expression such as <span class='mono'>ψ(Ω^Ω)</span>, <span class='mono'>ε_0·ω</span> or <span class='mono'>(ω + 1)^2</span>; it is computed to normal form, with the same syntax as the expression card below.",
+  theta:
+    "Normal forms of the coefficient θ notation, e.g. <span class='mono'>ϑ(Ω^2)</span>, <span class='mono'>ϑ(Ω·2 + ϑ(1))</span> (<span class='mono'>ω</span>, <span class='mono'>ω^x</span> and <span class='mono'>eps(x)</span> also work): ϑ(1) = ω, ϑ(Ω) = ε₀, ϑ(Ω·2) = φ₂(0), ϑ(Ω²) = Γ₀. The representative B(t) is the W_BI formula at position t, built by finite recursion on the syntax of t; written as a tree it can be exponentially large, so subformulas used more than once get names X₁, X₂, …",
   rcbi:
     "A &lt;¹₁ B means “B ⊢ ⟨1⟩₁A”. Closed formulas without ∇ are well-ordered by this order and reach up to the Bachmann–Howard ordinal. Syntax: <span class='mono'>&lt;1&gt;_2</span> = ⟨1⟩₂, <span class='mono'>&lt;2&gt;_3</span> = ⟨2⟩₃, <span class='mono'>D</span> = ↓, <span class='mono'>T</span> = ⊤.",
 };
@@ -98,8 +100,10 @@ const EN = {
       <span data-en="Definitions:">定義：</span>
       <button type="button" class="small" data-def="rcbi-order" data-en="<¹₁ and ordinals"><¹₁ と順序数</button>
       <button type="button" class="small" data-def="rcbi-fs" data-en="forms and (A)_n">形と近似 (A)_n</button>
+      <button type="button" class="small" data-def="rcbi-theta" data-en="o(A) in θ notation (research)">o(A) の ϑ 表記（研究中）</button>
     </div>
     <div class="verdict" id="r-out"></div>
+    <div class="muted" id="r-ranks" style="font-size:13px"></div>
     <div id="r-tex"></div>
     <div class="controls" style="margin-top:10px">
       <input type="text" id="r-f" value="<2>_2<2>_3 T" aria-label="基本列を見る式" data-en-aria-label="Formula to inspect" />
@@ -108,6 +112,17 @@ const EN = {
     <div class="examples" id="r-f-examples"></div>
     <div class="status" id="r-status" aria-live="polite"></div>
     <div id="r-info"></div>
+    <h3 style="margin:18px 0 6px;font-size:15px" data-en="θ notation → representative formula (research)">ϑ 表記 → 代表の式（研究中）</h3>
+    <p class="muted" style="margin:0 0 8px;font-size:13px" data-en-html={EN.theta}>
+      係数つき ϑ 表記の標準形を <span class="mono">ϑ(Ω^2)</span>・<span class="mono">ϑ(Ω·2 + ϑ(1))</span> のように書きます（<span class="mono">ω</span>・<span class="mono">ω^x</span>・<span class="mono">eps(x)</span> も使えます）。ϑ(1) = ω、ϑ(Ω) = ε₀、ϑ(Ω·2) = φ₂(0)、ϑ(Ω²) = Γ₀。代表 B(t) は位置 t の W_BI の式で、t の構文の有限の再帰で作ります。木として書くと指数的に大きくなることがあるので、2 回以上使う部分式には X₁, X₂, … と名前を付けます。
+    </p>
+    <div class="controls">
+      <input type="text" id="r-t" value="ϑ(Ω^Ω)" aria-label="ϑ 表記の標準形" data-en-aria-label="θ normal form" />
+      <button id="r-wit" type="button" data-en="Representative B(t)">代表 B(t)</button>
+    </div>
+    <div class="examples" id="r-t-examples"></div>
+    <div class="status" id="r-t-status" aria-live="polite"></div>
+    <div id="r-t-out"></div>
   </div>
 </section>
 
@@ -186,6 +201,7 @@ const EN = {
     ['<1>_1 <1>_1 T', '<1>_2 T'],
     ['<2>_3 T', '<2>_2 <2>_2 T'],
   ];
+  const THETA_TERMS = ['ϑ(Ω^Ω)', 'ϑ(Ω)', 'ϑ(Ω·2)', 'ϑ(Ω^2)', 'ϑ(1) + 1', 'ϑ(Ω) + ϑ(1)', 'ϑ(Ω·ϑ(1) + ϑ(Ω·ϑ(2)))', 'ϑ(ϑ(2)·3)·4'];
   const RCBI_FORMS = ['<2>_2<2>_3 T', '<1>_2 T', 'D T', '<2>_2 T', 'D <1>_2 T', '<1>_2 T & <1>_1 <1>_1 T', '<1>_1 <1>_1 T & <1>_1 T', 'T & T'];
 
   const kind = byId<HTMLSelectElement>('o-kind');
@@ -359,6 +375,7 @@ const EN = {
       })),
     );
     examples(byId('r-f-examples'), byId<HTMLInputElement>('r-f'), RCBI_FORMS, () => rcbiInfo());
+    examples(byId('r-t-examples'), byId<HTMLInputElement>('r-t'), THETA_TERMS, () => thetaWitness());
   }
 
   kind.addEventListener('change', () => {
@@ -396,6 +413,137 @@ const EN = {
   }
   byId('c-run').addEventListener('click', compare);
 
+  // RC_BI の式の位置 o(A)（係数つき ϑ 表記。研究中）
+  interface Witness {
+    value: string;
+    cnf: string | null;
+    tree_size: number;
+    dag_size: number;
+    defs: [string, string][];
+    top: string;
+    formula: string | null;
+    /** 比べるのに使う簡約形（B と ⊣⊢）の木の大きさと、小さければ式 */
+    simplified_tree_size?: number;
+    simplified?: string | null;
+    latex?: string;
+  }
+  interface Rank {
+    formula: string;
+    value: string;
+    latex: string;
+    cnf: string | null;
+    method: 'search' | 'fast';
+    comparisons: number;
+    chain: string[] | null;
+    witness: Witness;
+  }
+
+  /** o(A) を計算する（古い wasm なら null）。 */
+  async function rankOf(formula: string): Promise<Rank | null> {
+    return call<Rank | null>((api) => (api.rcbi_rank ? api.rcbi_rank(formula) : 'null'));
+  }
+
+  /** o(A) の値（ε₀ 未満なら Cantor 標準形も）。 */
+  function rankText(r: Rank): string {
+    return r.cnf ? `${r.value}  = ${r.cnf}` : r.value;
+  }
+
+  function methodText(r: Rank): string {
+    return r.method === 'search'
+      ? tr(`標準形の列挙で発見（比較 ${r.comparisons} 回）`, `found by enumerating normal forms (${r.comparisons} comparisons)`)
+      : tr(`標準形を上から組み立てて発見（比較 ${r.comparisons} 回）`, `found by building the normal form from the top (${r.comparisons} comparisons)`);
+  }
+
+  /** 代表 B(t) の中身（名前の定義と全体）。 */
+  function witnessBody(w: Witness): HTMLElement {
+    const lines = w.defs.map(([n, b]) => h('div', { class: 'mono' }, `${n} = ${b}`));
+    lines.push(h('div', { class: 'mono' }, `B = ${w.top}`));
+    return h('div', {}, ...lines);
+  }
+
+  async function rcbiRanks(a: string, b: string) {
+    const box = byId('r-ranks');
+    box.textContent = tr('o(A)・o(B) を計算中…', 'computing o(A) and o(B)…');
+    await nextFrame();
+    const one = async (label: string, f: string) => {
+      try {
+        const r = await rankOf(f);
+        return r ? `${label} = ${rankText(r)}` : '';
+      } catch (e) {
+        return `${label}: ${e instanceof Error ? e.message : String(e)}`;
+      }
+    };
+    const parts = [await one('o(A)', a), await one('o(B)', b)].filter((x) => x);
+    box.replaceChildren(
+      ...parts.map((x) => h('div', { class: 'mono' }, x)),
+      parts.length ? h('div', {}, tr('係数つき ϑ 表記（研究中）', 'coefficient θ notation (research in progress)')) : '',
+    );
+  }
+
+  async function thetaWitness() {
+    shown.add(thetaWitness);
+    const st = byId('r-t-status');
+    const box = byId('r-t-out');
+    setStatus(st, busyText());
+    await nextFrame();
+    try {
+      const w = await call<Witness | null>((api) => (api.theta_witness ? api.theta_witness(byId<HTMLInputElement>('r-t').value) : 'null'));
+      if (!w) {
+        setStatus(st, tr('この wasm にはこの機能がありません（npm run wasm で作り直してください）', 'This wasm build lacks this feature (rebuild with npm run wasm)'), true);
+        box.replaceChildren();
+        return;
+      }
+      setStatus(st, '');
+      const rows = [
+        row('t', w.cnf ? `${w.value}  = ${w.cnf}` : w.value),
+        row(tr('大きさ', 'Size'), tr(`木で ${w.tree_size} 節、同じ形をまとめて ${w.dag_size} 節`, `${w.tree_size} nodes as a tree, ${w.dag_size} when equal subformulas are shared`)),
+        row(tr('代表 B(t)', 'Representative B(t)'), witnessBody(w)),
+      ];
+      if (w.simplified_tree_size !== undefined && w.simplified_tree_size < w.tree_size) {
+        rows.push(
+          row(
+            tr('比べるのに使う簡約形', 'Simplified form used for comparisons'),
+            h(
+              'div',
+              {},
+              h('div', { class: 'muted' }, tr(`木で ${w.simplified_tree_size} 節（吸収の規則 ⟨i⟩_k⟨j⟩_m Z ⊢ ⟨j⟩_m Z（m ≤ k）などで連言の成分を消したもの。B(t) と ⊣⊢）`, `${w.simplified_tree_size} nodes as a tree (conjuncts removed by absorption ⟨i⟩_k⟨j⟩_m Z ⊢ ⟨j⟩_m Z (m ≤ k) and similar rules; ⊣⊢ B(t))`)),
+              w.simplified ? h('div', { class: 'mono' }, w.simplified) : '',
+            ),
+          ),
+        );
+      }
+      const children: (Node | string)[] = [h('table', { class: 'kv' }, ...rows)];
+      // B(t) が木として大きすぎても、簡約形（B(t) と ⊣⊢、同じ位置）が小さければそれを使う
+      const usable = w.formula ?? w.simplified ?? null;
+      if (usable) {
+        const use = h(
+          'button',
+          { type: 'button', class: 'small' },
+          w.formula
+            ? tr('この式で形・基本列・o(A) を見る', 'Inspect this formula (form, fundamental sequence, o(A))')
+            : tr('簡約形で形・基本列・o(A) を見る', 'Inspect the simplified form (form, fundamental sequence, o(A))'),
+        );
+        use.addEventListener('click', () => {
+          byId<HTMLInputElement>('r-f').value = usable;
+          rcbiInfo();
+          byId('r-f').scrollIntoView({ block: 'center' });
+        });
+        children.push(h('div', { style: 'margin-top:6px' }, use));
+      } else {
+        children.push(h('div', { class: 'muted' }, tr('木として書くと大きいので、式の欄には入れません。', 'Too large as a tree to put into the formula field.')));
+      }
+      if (w.latex) children.push(texBlock({ title: 'LaTeX (t)', code: w.latex }).el);
+      box.replaceChildren(...children);
+    } catch (e) {
+      setStatus(st, e instanceof Error ? e.message : String(e), true);
+      box.replaceChildren();
+    }
+  }
+  byId('r-wit').addEventListener('click', thetaWitness);
+  byId<HTMLInputElement>('r-t').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') thetaWitness();
+  });
+
   // RC_BI
   async function rcbiCompare() {
     shown.add(rcbiCompare);
@@ -411,9 +559,11 @@ const EN = {
         : tr('?（比較できない：Thm 4.11 に反する）', '? (incomparable: this contradicts Thm 4.11)');
       out.textContent = `${r.a}  ${rel}  ${r.b}`;
       byId('r-tex').replaceChildren(r.latex ? texBlock({ title: 'LaTeX', code: r.latex }).el : '');
+      await rcbiRanks(byId<HTMLInputElement>('r-a').value, byId<HTMLInputElement>('r-b').value);
     } catch (e) {
       out.textContent = e instanceof Error ? e.message : String(e);
       byId('r-tex').replaceChildren();
+      byId('r-ranks').replaceChildren();
     }
   }
   byId('r-cmp').addEventListener('click', rcbiCompare);
@@ -449,10 +599,30 @@ const EN = {
           ),
         );
       }
+      const table = h('table', { class: 'kv' }, ...rows);
       box.replaceChildren(
-        h('table', { class: 'kv' }, ...rows),
+        table,
         texBlock({ title: tr('LaTeX（形と基本列）', 'LaTeX (form and fundamental sequence)'), code: r.latex }).el,
       );
+      // o(A) は重いことがあるので、形と基本列を出してから
+      const pending = row('o(A)', tr('計算中…', 'computing…'));
+      table.append(pending);
+      await nextFrame();
+      try {
+        const k = await rankOf(byId<HTMLInputElement>('r-f').value);
+        if (!k) {
+          pending.remove();
+        } else {
+          const extra: Node[] = [h('div', { class: 'muted' }, `${methodText(k)}${tr('。係数つき ϑ 表記（研究中）', '; coefficient θ notation (research in progress)')}`)];
+          if (k.chain) extra.push(h('div', { class: 'muted' }, tr('上界の降下：', 'upper bounds: ') + ['h', ...k.chain].join(' > ')));
+          pending.replaceWith(
+            row('o(A)', h('div', {}, h('div', { class: 'mono' }, rankText(k)), ...extra)),
+            row(tr('代表 B(o(A))', 'Representative B(o(A))'), witnessBody(k.witness)),
+          );
+        }
+      } catch (e) {
+        pending.replaceWith(row('o(A)', e instanceof Error ? e.message : String(e)));
+      }
     } catch (e) {
       setStatus(st, e instanceof Error ? e.message : String(e), true);
       box.replaceChildren();

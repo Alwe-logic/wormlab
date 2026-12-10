@@ -32,6 +32,7 @@ use wormlab_core::modelview::ModelView;
 use wormlab_core::proof::Proof;
 use wormlab_core::rcbi::{self, Formula};
 use wormlab_core::repeats;
+use wormlab_core::rcbi_theta::{self, Theta};
 use wormlab_core::{Bracket, Letter, Sequent, Spf, Veblen, Worm, rc, rcbi_order, rcproof, wc};
 
 /// 結果を JSON の文字列にする。エラーは `{"error": …}`。
@@ -846,6 +847,11 @@ fn battle_impl(kind: &str, input: &str, limit: usize) -> Result<Value, String> {
         "rcbi" => {
             let a = parse_wbi(input)?;
             let mut it = rcbi_order::battle(&a);
+            // 各ステップの o(A)（係数つき ϑ 表記。研究中）。o は減っていくので前の値を上界に使う。
+            // 式が大きくなったら（比較が重くなるので）そこから先は計算しない
+            let theta = Theta::with_budget(theta_budget());
+            let mut prev: Option<rcbi_theta::TOrd> = None;
+            let mut ranking = true;
             loop {
                 let Some(cur) = it.next() else {
                     finished = true;
@@ -861,8 +867,38 @@ fn battle_impl(kind: &str, input: &str, limit: usize) -> Result<Value, String> {
                     break;
                 }
                 let f = cur.to_latex();
-                rows.push(BattleRow { formula: f.clone(), ordinal: None });
-                steps.push(json!({ "text": cur.to_string(), "size": cur.size(), "latex": short_tex(f) }));
+                let mut ordinal: Option<String> = None;
+                let mut ordinal_latex: Option<String> = None;
+                let mut ordinal_note: Option<String> = None;
+                if ranking && cur.size() <= MAX_RANK_SIZE {
+                    match theta.rank_auto(&cur, prev.as_ref()) {
+                        Ok((r, _)) => {
+                            ordinal = Some(r.value.to_string());
+                            ordinal_latex = Some(r.value.to_latex());
+                            prev = Some(r.value);
+                        }
+                        Err(e) => {
+                            ordinal_note = Some(e);
+                            prev = None;
+                        }
+                    }
+                } else if ranking {
+                    ranking = false;
+                    ordinal_note = Some(format!(
+                        "{} {MAX_RANK_SIZE} {}",
+                        tr("式の記号数が", "the formula has more than"),
+                        tr("を超えたので、ここから先の o(A) は計算しません", "symbols, so o(A) is not computed from here on")
+                    ));
+                }
+                rows.push(BattleRow { formula: f.clone(), ordinal: ordinal_latex.clone() });
+                steps.push(json!({
+                    "text": cur.to_string(),
+                    "size": cur.size(),
+                    "latex": short_tex(f),
+                    "ordinal": ordinal,
+                    "ordinal_latex": ordinal_latex,
+                    "ordinal_note": ordinal_note,
+                }));
                 if steps.len() > limit {
                     finished = false;
                     break;
@@ -874,7 +910,7 @@ fn battle_impl(kind: &str, input: &str, limit: usize) -> Result<Value, String> {
     let table = match kind {
         "worm" => battle_table(rows, "A", Some("o(A_{k})"), finished),
         "bracket" => battle_table(rows, "a", Some("o^{*}(a_{k})"), finished),
-        _ => battle_table(rows, "A", None, finished),
+        _ => battle_table(rows, "A", Some("o(A_{k})"), finished),
     };
     Ok(json!({ "kind": kind, "steps": steps, "finished": finished, "stopped": stopped, "latex_table": table }))
 }
@@ -1301,6 +1337,48 @@ pub fn rcbi_compare(a: &str, b: &str) -> String {
 }
 
 // ----------------------------------------------------------------------
+// W_BI の式の位置 o(A)（係数つき ϑ 表記。研究中）
+// ----------------------------------------------------------------------
+
+/// o(A) を計算する式の記号数の上限（入力の式の有限モデルは 1 度だけ作るが、大きいと重い）。
+const MAX_RANK_SIZE: usize = 120;
+
+/// ブラウザで使う計算の量の上限。代表の大きさは 2000 記号まで、有限モデルを作る手間は
+/// 点の数の 3 乗の和で 3×10¹⁰ まで（手元の計算機で 2 秒ほど）。超えたら分かった範囲を返す。
+fn theta_budget() -> rcbi_theta::Budget {
+    rcbi_theta::Budget { candidates: 6_000, tree: 2_000, fs_comparisons: 300, fs_term: 200, model_work: 3e10, ..Default::default() }
+}
+
+/// W_BI の式 A の位置 o(A)（係数つき ϑ 表記）と、その位置の代表 B(o(A))。
+#[wasm_bindgen]
+pub fn rcbi_rank(input: &str) -> String {
+    out((|| {
+        let a = parse_wbi(input)?;
+        if a.size() > MAX_RANK_SIZE {
+            return Err(format!(
+                "{} {MAX_RANK_SIZE} {}",
+                tr("o(A) は、記号数が", "o(A) is computed only for formulas with at most"),
+                tr("以下の式だけ計算します", "symbols")
+            ));
+        }
+        let v = Theta::with_budget(theta_budget()).rank_view(&a)?;
+        serde_json::to_value(&v).map_err(|e| e.to_string())
+    })())
+}
+
+/// 係数つき ϑ 表記の標準形 t から、位置 t の代表の式 B(t)（共有した部分式には名前を付ける）。
+#[wasm_bindgen]
+pub fn theta_witness(input: &str) -> String {
+    out((|| {
+        let t = rcbi_theta::parse(input)?;
+        let v = Theta::with_budget(theta_budget()).witness_view(&t)?;
+        let mut j = serde_json::to_value(&v).map_err(|e| e.to_string())?;
+        j["latex"] = json!(t.to_latex());
+        Ok(j)
+    })())
+}
+
+// ----------------------------------------------------------------------
 // BC の自律的な意味論（bcfix）と反例モデル
 // ----------------------------------------------------------------------
 
@@ -1694,6 +1772,21 @@ mod tests {
         assert!(latex_document("x").contains("\\documentclass"));
         let v = parse(&rcbi_info("<2>_2<2>_3 T", 2));
         assert!(v["latex"].as_str().unwrap().contains("(A)_{2}"));
+    }
+
+    #[test]
+    fn rcbi_theta_api() {
+        let v = parse(&rcbi_rank("D D T"));
+        assert_eq!(v["value"], "ϑ(Ω + ϑ(Ω))");
+        assert_eq!(v["witness"]["formula"], "↓↓⊤");
+        let w = parse(&theta_witness("ϑ(Ω^2)"));
+        assert_eq!(w["formula"], "⟨2⟩₂⟨2⟩₃⟨2⟩₂⊤");
+        assert!(parse(&theta_witness("x")).get("error").is_some());
+        assert!(parse(&rcbi_rank("p")).get("error").is_some());
+        let b = parse(&battle("rcbi", "D T", 6));
+        let steps = b["steps"].as_array().unwrap();
+        assert_eq!(steps[0]["ordinal"], "ϑ(Ω)");
+        assert!(steps.iter().all(|s| s["ordinal"].is_string()));
     }
 
     #[test]
