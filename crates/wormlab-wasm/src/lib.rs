@@ -390,7 +390,11 @@ fn descent(a: &Veblen, start: u64) -> Value {
             // 数えきれない：ここまでの回数は下界
             return result(&path, steps, false);
         }
-        cur = cur.fundamental(k).expect("可算");
+        // 入れ子が深くなりすぎる：ここまでの回数は下界
+        let Some(next) = cur.fundamental_bounded(k) else {
+            return result(&path, steps, false);
+        };
+        cur = next;
         k += 1;
         steps += 1;
         if listing {
@@ -806,14 +810,16 @@ fn battle_impl(kind: &str, input: &str, limit: usize) -> Result<Value, String> {
         "bracket" => {
             let b: Bracket = input.trim().parse().map_err(|e: wormlab_core::bracket::ParseBracketError| e.to_string())?;
             let mut ranks_memo: HashMap<Bracket, Veblen> = HashMap::new();
-            let mut it = b.battle();
+            // 1 つの対は 2 文字なので、MAX_TEXT_LEN / 2 対を超える語は作る前に止める
+            let mut it = b.battle_bounded((MAX_TEXT_LEN / 2) as u64);
             loop {
-                let Some(cur) = it.next() else {
+                let next = it.next();
+                if next.is_none() && !it.truncated() {
                     finished = true;
                     break;
-                };
-                let text = cur.to_string();
-                if text.len() > MAX_TEXT_LEN {
+                }
+                let text = next.as_ref().map(|cur| cur.to_string());
+                let Some((cur, text)) = next.zip(text).filter(|(_, text)| text.len() <= MAX_TEXT_LEN) else {
                     stopped = Some(if i18n::is_en() {
                         format!("stopped: the bracket word is longer than {MAX_TEXT_LEN} characters")
                     } else {
@@ -821,7 +827,7 @@ fn battle_impl(kind: &str, input: &str, limit: usize) -> Result<Value, String> {
                     });
                     finished = false;
                     break;
-                }
+                };
                 // 文字ごとの順序数の、異なる値の中での順位（棒グラフの高さに使う）
                 let ords: Vec<Veblen> = cur
                     .letters()
@@ -1971,6 +1977,20 @@ mod tests {
         assert_eq!(bh["fundamental"][1]["value"], "ψ(ω^(Ω + 1))");
         assert_eq!(parse(&ordinal_explore("Ω", 0, 4, 1))["defined"], false);
         assert!(parse(&ordinal_explore("ω", 501, 1, 1))["error"].is_string());
+    }
+
+    /// 途中で添字や語が大きくなっても、スタックやメモリを使い切らずに打ち切る
+    #[test]
+    fn large_steps_are_cut_off() {
+        set_lang("ja");
+        // 9 万回の引き算のあと ε₀[90001]（深さ 9 万の入れ子）になる
+        let d = parse(&ordinal_explore("ε_0 + 90000", 0, 1, 1));
+        assert_eq!(d["descent"]["exact"], false);
+        assert_eq!(d["descent"]["length"], "90000");
+        // 200 個の () を外したあと、次の 1 ステップの大きさは 200 の 4 乗くらいになる
+        let b = parse(&battle("bracket", &format!("{}(((((())))))", "()".repeat(200)), 2000));
+        assert!(b["stopped"].as_str().unwrap().contains("6000"));
+        assert_eq!(b["steps"].as_array().unwrap().len(), 201);
     }
 
     #[test]
