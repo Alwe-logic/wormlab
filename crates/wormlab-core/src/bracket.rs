@@ -137,12 +137,7 @@ impl Bracket {
         if a1.is_top() {
             return Some(Bracket(self.0[1..].to_vec()));
         }
-        let mut ord = |x: &Bracket| cache.entry(x.clone()).or_insert_with(|| x.ordinal()).clone();
-        let o1 = ord(a1);
-        let l = self.0[1..]
-            .iter()
-            .position(|x| ord(x) < o1)
-            .map_or(self.0.len(), |p| p + 1);
+        let l = self.cut(cache);
         let mut b = vec![a1.fundamental(n).expect("a_1 ≠ ⊤")];
         b.extend(self.0[1..l].iter().cloned());
         let mut out = Vec::with_capacity(b.len() * (n + 1) + self.0.len() - l);
@@ -153,12 +148,47 @@ impl Bracket {
         Some(Bracket(out))
     }
 
-    /// a⦃0⦄ = a、a⦃n+1⦄ = a⦃n⦄{n+1} を順に返すイテレータ（⊤ で終わる）。
-    pub fn battle(&self) -> BracketBattle {
-        BracketBattle { current: Some(self.clone()), step: 0, cache: HashMap::new() }
+    /// a{n} の大きさ（括弧の対の数。あふれたら `u64::MAX`）を、a{n} を作らずに求める。
+    ///
+    /// 入れ子が d 段なら a{n} の大きさはおよそ n^d なので、battle が進んで n が大きくなると、
+    /// 作ってから大きさを調べるのでは 1 ステップでメモリを使い切ることがある。
+    pub fn fundamental_pairs(&self, n: usize) -> u64 {
+        self.fundamental_pairs_with(n, &mut HashMap::new())
     }
 
-    /// battle が ⊤ に着くまでのステップ数。`max_steps` を超えたら `None`。
+    fn fundamental_pairs_with(&self, n: usize, cache: &mut HashMap<Bracket, Veblen>) -> u64 {
+        let size = |xs: &[Bracket]| xs.iter().map(|x| 1 + x.pairs() as u64).sum::<u64>();
+        let Some((a1, _)) = self.0.split_first() else { return 0 };
+        if a1.is_top() {
+            return size(&self.0[1..]);
+        }
+        let l = self.cut(cache);
+        a1.fundamental_pairs_with(n, cache)
+            .saturating_add(1 + size(&self.0[1..l]))
+            .saturating_mul(n as u64 + 1)
+            .saturating_add(size(&self.0[l..]))
+    }
+
+    /// a = b c と分ける位置：a_1（≠ ⊤）より小さい文字が最初に現れる所（なければ長さ）。
+    fn cut(&self, cache: &mut HashMap<Bracket, Veblen>) -> usize {
+        let mut ord = |x: &Bracket| cache.entry(x.clone()).or_insert_with(|| x.ordinal()).clone();
+        let o1 = ord(&self.0[0]);
+        self.0[1..].iter().position(|x| ord(x) < o1).map_or(self.0.len(), |p| p + 1)
+    }
+
+    /// a⦃0⦄ = a、a⦃n+1⦄ = a⦃n⦄{n+1} を順に返すイテレータ（⊤ で終わる）。
+    pub fn battle(&self) -> BracketBattle {
+        self.battle_bounded(u64::MAX)
+    }
+
+    /// [`Bracket::battle`] と同じだが、次の語が `max_pairs`（括弧の対の数）より大きくなるなら、
+    /// 作らずにそこで終わる。⊤ で終わったのか打ち切ったのかは [`BracketBattle::truncated`] で分かる。
+    pub fn battle_bounded(&self, max_pairs: u64) -> BracketBattle {
+        BracketBattle { current: Some(self.clone()), step: 0, cache: HashMap::new(), cached: 0, max_pairs, truncated: false }
+    }
+
+    /// battle が ⊤ に着くまでのステップ数。`max_steps` を超えたら `None`
+    /// （1 つの文字が [`MAX_LETTER_PAIRS`] より大きくなるときも）。
     ///
     /// [`Bracket::battle`] を数えるのと同じ値だが、括弧語を逆順（外側が末尾）の Vec で持ち、
     /// 文字は順序数と組にして `Rc` で共有する。先頭の ⊤ を外すのは pop、展開は先頭の
@@ -192,6 +222,9 @@ impl Bracket {
             let cut = v.iter().rposition(|x| x.1 < *o1).map_or(0, |p| p + 1);
             let mut b = v.split_off(cut);
             let n = usize::try_from(steps).map_err(|_| steps)?;
+            if top.0.fundamental_pairs(n) > MAX_LETTER_PAIRS {
+                return Err(steps - 1);
+            }
             *b.last_mut().expect("b は空でない") = mk(top.0.fundamental(n).expect("a_1 ≠ ⊤"));
             let grow = b.len().checked_mul(n + 1).filter(|g| v.len() + g <= max_len).ok_or(steps)?;
             v.reserve(grow);
@@ -233,11 +266,28 @@ pub fn depth_bound(n: usize) -> Veblen {
     (0..n).fold(Veblen::zero(), |h, _| hyperexp(&h, &Veblen::one()))
 }
 
+/// battle の途中で作る文字の大きさ（括弧の対の数）の上限。
+pub const MAX_LETTER_PAIRS: u64 = 1_000_000;
+
+/// [`BracketBattle`] が順序数を覚えておく文字の、大きさ（括弧の対の数）の合計の上限。超えたら忘れる。
+const MAX_CACHED_PAIRS: u64 = 5_000_000;
+
 /// 括弧語の battle。文字の順序数を覚えておき、ステップごとに計算し直さない。
 pub struct BracketBattle {
     current: Option<Bracket>,
     step: usize,
     cache: HashMap<Bracket, Veblen>,
+    /// `cache` に入れた可能性のある文字の大きさの合計
+    cached: u64,
+    max_pairs: u64,
+    truncated: bool,
+}
+
+impl BracketBattle {
+    /// 次の語が大きすぎるので打ち切ったか。
+    pub fn truncated(&self) -> bool {
+        self.truncated
+    }
 }
 
 impl Iterator for BracketBattle {
@@ -246,6 +296,15 @@ impl Iterator for BracketBattle {
     fn next(&mut self) -> Option<Bracket> {
         let cur = self.current.take()?;
         self.step += 1;
+        self.cached += cur.pairs() as u64;
+        if self.cached > MAX_CACHED_PAIRS {
+            self.cache.clear();
+            self.cached = 0;
+        }
+        if self.max_pairs < u64::MAX && cur.fundamental_pairs_with(self.step, &mut self.cache) > self.max_pairs {
+            self.truncated = true;
+            return Some(cur);
+        }
         self.current = cur.fundamental_with(self.step, &mut self.cache);
         Some(cur)
     }
@@ -760,6 +819,29 @@ mod tests {
         assert_eq!(b("((()))").fundamental(1), Some(b("(()())(()())")));
         assert_eq!(b("((()))").fundamental(1).unwrap().ordinal().to_string(), "ω^ω^2");
         assert_eq!(Bracket::top().fundamental(3), None);
+    }
+
+    /// a{n} の大きさの予測は、実際に作ったものと一致する。大きすぎる語は作る前に止まる
+    #[test]
+    fn fundamental_size() {
+        for s in ["⊤", "()(())", "(())(())()", "((()))", "((())())(())()()", "(((())))(())", "(()())((()))()"] {
+            let a = b(s);
+            for n in 0..6 {
+                let want = a.fundamental(n).map_or(0, |x| x.pairs() as u64);
+                assert_eq!(a.fundamental_pairs(n), want, "{s}{{{n}}}");
+            }
+        }
+        // n が大きくても、作らずに答えが出る（100 段の入れ子ではあふれる）
+        assert_eq!(b("((()))").fundamental_pairs(1_000_000), 1_000_001 * 1_000_002);
+        let deep = (0..100).fold(Bracket::top(), |a, _| Bracket::new(vec![a]));
+        assert_eq!(deep.fundamental_pairs(1_000_000), u64::MAX);
+        // 打ち切りと、⊤ に着いた終わりの区別
+        let mut it = b("()()((()))").battle_bounded(30);
+        assert_eq!(it.by_ref().count(), 4); // もとの語から 3 ステップ目（20 対）まで。4 ステップ目は 30 対を超える
+        assert!(it.truncated());
+        let mut it = b("(())").battle_bounded(30);
+        assert_eq!(it.by_ref().last(), Some(Bracket::top()));
+        assert!(!it.truncated());
     }
 
     #[test]

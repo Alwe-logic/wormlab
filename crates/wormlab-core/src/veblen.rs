@@ -138,6 +138,11 @@ fn iterate_phi0(start: Veblen, n: u64) -> Veblen {
     (0..n).fold(start, |x, _| Veblen::phi(x, Veblen::zero()))
 }
 
+/// [`Veblen::fundamental_bounded`] が作る数の入れ子の深さの上限。ブラウザの小さいスタックでも足りる値。
+/// 深い入れ子ができるのは添字 n が大きいときで、たとえば ε_0[500] = ω^ω^…（499 段）の
+/// Hardy 関数や battle は、どのみち計算しきれない（値は 2^500 を超える）。
+pub const MAX_NESTING: u64 = 500;
+
 /// 共終数（基本列の長さ）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cofinality {
@@ -371,6 +376,19 @@ impl Veblen {
                 Prin::Psi(x) => 1 + x.size(),
             })
             .sum()
+    }
+
+    /// 入れ子の深さ（0 は 0、1 = φ(0, 0) は 1、ω は 2）。
+    pub fn depth(&self) -> usize {
+        self.terms
+            .iter()
+            .map(|(p, _)| match p {
+                Prin::V(a, b) => 1 + a.depth().max(b.depth()),
+                Prin::Omega => 1,
+                Prin::Psi(x) => 1 + x.depth(),
+            })
+            .max()
+            .unwrap_or(0)
     }
 
     /// ψ(x)（Worms and spiders, Def 6.19）。x ∈ C(x)（K(x) < x）ならそのまま正規形の ψ(x)。
@@ -623,6 +641,41 @@ impl Veblen {
             Cofinality::Zero | Cofinality::BigOmega => None,
             Cofinality::Successor => self.pred(),
             Cofinality::Omega => Some(self.fs(FsIndex::Nat(n))),
+        }
+    }
+
+    /// [`Veblen::fundamental`] と同じだが、入れ子が [`MAX_NESTING`] より深くなりうるなら作らずに `None`。
+    ///
+    /// ε_0[n] = ω^ω^…（n 段）のような n 回の反復では、n が大きいと、比較・複製・破棄の再帰が
+    /// スタックを使い切る（H_{ε_0 + ω^2}(12) の途中では n が 5 万近くになる）。
+    /// n が計算の途中で決まる所（Hardy 関数、battle）ではこちらを使う。
+    pub fn fundamental_bounded(&self, n: u64) -> Option<Veblen> {
+        let deepest = (self.depth() as u64).saturating_add(self.nesting_per_index().saturating_mul(n).max(1));
+        if deepest <= MAX_NESTING { self.fundamental(n) } else { None }
+    }
+
+    /// α[n] の入れ子が、n が 1 増えるごとに何段まで深くなるか（反復でなければ 0）。
+    /// 場合分けは [`Prin::fs`] と同じ順。
+    fn nesting_per_index(&self) -> u64 {
+        match self.terms.last() {
+            None | Some((Prin::Omega, _)) => 0,
+            Some((p @ Prin::Psi(xi), _)) => match xi.cofinality() {
+                Cofinality::Zero | Cofinality::Successor => 1,
+                Cofinality::Omega => xi.nesting_per_index(),
+                // t ↦ ψ(ξ[t]) の反復
+                Cofinality::BigOmega => p.to_veblen().depth() as u64,
+            },
+            Some((Prin::V(a, b), _)) => {
+                if b.is_limit() {
+                    b.nesting_per_index()
+                } else if a.is_zero() {
+                    0
+                } else if a.is_successor() {
+                    1
+                } else {
+                    a.nesting_per_index()
+                }
+            }
         }
     }
 

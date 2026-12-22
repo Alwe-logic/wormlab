@@ -66,8 +66,9 @@ pub fn hardy(alpha: &Veblen, n: u128, budget: Budget) -> Option<u128> {
             if steps > budget.max_steps || work > HARDY_MAX_WORK {
                 return None;
             }
-            // 可算でない数（Ω 以上）には自然数で添字をとる基本列がないので、そこで打ち切る
-            a = a.fundamental(u64::try_from(n).ok()?)?;
+            // 可算でない数（Ω 以上）には自然数で添字をとる基本列がないので、そこで打ち切る。
+            // 入れ子が深くなりすぎるときも打ち切る
+            a = a.fundamental_bounded(u64::try_from(n).ok()?)?;
         }
     }
     Some(n)
@@ -78,19 +79,26 @@ pub fn fast_growing(alpha: &Veblen, n: u128, budget: Budget) -> Option<u128> {
     hardy(&Veblen::omega_pow(alpha.clone()), n, budget)
 }
 
+/// 順序数の battle を数えるときの仕事量（各ステップの順序数の大きさの合計）の上限。
+/// 回数の上限だけだと、ε_0 + ω^2 のように途中の数が大きくなり続ける battle では、なかなか打ち切れない。
+/// 1000 万回以内に終わる battle では途中の数は小さく、仕事量は多くても数千万（ω·22 で 1300 万）。
+pub const BATTLE_MAX_WORK: u64 = 50_000_000;
+
 /// 順序数の battle：k = start, start+1, … として α ← α{k} を 0 になるまで繰り返した回数。
+/// 回数・仕事量（[`BATTLE_MAX_WORK`]）・入れ子の深さの上限を超えたら `None`。
 pub fn ordinal_battle_length(alpha: &Veblen, start: u64, budget: Budget) -> Option<u64> {
-    let (mut a, mut k, mut steps) = (alpha.clone(), start, 0u64);
+    let (mut a, mut k, mut steps, mut work) = (alpha.clone(), start, 0u64, 0u64);
     while !a.is_zero() {
         // 有限部分 m だけが残ったら、あと m 回で終わる
         if let Some(m) = a.as_nat() {
             return steps.checked_add(m);
         }
         steps += 1;
-        if steps > budget.max_steps {
+        work += a.size() as u64;
+        if steps > budget.max_steps || work > BATTLE_MAX_WORK {
             return None;
         }
-        a = a.fundamental(k)?;
+        a = a.fundamental_bounded(k)?;
         k += 1;
     }
     Some(steps)
@@ -110,7 +118,7 @@ pub fn worm_battle_steps(a: &Bracket, budget: Budget) -> Result<u64, u64> {
 }
 
 /// battle を実際に動かすときの語の大きさ（括弧の対の数）の上限（[`worm_battle_length_any`] で使う）。
-pub const MAX_BATTLE_PAIRS: usize = 1_000_000;
+pub const MAX_BATTLE_PAIRS: u64 = 1_000_000;
 /// battle を実際に動かすときの仕事量（各ステップの語の大きさの合計）の上限。数秒で止まる程度。
 pub const MAX_BATTLE_WORK: u64 = 100_000_000;
 /// 速い battle（逆順の Vec）で持つ文字の数の上限（メモリを使い切らないため。u32 の worm で 40 MB）。
@@ -132,11 +140,16 @@ pub fn worm_battle_length_of(alpha: &Veblen, budget: Budget) -> Option<u64> {
 }
 
 /// α の正規形の括弧語から 1 ステップ進めたときの順序数（worm が作る「基本列」）。
+/// 括弧語が [`MAX_BATTLE_PAIRS`] より大きくなるなら `None`。
 pub fn worm_fundamental(alpha: &Veblen, n: usize) -> Option<Veblen> {
     if !alpha.is_predicative() {
         return None;
     }
-    Bracket::from_ordinal(alpha).fundamental(n).map(|b| b.ordinal())
+    let a = Bracket::from_ordinal(alpha);
+    if a.fundamental_pairs(n) > MAX_BATTLE_PAIRS {
+        return None;
+    }
+    a.fundamental(n).map(|b| b.ordinal())
 }
 
 /// worm が作る基本列の**閉じた形**（ε₀ 未満、bc.md §3）：α{m} = D(α, m+1)。
@@ -358,11 +371,17 @@ struct GCtx {
     steps: u64,
     /// 再帰の深さ（[`MAX_DEPTH`] を超えたら、確かな下界 2^{x+2} で止める）
     depth: u32,
+    /// 再帰の各段が持っている指数の大きさの合計（[`MAX_HELD`] を超えたら、同じ下界で止める）
+    held: usize,
     budget: BigBudget,
 }
 
 /// g_principal の再帰の深さの上限（スタックを使い切らないため）。
 const MAX_DEPTH: u32 = 1000;
+
+/// g_principal の再帰の途中で持つ指数の大きさ（主項の数）の合計の上限。指数 e は D をとるたびに長くなり、
+/// ω^ω^…（5 段以上）では深さ 1000 に着く前にメモリを使い切っていた（CLI の `blen "ε_0 + ω^2"`）。
+const MAX_HELD: usize = 2_000_000;
 
 impl GCtx {
     fn step(&mut self, x: &BigNat) -> Result<(), Stop> {
@@ -423,7 +442,8 @@ fn g_principal(e: &Veblen, x: BigNat, ctx: &mut GCtx) -> Result<BigNat, Stop> {
     if *e == Veblen::nat(2) {
         return Ok(BigNat::from(xs + 6).shl(n).sub_small(4).expect("4 以上"));
     }
-    if ctx.depth >= MAX_DEPTH {
+    let size = e.size();
+    if ctx.depth >= MAX_DEPTH || ctx.held + size > MAX_HELD {
         // e ≥ 3、x ≥ 1 なら G_{ω^e}(x) ≥ G_{ω³}(x) = G_{ω²}^{x+2}(x+2) ≥ G_{ω²}(G_{ω²}(x+2)) ≥ 2^{G_{ω²}(x+2)+2}
         // （e = β+1 は 1 回目の反復だけを見て β に下げ、極限 e は D(e, x+2) ≥ x+2 ≥ 3 に下げる帰納法）
         if xs >= 1 && xs + 4 <= ctx.budget.max_bits {
@@ -433,11 +453,13 @@ fn g_principal(e: &Veblen, x: BigNat, ctx: &mut GCtx) -> Result<BigNat, Stop> {
         return Err(Stop::Above(x.add_small(2)));
     }
     ctx.depth += 1;
+    ctx.held += size;
     let out = match e.pred() {
         Some(beta) => g_power(&beta, n, BigNat::from(n), ctx),
         None => ctx.step(&x).and_then(|()| g_power(&d_step(e, n), 1, x.add_small(1), ctx)),
     };
     ctx.depth -= 1;
+    ctx.held -= size;
     out
 }
 
@@ -452,7 +474,7 @@ pub fn worm_battle_length_big(alpha: &Veblen, done: &BigNat, budget: BigBudget) 
     if let Some(k) = alpha.as_nat() {
         return Some(BigValue::Exact(BigNat::from(k)));
     }
-    let mut ctx = GCtx { steps: 0, depth: 0, budget };
+    let mut ctx = GCtx { steps: 0, depth: 0, held: 0, budget };
     let start = done.add_small(1);
     Some(match g_ordinal(alpha, done.clone(), &mut ctx) {
         Ok(fin) => BigValue::Exact(fin.sub(&start).expect("最後の添字は done + 1 以上")),
@@ -497,11 +519,13 @@ pub fn worm_battle_length_any(alpha: &Veblen, budget: BigBudget) -> Option<BigVa
         return None;
     }
     let (mut steps, mut work) = (0u64, 0u64);
-    for w in Bracket::from_ordinal(alpha).battle().skip(1) {
+    // 大きすぎる語は作る前に止める
+    let mut battle = Bracket::from_ordinal(alpha).battle_bounded(MAX_BATTLE_PAIRS);
+    battle.next();
+    for w in battle.by_ref() {
         steps += 1;
-        let size = w.pairs();
-        work += size as u64;
-        if size > MAX_BATTLE_PAIRS || work > MAX_BATTLE_WORK || steps > budget.max_steps {
+        work += w.pairs() as u64;
+        if work > MAX_BATTLE_WORK || steps > budget.max_steps {
             return Some(BigValue::AtLeast(BigNat::from(steps - 1)));
         }
         // o* < ε₀ ⟺ 文字がすべて有限 ⟺ 入れ子が 2 段以下（文字 ()…() は自然数）。順序数の計算は重いので先に見る
@@ -514,7 +538,8 @@ pub fn worm_battle_length_any(alpha: &Veblen, budget: BigBudget) -> Option<BigVa
             return Some(rest.plus(steps));
         }
     }
-    Some(BigValue::Exact(BigNat::from(steps)))
+    let steps = BigNat::from(steps);
+    Some(if battle.truncated() { BigValue::AtLeast(steps) } else { BigValue::Exact(steps) })
 }
 
 /// [`hardy`] の多倍長版。末尾の有限部分 k、ω·c、ω²·c はまとめて計算する
@@ -556,7 +581,11 @@ pub fn hardy_big(alpha: &Veblen, n: &BigNat, budget: BigBudget) -> Option<BigVal
             let Some(k) = n.to_u64() else {
                 return Some(BigValue::AtLeast(n));
             };
-            a = a.fundamental(k)?;
+            // 入れ子が深くなりすぎる：H_β(m) ≥ m なので、ここまでの n が下界
+            let Some(next) = a.fundamental_bounded(k) else {
+                return Some(BigValue::AtLeast(n));
+            };
+            a = next;
         }
     }
     Some(BigValue::Exact(n))
@@ -664,6 +693,26 @@ mod tests {
         }
         // Ω・ψ を含む数は扱わない
         assert_eq!(worm_battle_length_any(&v("ψ(0)"), BigBudget::default()), None);
+    }
+
+    /// 途中で添字や語が大きくなる数でも、スタックやメモリを使い切らずに打ち切る（以前は異常終了していた）
+    #[test]
+    fn large_indices_are_cut_off() {
+        let b = Budget::default();
+        // H_{ε₀+ω²}(12) = H_{ε₀}(12·2^12)：ε₀[49152] は深さ 5 万の入れ子になる
+        assert_eq!(hardy(&v("ε_0 + ω^2"), 12, b), None);
+        let hb = |s: &str, n: u64| hardy_big(&v(s), &BigNat::from(n), BigBudget::default()).unwrap();
+        assert_eq!(hb("ε_0 + ω^2", 12), BigValue::AtLeast(BigNat::from(49_152u64)));
+        assert_eq!(hb("ψ(Ω) + 100000", 1), BigValue::AtLeast(BigNat::from(100_001u64)));
+        assert_eq!(ordinal_battle_length(&v("ε_0 + 100000"), 1, b), None);
+        // worm battle：k 個の ω を外したあと、((())) の 1 ステップの大きさは添字の 2 乗くらいになる
+        assert!(matches!(worm_battle_length_any(&v("ε_0 + ω·12"), BigBudget::default()), Some(BigValue::AtLeast(_))));
+        let long: Bracket = format!("{}(((())))", "()".repeat(3000)).parse().unwrap();
+        assert_eq!(worm_battle_length(&long, b), None);
+        assert_eq!(worm_fundamental(&v("φ(ε_0, 0)"), 2000), None);
+        // 閉じた形の再帰：ω^ω^…（7 段）では、段ごとに持つ指数がふくらむ
+        let tower = worm_fundamental(&v("ε_0"), 5).unwrap();
+        assert!(matches!(worm_battle_length_big(&tower, &BigNat::from(5u64), BigBudget::default()), Some(BigValue::Above2Pow(_))));
     }
 
     #[test]
