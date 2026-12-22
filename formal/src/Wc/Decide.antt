@@ -1,0 +1,340 @@
+-- WC の判定と、RC の WC 上の保存性。
+--   [FD] D. Fernández-Duque, Worms and spiders, arXiv:1605.08867, Thm 3.17(headbody.rs の冒頭の再帰)
+--   [dABJ] de Almeida Borges–Joosten, The Worm Calculus, arXiv:1803.10543, Lemma 4.5, Thm 6.1(wc.rs の Decider)
+-- RC についての 2 つの事実を引数にとる:
+--   to-rc:WC の導出は RC の導出になる
+--   irreflexive:a ⊬ ⟨n⟩a
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Nat use suc, zero, ℕ
+from std.Path use refl, subst, sym, ◌≡◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Derivation use Der, J, ∧E2, ∧I
+from wormlab.Rc.Syntax use ◌⋏◌, ⟨◌⟩◌
+from wormlab.Wc.Basic use
+    Above, Le, Over, absorb, each, in-left, in-right, le-le, le-lt, lower, lt-le, lt-or-le, prefix,
+    suffix, ⊤⊬
+from wormlab.Wc.Compare use
+    Below, Equiv, Short, Tail, body, cmp, compare, cons, join, less, more, none, same, short-right,
+    short-self
+from wormlab.Wc.Derivation use A1, A2, Cut, Nec, R3, WDer
+from wormlab.Wc.Syntax use Worm, here, spf, there, ◌∈◌
+
+-- w ⊴_μ v
+abbrev pub BelowEq : {Λ : Type 0} → (Λ → Λ → Type 0) → Λ → Worm Λ → Worm Λ → Type 0
+BelowEq lt μ w v = Below lt μ w v ⊎ Equiv lt w v
+
+-- 尾 t(空または n b)の b。空なら空(headbody.rs の head_body と同じ)
+abbrev pub rest : {Λ : Type 0} → Worm Λ → Worm Λ
+rest [] = []
+rest (x ∷ b) = b
+
+-- a = h r の r:空か、α より小さい文字で始まる
+pub data Low {Λ : Type 0} (lt : Λ → Λ → Type 0) (α : Λ) : Worm Λ → Type 0 where
+  end : Low lt α []
+  low : (β : Λ) (c : Worm Λ) → lt β α → Low lt α (β ∷ c)
+
+-- h は α 以上の文字の最長の先頭部分
+pub data SplitLe {Λ : Type 0} (lt : Λ → Λ → Type 0) (α : Λ) : Worm Λ → Type 0 where
+  parts : (h r : Worm Λ) → Above lt α h → Low lt α r → SplitLe lt α (h ++ r)
+
+-- RC での R3:連言を 1 本の worm にまとめる
+pub rc-join : {Λ : Type 0} {lt : Λ → Λ → Type 0} {n : Λ} (b c : Worm Λ)
+    → Over lt n b
+    → Der lt (spf b ⋏ ⟨ n ⟩ spf c) (spf (b ++ (n ∷ c)))
+rc-join [] c o = ∧E2
+rc-join (m ∷ b) c o =
+    wormlab.Rc.Derivation.Cut (J (o m here))
+      (wormlab.Rc.Derivation.Nec (rc-join b c λ x p. o x (there p)))
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  split-le-cons : {α x : Λ} {a : Worm Λ} → Le lt α x → SplitLe lt α a → SplitLe lt α (x ∷ a)
+  split-le-cons {α} {x} p (parts h r o k) = parts (x ∷ h) r (each (Le lt α) p o) k
+
+  pub split-le : (α : Λ) (a : Worm Λ) → SplitLe lt α a
+  split-le α [] = parts [] [] (λ x m. elim m [ ]) end
+  split-le α (x ∷ a) = elim (lt-or-le L x α) [
+    | inl p ↦ parts [] (x ∷ a) (λ y m. elim m [ ]) (low x a p)
+    | inr p ↦ split-le-cons p (split-le α a)
+  ]
+
+  mod _ (to-rc : (a b : Worm Λ) → WDer lt a b → Der lt (spf a) (spf b))
+      (irreflexive : (a : Worm Λ) (n : Λ) → ¬ (Der lt (spf a) (⟨ n ⟩ spf a))) where
+    pub irr : {n : Λ} {a : Worm Λ} → ¬ (WDer lt a (n ∷ a))
+    irr {n} {a} d = irreflexive a n (to-rc a (n ∷ a) d)
+
+    -- ◁_μ は判定できる(文字がすべて μ 以上の worm の間で)
+    pub lt? : (μ : Λ) (w v : Worm Λ) → Above lt μ w → Above lt μ v → Dec (WDer lt v (μ ∷ w))
+    lt? μ w v aw av = elim (compare L μ w v aw av) [
+      | inl d ↦ yes d
+      | inr (inl e) ↦ no λ d. irr (Cut d (Nec e.1))
+      | inr (inr e) ↦ no λ d. irr (absorb d e)
+    ]
+
+    -- a ⊢ μb の μ は、共通の下界 n まで上げてよい
+    pub raise : {μ n : Λ}
+        → Le lt μ n
+        → (b a : Worm Λ) → Above lt n b
+        → Above lt n a
+        → WDer lt a (μ ∷ b)
+        → WDer lt a (n ∷ b)
+    raise {n} p b a bb ba d = elim (compare L n b a bb ba) [
+      | inl e ↦ e
+      | inr (inl e) ↦ absurd (irr (Cut d (Nec e.1)))
+      | inr (inr e) ↦ absurd (irr (absorb d (Cut e (lower a p))))
+    ]
+
+    -- 尾 t = n b について、a ⊢ μb なら a ⊢ t
+    raise-tail : {μ n : Λ}
+        → Le lt μ n
+        → {t : Worm Λ} → Tail n t
+        → (a : Worm Λ) → Above lt n t
+        → Above lt n a
+        → WDer lt a (μ ∷ rest t)
+        → WDer lt a t
+    raise-tail p none a bt ba d = A1
+    raise-tail p (body b) a bt ba d = raise p b a (λ x m. bt x (there m)) ba d
+
+    -- ⊤ と同値か、⊤ ◁ v
+    grow : {μ : Λ} (v : Worm Λ) → Above lt μ v → WDer lt [] v ⊎ WDer lt v [ μ ]
+    grow [] p = inl A1
+    grow (x ∷ v) p = inr (Cut (Nec A1) (lower [] (p x here)))
+
+    from-empty : {μ : Λ} (w v : Worm Λ) → Above lt μ v → WDer lt [] w → BelowEq lt μ w v
+    from-empty w v p d = elim (grow v p) [
+      | inl e ↦ inr (Cut A1 d, Cut A1 e)
+      | inr e ↦ inl (Cut e (Nec d))
+    ]
+
+    empty : (v : Worm Λ) → WDer lt [] v → v ≡ []
+    empty [] d = refl
+    empty (x ∷ v) d = absurd (⊤⊬ d)
+
+    above-rest : {n : Λ} (h t : Worm Λ) → Above lt n (h ++ t) → Above lt n (rest t)
+    above-rest h [] p x m = elim m [ ]
+    above-rest h (y ∷ t) p x m = p x (in-right h (there m))
+
+    -- [FD, Thm 3.17] の各部。w = hw tw, v = hv tv は、文字の下界 n での分解。μ ≤ n。
+    mod _ {μ n : Λ} (μn : Le lt μ n) (hw tw hv tv : Worm Λ) (ow : Over lt n hw) (kw : Tail n tw)
+        (aw : Above lt n (hw ++ tw)) (ov : Over lt n hv) (kv : Tail n tv)
+        (av : Above lt n (hv ++ tv)) where
+      to-μ : {a : Worm Λ} → Above lt n a → Above lt μ a
+      to-μ p x m = le-le L μn (p x m)
+
+      -- μ ≤ k(k は hw か hv の文字)
+      head-le : (k : Λ) → (k ∈ hw) ⊎ (k ∈ hv) → Le lt μ k
+      head-le k (inl m) = inl (le-lt L μn (ow k m))
+      head-le k (inr m) = inl (le-lt L μn (ov k m))
+
+      head-over : (k : Λ) → (k ∈ hw) ⊎ (k ∈ hv) → lt n k
+      head-over k (inl m) = ow k m
+      head-over k (inr m) = ov k m
+
+      -- (a) ⟸
+      back-a : {t : Worm Λ}
+          → Tail n t
+          → Above lt n (hv ++ t)
+          → BelowEq lt μ (hw ++ tw) (rest t)
+          → Below lt μ (hw ++ tw) (hv ++ t) ⊎ (WDer lt [] (hv ++ t) × WDer lt [] (hw ++ tw))
+      back-a none p (inl d) = absurd (⊤⊬ d)
+      back-a none p (inr e) = elim (grow (hv ++ []) (to-μ p)) [
+        | inl f ↦ inr (f, e.0)
+        | inr f ↦ inl (Cut f (Nec e.0))
+      ]
+      back-a (body b) p s =
+          let d : WDer lt (hv ++ (n ∷ b)) (μ ∷ b) =
+            Cut (suffix hv b λ x m. p x (in-left (n ∷ b) m)) (lower b μn) in
+          elim s [ inl e ↦ inl (absorb d e) | inr e ↦ inl (Cut d (Nec e.0)) ]
+
+      tail-v : WDer lt (hv ++ tv) (μ ∷ rest tw) → WDer lt (hv ++ tv) tw
+      tail-v d = raise-tail μn kw (hv ++ tv) (λ x m. aw x (in-right hw m)) av d
+
+      tail-w : WDer lt (hw ++ tw) (μ ∷ rest tv) → WDer lt (hw ++ tw) tv
+      tail-w d = raise-tail μn kv (hw ++ tw) (λ x m. av x (in-right hv m)) aw d
+
+      -- (b) ⟸。頭が真に小さい場合
+      back-b : Below lt μ (rest tw) (hv ++ tv) → Below lt μ hw hv → Below lt μ (hw ++ tw) (hv ++ tv)
+      back-b d e = elim (cmp L hw hv) [
+        | less k m f ↦
+            Cut
+              (join L (k ∷ hw) (each (lt n) (head-over k m) ow) kw (Cut (prefix hv tv) f)
+                (tail-v d))
+              (lower (hw ++ tw) (head-le k m))
+        | same f g ↦ absurd (irr (Cut e (Nec g)))
+        | more k m f ↦ absurd (irr (absorb e (Cut f (lower hv (head-le k m)))))
+      ]
+
+      -- (b) ⟸。頭が同値の場合
+      back-b= :
+          Below lt μ (rest tw) (hv ++ tv) → Equiv lt hw hv → BelowEq lt μ (hw ++ tw) (hv ++ tv)
+      back-b= d e =
+          let f = join L hw ow kw (Cut (prefix hv tv) e.0) (tail-v d) in
+          elim (compare L μ (hw ++ tw) (hv ++ tv) (to-μ aw) (to-μ av)) [
+            | inl g ↦ inl g
+            | inr (inl g) ↦ inr g
+            | inr (inr g) ↦ absurd (irr (Cut f g))
+          ]
+
+      -- ⟹。v ◁_μ w でないことだけを使う
+      forth-tail : {s : Worm Λ}
+          → Tail n s
+          → WDer lt (hw ++ s) tv
+          → ¬ (Below lt μ (hv ++ tv) (hw ++ s))
+          → Above lt n (hw ++ s)
+          → Below lt μ (rest s) (hv ++ tv) ⊎ WDer lt [] (hw ++ s)
+      forth-tail none wt no-more p =
+          elim (compare L μ [] (hv ++ tv) (λ x m. elim m [ ]) (to-μ av)) [
+            | inl d ↦ inl d
+            | inr (inl e) ↦ elim (grow (hw ++ []) (to-μ p)) [
+              | inl f ↦ inr f
+              | inr f ↦ absurd (no-more (Cut f (Nec e.1)))
+            ]
+            | inr (inr d) ↦ absurd (⊤⊬ d)
+          ]
+      forth-tail (body b) wt no-more p =
+          let d : WDer lt (hw ++ (n ∷ b)) (μ ∷ b) =
+            Cut (suffix hw b λ x m. p x (in-left (n ∷ b) m)) (lower b μn) in
+          elim (compare L μ b (hv ++ tv) (λ x m. to-μ p x (in-right hw (there m))) (to-μ av)) [
+            | inl e ↦ inl e
+            | inr (inl e) ↦ absurd (no-more (Cut d (Nec e.1)))
+            | inr (inr e) ↦ absurd (no-more (absorb d e))
+          ]
+
+      forth-head :
+          WDer lt (hw ++ tw) tv
+          → ¬ (Below lt μ (hv ++ tv) (hw ++ tw))
+          → Below lt μ hw hv ⊎ (Equiv lt hw hv × WDer lt (hw ++ tw) (hv ++ tv))
+      forth-head wt no-more = elim (cmp L hw hv) [
+        | less k m d ↦ inl (Cut d (lower hw (head-le k m)))
+        | same d e ↦ inr ((d, e), join L hv ov kv (Cut (prefix hw tw) e) wt)
+        | more k m d ↦ absurd (no-more (
+              Cut (join L (k ∷ hv) (each (lt n) (head-over k m) ov) kv (Cut (prefix hw tw) d) wt)
+                (lower (hv ++ tv) (head-le k m))))
+      ]
+
+      forth :
+          ¬ (Below lt μ (hv ++ tv) (hw ++ tw))
+          → BelowEq lt μ (hw ++ tw) (rest tv)
+            ⊎ (Below lt μ (rest tw) (hv ++ tv)
+                × (Below lt μ hw hv ⊎ (Equiv lt hw hv × WDer lt (hw ++ tw) (hv ++ tv))))
+      forth no-more =
+          elim (compare L μ (hw ++ tw) (rest tv) (to-μ aw) (to-μ (above-rest hv tv av))) [
+            | inl d ↦ inl (inl d)
+            | inr (inl e) ↦ inl (inr e)
+            | inr (inr d) ↦
+                let wt = tail-w d in
+                elim (forth-tail kw wt no-more aw) [
+                  | inl f ↦ inr (f, forth-head wt no-more)
+                  | inr f ↦ inl (from-empty (hw ++ tw) (rest tv) (to-μ (above-rest hv tv av)) f)
+                ]
+          ]
+
+      -- [FD, Thm 3.17 (1)]:v ≠ ⊤ のとき
+      --   w ◁_μ v ⟺ (a) w ⊴_μ b(v)、または (b) b(w) ◁_μ v かつ h(w) ◁_μ h(v)
+      -- b(w) = rest tw。n が無い側は尾が空で、b も空(headbody.rs と同じ扱い)。
+      pub head-body-lt :
+          (hv ++ tv) ≢ []
+          → Below lt μ (hw ++ tw) (hv ++ tv) ↔ (
+              BelowEq lt μ (hw ++ tw) (rest tv)
+              ⊎ (Below lt μ (rest tw) (hv ++ tv) × Below lt μ hw hv))
+      head-body-lt ne =
+          (λ d. elim (forth λ e. irr (absorb d e)) [
+            | inl a ↦ inl a
+            | inr p ↦ elim p.1 [ inl e ↦ inr (p.0, e) | inr e ↦ absurd (irr (Cut d (Nec e.1))) ]
+          ],
+            λ s. elim s [
+              | inl a ↦ elim (back-a kv av a) [
+                | inl d ↦ d
+                | inr e ↦ absurd (ne (empty (hv ++ tv) e.0))
+              ]
+              | inr p ↦ back-b p.0 p.1
+            ])
+
+      -- [FD, Thm 3.17 (2)]:w ⊴_μ v ⟺ (a) w ⊴_μ b(v)、または (b) b(w) ◁_μ v かつ h(w) ⊴_μ h(v)
+      pub head-body-le : BelowEq lt μ (hw ++ tw) (hv ++ tv) ↔ (
+          BelowEq lt μ (hw ++ tw) (rest tv)
+          ⊎ (Below lt μ (rest tw) (hv ++ tv) × BelowEq lt μ hw hv))
+      head-body-le =
+          (λ s.
+              elim (forth
+                (elim s [ inl d ↦ λ e. irr (absorb d e) | inr f ↦ λ e. irr (Cut f.0 e) ])) [
+                  | inl a ↦ inl a
+                  | inr p ↦ inr (p.0, elim p.1 [ inl e ↦ inl e | inr e ↦ inr e.0 ])
+                ],
+            λ s. elim s [
+              | inl a ↦ elim (back-a kv av a) [
+                | inl d ↦ inl d
+                | inr e ↦ inr (Cut A1 e.1, Cut A1 e.0)
+              ]
+              | inr p ↦ elim p.1 [ inl e ↦ inl (back-b p.0 e) | inr e ↦ back-b= p.0 e ]
+            ])
+
+    -- 判定の「否」の側の要。RC で a ⊢ α hB、WC で hB ⊢ hA または hB ⊢ α hA(a = hA r)なら矛盾
+    pub refute : (α : Λ) (h r hB : Worm Λ)
+        → Above lt α h
+        → Low lt α r
+        → WDer lt (α ∷ hB) (α ∷ h)
+        → ¬ (Der lt (spf (h ++ r)) (spf (α ∷ hB)))
+    refute α h _ hB p end d e =
+        let w : WDer lt (α ∷ hB) (α ∷ (h ++ [])) =
+          subst (λ s. WDer lt (α ∷ hB) (α ∷ s)) (sym (std.List.append-nil h)) d in
+        irreflexive (h ++ []) α (wormlab.Rc.Derivation.Cut e (to-rc _ _ w))
+    refute α h _ hB p (low β c q) d e = irreflexive (h ++ (β ∷ c)) α (
+        wormlab.Rc.Derivation.Cut
+          (∧I (wormlab.Rc.Derivation.Cut e (to-rc (α ∷ hB) (α ∷ h) d))
+            (to-rc (h ++ (β ∷ c)) (β ∷ c) (suffix h c λ x m. inl (lt-le L q (p x m)))))
+          (rc-join (α ∷ h) c (each (lt β) q λ x m. lt-le L q (p x m))))
+
+    -- a ⊢ α hB(hB の文字は α 以上)
+    decide-head : (α : Λ) (a hB : Worm Λ)
+        → Above lt α hB
+        → SplitLe lt α a
+        → WDer lt a (α ∷ hB) ⊎ ¬ (Der lt (spf a) (spf (α ∷ hB)))
+    decide-head α _ hB pB (parts h r p k) = elim (compare L α hB h pB p) [
+      | inl d ↦ inl (Cut (prefix h r) d)
+      | inr (inl e) ↦ inr (refute α h r hB p k (Nec e.1))
+      | inr (inr d) ↦ inr (refute α h r hB p k (Cut (Nec d) A2))
+    ]
+
+    -- b = h r の r を先に判定する([dABJ, Lemma 4.5] の分解)
+    decide-split : (a : Worm Λ) (α : Λ) {b : Worm Λ} {n : ℕ}
+        → Short n b
+        → SplitLe lt α b
+        → ((r : Worm Λ) → Short n r → WDer lt a r ⊎ ¬ (Der lt (spf a) (spf r)))
+        → WDer lt a (α ∷ b) ⊎ ¬ (Der lt (spf a) (spf (α ∷ b)))
+    decide-split a α s (parts h _ p end) rec =
+        subst (λ b. WDer lt a (α ∷ b) ⊎ ¬ (Der lt (spf a) (spf (α ∷ b))))
+          (sym (std.List.append-nil h)) (decide-head α a h p (split-le α a))
+    decide-split a α s (parts h _ p (low β c q)) rec =
+        let o : Over lt β (α ∷ h) = each (lt β) q λ x m. lt-le L q (p x m) in
+        elim (rec (β ∷ c) (short-right h s)) [
+          | inl d ↦ elim (decide-head α a h p (split-le α a)) [
+            | inl e ↦ inl (R3 e d o)
+            | inr no-head ↦ inr λ e. no-head (
+                wormlab.Rc.Derivation.Cut e
+                  (to-rc (α ∷ (h ++ (β ∷ c))) (α ∷ h) (prefix (α ∷ h) (β ∷ c))))
+          ]
+          | inr no-rest ↦ inr λ e. no-rest (
+              wormlab.Rc.Derivation.Cut e
+                (to-rc (α ∷ (h ++ (β ∷ c))) (β ∷ c) (suffix (α ∷ h) c λ x m. inl (o x m))))
+        ]
+
+    decide-short : (n : ℕ) (a b : Worm Λ) → Short n b → WDer lt a b ⊎ ¬ (Der lt (spf a) (spf b))
+    decide-short n a [] s = inl A1
+    decide-short zero a (α ∷ b) s = elim s [ ]
+    decide-short (suc n) a (α ∷ b) (cons s) =
+        decide-split a α s (split-le α b) λ r t. decide-short n a r t
+
+    -- 主定理:WC の導出か、RC で導出できないことの証明。[dABJ, Lemma 4.5, Thm 6.1]。文字の範囲の仮定はない
+    pub decide : (a b : Worm Λ) → WDer lt a b ⊎ ¬ (Der lt (spf a) (spf b))
+    decide a b = let s = short-self b in decide-short s.0 a b s.1
+
+    -- RC は WC 上保存的 [dABJ, Thm 6.1]
+    pub conservative : (a b : Worm Λ) → Der lt (spf a) (spf b) → WDer lt a b
+    conservative a b d = elim (decide a b) [ inl e ↦ e | inr n ↦ absurd (n d) ]
+
+    pub wder? : (a b : Worm Λ) → Dec (WDer lt a b)
+    wder? a b = elim (decide a b) [ inl e ↦ yes e | inr n ↦ no λ d. n (to-rc a b d) ]
+
+    pub der? : (a b : Worm Λ) → Dec (Der lt (spf a) (spf b))
+    der? a b = elim (decide a b) [ inl e ↦ yes (to-rc a b e) | inr n ↦ no n ]

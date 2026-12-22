@@ -1,0 +1,76 @@
+-- RC_BIω のモデル(仕様)と健全性。[PL, Def 2.12・2.13、Prop 2.15]。
+-- フレーム・付値・Forces は Rc.Kripke のもの(番号の型が Mod)。IV.3 は付値にも触れるので、条件はモデル (F, V) に課す。
+from std.Nat use zero, ℕ, ◌<◌
+from std.Path use ◌≡◌
+from wormlab.Bi.Derivation use BIω, Cut, Id, L1, L2, Md, R∧, Top, ax1a, ax1b, ax2, ax3, ax4, ax5, ax6, ax7, ax8, ax9, ax10, ax11, ax12, ax13, ax14, ax15
+from wormlab.Bi.Syntax use Below, Dia, Mod, Push, Rank, dia, down, fin, nabla, one, rk, two, ω
+from wormlab.Rc.Kripke use Forces, Frame, Valuation
+from wormlab.Rc.Syntax use atom, ⊤, ⟨◌⟩◌, Spf, ◌⋏◌
+
+-- 条件 I・II・III・IV.1・IV.2
+pub record IsBase (F : Frame Mod) : Type 0 where
+  pub i1a : (r s : Rank) (x y : F.World) → Below s r → F.Rel (dia (one r)) x y → F.Rel (dia (one s)) x y
+  pub i1b : (m n : ℕ) (x y : F.World) → m < n → F.Rel (dia (two n)) x y → F.Rel (dia (two m)) x y
+  pub i2 : (n : ℕ) (x y : F.World) → F.Rel (dia (two n)) x y → F.Rel (dia (one (rk (two n)))) x y
+  pub i3 : (x : F.World) → F.Rel nabla x x
+  pub i4 : (r : Rank) (x y : F.World) → F.Rel (dia (one r)) x y → F.Rel nabla x y
+  pub i5 : (x y : F.World) → F.Rel down x y → F.Rel nabla x y
+  pub ii1 : (a b : Dia) (x y z : F.World) → rk a ≡ rk b → F.Rel (dia a) x y → F.Rel (dia b) y z → F.Rel (dia b) x z
+  pub ii2 : (x y z : F.World) → F.Rel nabla x y → F.Rel nabla y z → F.Rel nabla x z
+  pub ii3 : (r : Rank) (x y z : F.World) → F.Rel nabla x y → F.Rel (dia (one r)) y z → F.Rel (dia (one (fin zero))) x z
+  pub ii4 : (r : Rank) (x y z : F.World) → F.Rel (dia (one r)) x y → F.Rel nabla y z → F.Rel (dia (one (fin zero))) x z
+  pub ii5 : (x y z : F.World) → F.Rel down x y → F.Rel nabla y z → F.Rel down x z
+  pub iii1 : (a b : Dia) (x y z : F.World) → Push (rk b) (rk a) → F.Rel (dia a) x y → F.Rel (dia b) x z → F.Rel (dia b) y z
+  pub iii2 : (n : ℕ) (b : Dia) (x y z : F.World) → F.Rel (dia (two n)) x y → F.Rel (dia b) x z → F.Rel down y z
+  pub iv1 : (x y : F.World) → F.Rel down x y → (z : F.World) × F.Rel (dia (one ω)) x z
+  pub iv2 : (r : Rank) (x y z : F.World) → F.Rel down x y → F.Rel (dia (one r)) y z
+      → (d : F.World) × F.Rel (dia (one ω)) x d × F.Rel down d z
+
+pub record IsBI (F : Frame Mod) (V : Valuation F) : Type 0 where
+  pub base : IsBase F
+  pub iv3 : (n : ℕ) (x y : F.World) → F.Rel (dia (two n)) x y
+      → (c : F.World) × F.Rel nabla x c × F.Rel down c x
+        × ((m : Mod) (z : F.World) → F.Rel m y z → F.Rel m c z) × ((p : ℕ) → V y p → V c p)
+
+abbrev pub Valid : (F : Frame Mod) → Valuation F → Spf Mod → Spf Mod → Type 0
+Valid F V A B = (x : F.World) → Forces F V x A → Forces F V x B
+
+-- 後続と付値が増えれば、真の式も増える
+pub grow : (F : Frame Mod) (V : Valuation F) (y c : F.World)
+    → ((m : Mod) (z : F.World) → F.Rel m y z → F.Rel m c z) → ((p : ℕ) → V y p → V c p)
+    → (B : Spf Mod) → Forces F V y B → Forces F V c B
+grow F V y c h v ⊤ s = tt
+grow F V y c h v (atom p) s = v p s
+grow F V y c h v (A ⋏ B) s = (grow F V y c h v A s.0, grow F V y c h v B s.1)
+grow F V y c h v (⟨ m ⟩ B) s = (s.0, h m s.0 s.1, s.2)
+
+-- 健全性 [PL, Prop 2.15]
+pub sound : (F : Frame Mod) (V : Valuation F) → IsBI F V → {A B : Spf Mod} → BIω A B → Valid F V A B
+sound F V c Id x s = s
+sound F V c Top x s = tt
+sound F V c (L1 d) x s = sound F V c d x s.0
+sound F V c (L2 d) x s = sound F V c d x s.1
+sound F V c (R∧ d e) x s = (sound F V c d x s, sound F V c e x s)
+sound F V c (Md m d) x s = (s.0, s.1, sound F V c d s.0 s.2)
+sound F V c (Cut d e) x s = sound F V c e x (sound F V c d x s)
+sound F V c (ax1a {r} {s} p) x t = (t.0, c.base.i1a r s x t.0 p t.1, t.2)
+sound F V c (ax1b {m} {n} p) x t = (t.0, c.base.i1b m n x t.0 p t.1, t.2)
+sound F V c (ax2 {n}) x t = (t.0, c.base.i2 n x t.0 t.1, t.2)
+sound F V c ax3 x t = (x, c.base.i3 x, t)
+sound F V c ax4 x t = (t.0, c.base.i4 (fin zero) x t.0 t.1, t.2)
+sound F V c ax5 x t = (t.0, c.base.i5 x t.0 t.1, t.2)
+sound F V c (ax6 {a} {b} p) x t = (t.2.0, c.base.ii1 a b x t.0 t.2.0 p t.1 t.2.1, t.2.2)
+sound F V c ax7 x t = (t.2.0, c.base.ii2 x t.0 t.2.0 t.1 t.2.1, t.2.2)
+sound F V c ax8 x t = (t.2.0, c.base.ii3 (fin zero) x t.0 t.2.0 t.1 t.2.1, t.2.2)
+sound F V c ax9 x t = (t.2.0, c.base.ii4 (fin zero) x t.0 t.2.0 t.1 t.2.1, t.2.2)
+sound F V c ax10 x t = (t.2.0, c.base.ii5 x t.0 t.2.0 t.1 t.2.1, t.2.2)
+sound F V c (ax11 {n}) x t =
+    (t.0.0, t.0.1, (t.0.2, (t.1.0, c.base.iii2 n (one (fin zero)) x t.0.0 t.1.0 t.0.1 t.1.1, t.1.2)))
+sound F V c (ax12 {a} {b} p) x t =
+    (t.0.0, t.0.1, (t.0.2, (t.1.0, c.base.iii1 a b x t.0.0 t.1.0 p t.0.1 t.1.1, t.1.2)))
+sound F V c ax13 x t = let h = c.base.iv1 x t.0 t.1 in (h.0, h.1, tt)
+sound F V c ax14 x t =
+    let h = c.base.iv2 (fin zero) x t.0 t.2.0 t.1 t.2.1 in (h.0, h.1, (t.2.0, h.2, t.2.2))
+sound F V c (ax15 {B}) x t =
+    let h = c.iv3 zero x t.1.0 t.1.1
+    in (h.0, h.1, ((x, h.2, t.0), grow F V t.1.0 h.0 h.3 h.4 B t.1.2))

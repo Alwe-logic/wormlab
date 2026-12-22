@@ -1,0 +1,97 @@
+-- 体系によらない証明書の枠。証明書は行の列で、行は前の行を番号で引く(0 が直前の行)。
+-- 体系ごとに書くのは、判断の等しさの判定と 1 行の検査 step(と、その正しさ)だけ。
+from std.Bool use Bool, false, false≢true, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Nat use suc, zero, ℕ
+from std.Option use Option, none, some
+from std.Path use refl, subst, ◌≡◌
+
+pub and-left : (a b : Bool) → (a && b) ≡ true → a ≡ true
+and-left true b p = refl
+and-left false b p = p
+
+pub and-right : (a b : Bool) → (a && b) ≡ true → b ≡ true
+and-right true b p = p
+and-right false b p = absurd (false≢true p)
+
+pub ∧-intro : (a b : Bool) → a ≡ true → b ≡ true → (a && b) ≡ true
+∧-intro true b p q = q
+∧-intro false b p q = absurd (false≢true p)
+
+abbrev pub get : {J : Type 0} → List J → ℕ → Option J
+get [] n = none
+get (s ∷ e) zero = some s
+get (s ∷ e) (suc n) = get e n
+
+-- 判断の族 D について、これまでの行がすべて導出できること
+abbrev pub Ok : {J : Type 0} (D : J → Type 0) → List J → Type 0
+Ok D [] = Unit {0}
+Ok D (s ∷ e) = D s × Ok D e
+
+abbrev pub Ok? : {J : Type 0} (D : J → Type 0) → Option J → Type 0
+Ok? D none = Unit {0}
+Ok? D (some s) = D s
+
+pub get-ok : {J : Type 0} (D : J → Type 0) (e : List J) (n : ℕ) → Ok D e → Ok? D (get e n)
+get-ok D [] n h = tt
+get-ok D (s ∷ e) zero h = h.0
+get-ok D (s ∷ e) (suc n) h = get-ok D e n h.1
+
+-- テストが真のときだけ結論を返す
+abbrev pub guard : {J : Type 0} → Bool → J → Option J
+guard true s = some s
+guard false s = none
+
+pub guard-ok : {J : Type 0} (D : J → Type 0) (b : Bool) (s : J)
+    → (b ≡ true → D s) → Ok? D (guard b s)
+guard-ok D true s h = h refl
+guard-ok D false s h = tt
+
+pub record System : Type 1 where
+  pub Jud : Type 0
+  pub Der : Jud → Type 0
+  pub Line : Type 0
+  pub eq : Jud → Jud → Bool
+  pub eq-sound : (s t : Jud) → eq s t ≡ true → s ≡ t
+  pub step : List Jud → Line → Option Jud
+  pub step-ok : (e : List Jud) (l : Line) → Ok Der e → Ok? Der (step e l)
+
+abbrev pub concl : {J : Type 0} (eq : J → J → Bool) → List J → J → Bool
+concl eq [] t = false
+concl eq (s ∷ e) t = eq s t
+
+abbrev pub extend : {J : Type 0} → Option J → List J → (List J → Bool) → Bool
+extend none e k = false
+extend (some s) e k = k (s ∷ e)
+
+abbrev pub run : (S : System) → List S.Line → S.Jud → List S.Jud → Bool
+run S [] t e = concl S.eq e t
+run S (l ∷ ls) t e = extend (S.step e l) e (run S ls t)
+
+abbrev pub check : (S : System) → List S.Line → S.Jud → Bool
+check S ls t = run S ls t []
+
+run-ok : (S : System) (ls : List S.Line) (t : S.Jud) (e : List S.Jud)
+    → Ok S.Der e → run S ls t e ≡ true → S.Der t
+run-ok S [] t [] h p = absurd (false≢true p)
+run-ok S [] t (s ∷ e) h p = subst S.Der (S.eq-sound s t p) h.0
+run-ok S (l ∷ ls) t e h p =
+    go (S.step e l) (S.step-ok e l h) p (λ s d. run-ok S ls t (s ∷ e) (d, h))
+  where
+    go : (o : Option S.Jud) → Ok? S.Der o → extend o e (run S ls t) ≡ true
+        → ((s : S.Jud) → S.Der s → run S ls t (s ∷ e) ≡ true → S.Der t) → S.Der t
+    go none d q k = absurd (false≢true q)
+    go (some s) d q k = k s d q
+
+-- 検査が通れば導出がある
+pub sound : (S : System) (ls : List S.Line) (t : S.Jud) → check S ls t ≡ true → S.Der t
+sound S ls t p = run-ok S ls t [] tt p
+
+-- 比較用:各行に書かれた結論まで照合する検査(Rust の proof::check と同じ条件)
+abbrev pub next : {J : Type 0} (eq : J → J → Bool) → Option J → J → List J → (List J → Bool) → Bool
+next eq none t e k = false
+next eq (some s) t e k = eq s t && k (t ∷ e)
+
+abbrev pub strict : (S : System) → List (S.Line × S.Jud) → S.Jud → List S.Jud → Bool
+strict S [] t e = concl S.eq e t
+strict S (r ∷ rs) t e = next S.eq (S.step e r.0) r.1 e (strict S rs t)

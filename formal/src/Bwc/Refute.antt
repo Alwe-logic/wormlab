@@ -1,0 +1,69 @@
+-- BWC の否定の証明書:¬ (a ⊢ b)。
+-- 証明書 = BWC の導出の行 + 文字の順位の表(Bc.Evidence)。順位に直した自然数の worm は判定 decb で反証する。
+-- 正しさは、論文の順序 O(Bc.Order)と健全性 sound-bwc(a ⊢ b ならば RC_Λ で a^τ ⊢ b^τ)を仮定して示す。
+from std.Bool use Bool, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Nat use ℕ, ◌<◌
+from std.Path use ap, refl, subst₂, ◌≡◌
+from wormlab.Bc.Evidence use Class, covers, rank, ranked, runs, runs-ok, table?
+from wormlab.Bc.Order use WordOrder
+from wormlab.Bc.Syntax use word
+from wormlab.Bwc.Check use BWC, Line, seq
+from wormlab.Bwc.Derivation use ◌⊢◌
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Cert use and-left, and-right
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Syntax use ⟨◌⟩◌, rename
+from wormlab.Wc.Decb use decb
+from wormlab.Wc.Syntax use Worm, spf
+from wormlab.Wc.Theorems use decb-refutes
+
+pub record Cert : Type 0 where
+  pub lines : List Line
+  pub classes : List Class
+
+-- 文字を順位に直した worm
+abbrev pub ranks : (𝔅 → ℕ) → 𝔅 → Worm ℕ
+ranks g 𝔅.⊤ = []
+ranks g (𝔅.⟨◌⟩◌ x c) = g x ∷ ranks g c
+
+spf-ranks : (g : 𝔅 → ℕ) (a : 𝔅) → rename g (word a) ≡ spf (ranks g a)
+spf-ranks g 𝔅.⊤ = refl
+spf-ranks g (𝔅.⟨◌⟩◌ x c) = ap (λ t. ⟨ g x ⟩ t) (spf-ranks g c)
+
+abbrev pub letters : Cert → 𝔅 → Worm ℕ
+letters c a = ranks (rank c.classes) a
+
+-- a, b の文字がすべて表にある
+abbrev pub covered : Cert → 𝔅 → 𝔅 → Bool
+covered c a b = covers c.classes (word a) && covers c.classes (word b)
+
+abbrev pub countered : Cert → 𝔅 → 𝔅 → Bool
+countered c a b = not (decb (letters c a) (letters c b))
+
+-- 行が通り、表の証拠がそろっている
+abbrev pub ordered : Cert → Bool
+ordered c = runs BWC c.lines (table? BWC seq c.classes) []
+
+abbrev pub checker : Cert → 𝔅 → 𝔅 → Bool
+checker c a b = covered c a b && (countered c a b && ordered c)
+
+not-false : (b : Bool) → not b ≡ true → b ≡ false
+not-false true p = absurd (false≢true p)
+not-false false p = refl
+
+-- 主定理(否定の側)
+pub refuted : (O : WordOrder)
+    → ((a b : 𝔅) → a ⊢ b → Der O.lt (rename O.cls (word a)) (rename O.cls (word b)))
+    → (c : Cert) (a b : 𝔅) → checker c a b ≡ true → ¬ (a ⊢ b)
+refuted O sound-bwc c a b p d =
+    let cov = and-left (covered c a b) (countered c a b && ordered c) p in
+    let rest = and-right (covered c a b) (countered c a b && ordered c) p in
+    let env = runs-ok BWC c.lines (table? BWC seq c.classes) [] tt
+          (and-right (countered c a b) (ordered c) rest)
+    in decb-refutes (letters c a) (letters c b)
+      (not-false (decb (letters c a) (letters c b)) (and-left (countered c a b) (ordered c) rest))
+      (subst₂ (Der ◌<◌) (spf-ranks (rank c.classes) a) (spf-ranks (rank c.classes) b)
+        (ranked BWC seq O sound-bwc env.0 env.1 c.classes env.2 (word a) (word b)
+          (and-left (covers c.classes (word a)) (covers c.classes (word b)) cov)
+          (and-right (covers c.classes (word a)) (covers c.classes (word b)) cov) (sound-bwc a b d)))

@@ -1,0 +1,89 @@
+-- 論文「An autonomous Kripke semantics for the Bracket Calculus」の主定理。仮定はすべて解消してある。
+-- 定理 A(§4)と定理 B(§6)。公理なし。
+from std.Bool use true
+from std.Logic use ◌↔◌, ◌⊎◌
+from std.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from std.Path use ◌≡◌
+from wormlab.Bc.Autonomous use converge, grow, intersection, lfp, only, union, unique
+from wormlab.Bc.Basic use bc-to-tbc, le-lt, le-refl, le-trans, letters, lt-le, lt-to-le, prefix-lt, rel-sound, top-le, top-lt
+from wormlab.Bc.Canon use Sig
+from wormlab.Bc.Canonical use ValidFin, canon, direct
+from wormlab.Bc.Closure use All, Empty, iter
+from wormlab.Bc.Derivation use BC, Lt, Main, TBC, Theory
+from wormlab.Bc.Direct use Direct
+from wormlab.Bc.Equivalence use bc-iff-rc, dec-bc, incomparable, lt-irrefl, lt-tri, theorem-b, to-rc, τ
+from wormlab.Bc.Frame use Ψ
+from wormlab.Bc.Lambda use order
+from wormlab.Bc.Refute use Cert, checker
+from wormlab.Bc.Syntax use Cmp, nest, word
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Syntax use Spf
+
+D : Direct
+D = record {
+  rel-sound = rel-sound; bc-to-tbc = bc-to-tbc; sound = wormlab.Bc.Basic.sound;
+  le-refl = le-refl; top-le = top-le; lt-to-le = lt-to-le;
+  le-trans = le-trans; lt-le = lt-le; le-lt = le-lt; top-lt = top-lt;
+  letters = letters; prefix-lt = prefix-lt; canon = canon }
+
+-- 定理 A (i):Ψ の不動点は T_BC ただ 1 つ。T ⊆ Ψ(T) なら T ⊆ T_BC、Ψ(T) ⊆ T なら T_BC ⊆ T
+pub A1-only : (T : Theory) → ((σ : Cmp) → T σ ↔ Ψ T σ) → (σ : Cmp) → T σ ↔ TBC σ
+A1-only = only D
+
+pub A1-fixed : (σ : Cmp) → TBC σ ↔ Ψ TBC σ
+A1-fixed σ = let h = wormlab.Bc.Autonomous.fixed D σ in (h.1, h.0)
+
+pub A1-coinduction : (T : Theory) → ((σ : Cmp) → T σ → Ψ T σ) → (σ : Cmp) → T σ → TBC σ
+A1-coinduction = unique D
+
+pub A1-induction : (T : Theory) → ((σ : Cmp) → Ψ T σ → T σ) → (σ : Cmp) → TBC σ → T σ
+A1-induction = lfp D
+
+-- 定理 A (ii):有限の BC-フレーム(= T_BC-フレーム)についての健全性と完全性。
+-- 副条件は φ, ψ に現れる番号どうしの比較だけでよい(論文 Thm 3.6 (ii))
+pub A2 : (φ ψ : Spf 𝔅) → BC φ ψ ↔ ValidFin φ ψ
+A2 φ ψ = (direct φ ψ).2
+
+pub A2-signature : (φ ψ : Spf 𝔅) → BC φ ψ ↔ Main (Sig φ ψ) φ ψ
+A2-signature φ ψ = (direct φ ψ).0
+
+-- 定理 A (iii):T_BC = ⋃ Ψⁿ(∅)。左辺の深さが n 以下(n ≥ 1)なら n 段で出る。どの T から始めてもよい
+pub A3 : (σ : Cmp) → TBC σ ↔ ((n : ℕ) × iter n Empty σ)
+A3 = union D
+
+pub A3-stage : (T : Theory) (n : ℕ) (σ : Cmp) → nest σ.src ≤ suc n → TBC σ → iter (suc n) T σ
+A3-stage = grow D
+
+-- 定理 A (iv):左辺の深さ < n の比較は、どの T からでも n 段で正しくなる
+pub A4 : (T : Theory) (n : ℕ) (σ : Cmp) → nest σ.src < n → iter n T σ ↔ TBC σ
+A4 = converge D
+
+pub A4-all : (σ : Cmp) → TBC σ ↔ ((n : ℕ) → iter n All σ)
+A4-all = intersection D
+
+-- 定理 B:◁ は強い弱順序で、比較できないことは相互に導出できること。Λ = 𝔅/≡ は線形で、BC は RC_Λ と一致する
+pub B-irreflexive : (a : 𝔅) → ¬ (Lt a a)
+B-irreflexive = lt-irrefl
+
+pub B-trichotomy : (a b : 𝔅) → Lt b a ⊎ ((BC (word a) (word b) × BC (word b) (word a)) ⊎ Lt a b)
+B-trichotomy = lt-tri order bc-to-tbc canon (unique D)
+
+pub B-incomparable : (a b : 𝔅)
+    → ((¬ (Lt b a)) × (¬ (Lt a b))) ↔ (BC (word a) (word b) × BC (word b) (word a))
+B-incomparable = incomparable order bc-to-tbc canon (unique D)
+
+pub B-order : (a b : 𝔅)
+    → (Lt b a ↔ order.lt (order.cls b) (order.cls a))
+      × ((BC (word a) (word b) × BC (word b) (word a)) ↔ (order.cls a ≡ order.cls b))
+B-order = theorem-b order bc-to-tbc canon (unique D)
+
+pub B-equivalence : (φ ψ : Spf 𝔅) → BC φ ψ ↔ Der order.lt (τ order φ) (τ order ψ)
+B-equivalence = bc-iff-rc order bc-to-tbc canon (unique D)
+
+pub decidable : (φ ψ : Spf 𝔅) → Dec (BC φ ψ)
+decidable = dec-bc order bc-to-tbc canon (unique D)
+
+-- 否定の証明書の検査器の正しさ(番号の順位の証拠と、有限の反例モデル)
+pub refuted : (c : Cert) (φ ψ : Spf 𝔅) → checker c φ ψ ≡ true → ¬ (BC φ ψ)
+refuted = wormlab.Bc.Refute.refuted order (to-rc order)

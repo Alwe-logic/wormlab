@@ -1,0 +1,262 @@
+-- 否定の証明書のうち、体系によらない部分:文字(括弧語)の順位の表と、その証拠の検査。
+-- 表は同値類の列。i 番目の類は代表 r_i と、代表と同値な語の列からなり、証拠は導出の行で与える:
+--   r_{i+1} ⊢ ()r_i(つまり r_i ◁ r_{i+1})、x ⊢ r_i と r_i ⊢ x(つまり x ≡ r_i)
+-- 語 x の順位は、x が載っている最初の類の番号。
+from std.Bool use Bool, false, false≢true, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Nat use le_of_suc-le-suc, suc, suc-ne-zero, suc_inj, zero, ℕ, ◌<◌
+from std.Option use Option, none, some
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bc.Order use WordOrder
+from wormlab.Bc.Syntax use right, word
+from wormlab.Bwc.Check use eqb-sound
+from wormlab.Bwc.Syntax use 𝔅, eqb
+from wormlab.Cert use Ok, Ok?, System, and-left, and-right, extend, get, get-ok, ∧-intro
+from wormlab.Order use nat-linear, nat-tri
+from wormlab.Rc.Derivation use Der, ◌⊢◌
+from wormlab.Rc.Syntax use atom, rename, ⊤, ⟨◌⟩◌, Spf, ◌⋏◌
+from wormlab.Rc.Transport use Occurs, here, left, transport, under
+
+-- 行をすべて検査してから、最後の環境に k を問う(Cert.run の、結論を 1 つに決めない形)
+abbrev pub runs : (S : System) → List S.Line → (List S.Jud → Bool) → List S.Jud → Bool
+runs S [] k e = k e
+runs S (l ∷ ls) k e = extend (S.step e l) e (runs S ls k)
+
+pub runs-ok : (S : System) (ls : List S.Line) (k : List S.Jud → Bool) (e : List S.Jud)
+    → Ok S.Der e → runs S ls k e ≡ true → (e' : List S.Jud) × Ok S.Der e' × (k e' ≡ true)
+runs-ok S [] k e h p = (e, h, p)
+runs-ok S (l ∷ ls) k e h p = go (S.step e l) (S.step-ok e l h) p (λ s d. runs-ok S ls k (s ∷ e) (d, h))
+  where
+    go : (o : Option S.Jud) → Ok? S.Der o → extend o e (runs S ls k) ≡ true
+        → ((s : S.Jud) → S.Der s → runs S ls k (s ∷ e) ≡ true
+          → (e' : List S.Jud) × Ok S.Der e' × (k e' ≡ true))
+        → (e' : List S.Jud) × Ok S.Der e' × (k e' ≡ true)
+    go none d q f = absurd (false≢true q)
+    go (some s) d q f = f s d q
+
+-- x, i, j:行 i が x ⊢ r、行 j が r ⊢ x
+pub record Member : Type 0 where
+  pub elt : 𝔅
+  pub down : ℕ
+  pub up : ℕ
+
+abbrev pub member : 𝔅 → ℕ → ℕ → Member
+member x i j = record { elt = x; down = i; up = j }
+
+-- 代表 r、行 above が r ⊢ ()(1 つ下の類の代表)、同値な語
+pub record Class : Type 0 where
+  pub rep : 𝔅
+  pub above : ℕ                            -- 最初の類では使わない
+  pub members : List Member
+
+abbrev pub class : 𝔅 → ℕ → List Member → Class
+class r k ms = record { rep = r; above = k; members = ms }
+
+abbrev pub among : 𝔅 → List Member → Bool
+among x [] = false
+among x (m ∷ ms) = eqb x m.elt || among x ms
+
+abbrev pub bump : Option ℕ → Option ℕ
+bump none = none
+bump (some n) = some (suc n)
+
+abbrev pub pick : Bool → Option ℕ → Option ℕ
+pick true o = some zero
+pick false o = bump o
+
+abbrev pub find : List Class → 𝔅 → Option ℕ
+find [] x = none
+find (c ∷ cs) x = pick (eqb x c.rep || among x c.members) (find cs x)
+
+abbrev pub found : Option ℕ → Bool
+found none = false
+found (some n) = true
+
+abbrev pub value : Option ℕ → ℕ
+value none = zero
+value (some n) = n
+
+-- 語の順位。表にない語は 0(covers がそれを除く)
+abbrev pub rank : List Class → 𝔅 → ℕ
+rank cs x = value (find cs x)
+
+-- 式に現れる番号がすべて表にある
+abbrev pub covers : List Class → Spf 𝔅 → Bool
+covers cs ⊤ = true
+covers cs (atom p) = true
+covers cs (a ⋏ b) = covers cs a && covers cs b
+covers cs (⟨ x ⟩ a) = found (find cs x) && covers cs a
+
+or-elim : {A : Type 0} (b c : Bool) → (b || c) ≡ true → (b ≡ true → A) → (c ≡ true → A) → A
+or-elim true c p f g = f refl
+or-elim false c p f g = g p
+
+covers-ok : (cs : List Class) (a : Spf 𝔅) → covers cs a ≡ true
+    → (x : 𝔅) → Occurs x a → found (find cs x) ≡ true
+covers-ok cs ⊤ p x o = elim o [ ]
+covers-ok cs (atom q) p x o = elim o [ ]
+covers-ok cs (a ⋏ b) p x (left o) = covers-ok cs a (and-left (covers cs a) (covers cs b) p) x o
+covers-ok cs (a ⋏ b) p x (Occurs.right o) = covers-ok cs b (and-right (covers cs a) (covers cs b) p) x o
+covers-ok cs (⟨ y ⟩ a) p x here = and-left (found (find cs y)) (covers cs a) p
+covers-ok cs (⟨ y ⟩ a) p x (under o) = covers-ok cs a (and-right (found (find cs y)) (covers cs a) p) x o
+
+-- 体系 S と、語のシーケント a ⊢ b を表す判断 goal について、表の証拠を環境 e で調べる
+mod _ (S : System) (goal : 𝔅 → 𝔅 → S.Jud) where
+  abbrev pub is : 𝔅 → 𝔅 → Option S.Jud → Bool
+  is a b none = false
+  is a b (some s) = S.eq s (goal a b)
+
+  abbrev pub members-ok? : List S.Jud → 𝔅 → List Member → Bool
+  members-ok? e r [] = true
+  members-ok? e r (m ∷ ms) =
+      (is m.elt r (get e m.down) && is r m.elt (get e m.up)) && members-ok? e r ms
+
+  -- r は 1 つ下の類の代表
+  abbrev pub chain? : List S.Jud → 𝔅 → List Class → Bool
+  chain? e r [] = true
+  chain? e r (c ∷ cs) =
+      (is c.rep (right r true) (get e c.above) && members-ok? e c.rep c.members) && chain? e c.rep cs
+
+  abbrev pub table? : List Class → List S.Jud → Bool
+  table? [] e = true
+  table? (c ∷ cs) e = members-ok? e c.rep c.members && chain? e c.rep cs
+
+  is-ok : (a b : 𝔅) (o : Option S.Jud) → Ok? S.Der o → is a b o ≡ true → S.Der (goal a b)
+  is-ok a b none h p = absurd (false≢true p)
+  is-ok a b (some s) h p = subst S.Der (S.eq-sound s (goal a b) p) h
+
+  -- ここから、証拠が順序 O の中での類の比較になること
+  mod _ (O : WordOrder)
+      (to-rc : (a b : 𝔅) → S.Der (goal a b) → Der O.lt (rename O.cls (word a)) (rename O.cls (word b))) where
+    less : (a b : 𝔅) → S.Der (goal a (right b true)) → O.lt (O.cls b) (O.cls a)
+    less a b d = (O.star a b).1 (to-rc a (right b true) d)
+
+    equal : (a b : 𝔅) → S.Der (goal a b) → S.Der (goal b a) → O.cls a ≡ O.cls b
+    equal a b d d' = (O.same a b).1 (to-rc a b d, to-rc b a d')
+
+    member-ok : (e : List S.Jud) → Ok S.Der e → (r : 𝔅) (ms : List Member) → members-ok? e r ms ≡ true
+        → (x : 𝔅) → among x ms ≡ true → O.cls x ≡ O.cls r
+    member-ok e h r [] p x q = absurd (false≢true q)
+    member-ok e h r (m ∷ ms) p x q =
+        let both = and-left (is m.elt r (get e m.down) && is r m.elt (get e m.up)) (members-ok? e r ms) p in
+        let rest = and-right (is m.elt r (get e m.down) && is r m.elt (get e m.up)) (members-ok? e r ms) p
+        in or-elim (eqb x m.elt) (among x ms) q
+          (λ s. subst (λ y. O.cls y ≡ O.cls r) (sym (eqb-sound x m.elt s))
+            (equal m.elt r
+              (is-ok m.elt r (get e m.down) (get-ok S.Der e m.down h)
+                (and-left (is m.elt r (get e m.down)) (is r m.elt (get e m.up)) both))
+              (is-ok r m.elt (get e m.up) (get-ok S.Der e m.up h)
+                (and-right (is m.elt r (get e m.down)) (is r m.elt (get e m.up)) both))))
+          (λ s. member-ok e h r ms rest x s)
+
+    class-ok : (e : List S.Jud) → Ok S.Der e → (c : Class) → members-ok? e c.rep c.members ≡ true
+        → (x : 𝔅) → (eqb x c.rep || among x c.members) ≡ true → O.cls x ≡ O.cls c.rep
+    class-ok e h c p x q =
+        or-elim (eqb x c.rep) (among x c.members) q
+          (λ s. subst (λ y. O.cls x ≡ O.cls y) (eqb-sound x c.rep s) refl)
+          (λ s. member-ok e h c.rep c.members p x s)
+
+    unbump : (o : Option ℕ) → found (bump o) ≡ true → found o ≡ true
+    unbump none u = u
+    unbump (some n) u = refl
+
+    -- 鎖の途中の代表 r は、それより上の類に載っている語より小さい
+    above-go : (r x : 𝔅) (c : Class) (o : Option ℕ) (b : Bool)
+        → O.lt (O.cls r) (O.cls c.rep)
+        → (b ≡ true → O.cls x ≡ O.cls c.rep)
+        → (found o ≡ true → O.lt (O.cls c.rep) (O.cls x))
+        → found (pick b o) ≡ true → O.lt (O.cls r) (O.cls x)
+    above-go r x c o true s t ih u = subst (λ k. O.lt (O.cls r) k) (sym (t refl)) s
+    above-go r x c o false s t ih u = O.linear.trans (O.cls r) (O.cls c.rep) (O.cls x) s (ih (unbump o u))
+
+    above : (e : List S.Jud) → Ok S.Der e → (r : 𝔅) (cs : List Class) → chain? e r cs ≡ true
+        → (x : 𝔅) → found (find cs x) ≡ true → O.lt (O.cls r) (O.cls x)
+    above e h r [] p x q = absurd (false≢true q)
+    above e h r (c ∷ cs) p x q =
+        let head = and-left (is c.rep (right r true) (get e c.above) && members-ok? e c.rep c.members)
+              (chain? e c.rep cs) p in
+        let rest = and-right (is c.rep (right r true) (get e c.above) && members-ok? e c.rep c.members)
+              (chain? e c.rep cs) p
+        in above-go r x c (find cs x) (eqb x c.rep || among x c.members)
+          (less c.rep r (is-ok c.rep (right r true) (get e c.above) (get-ok S.Der e c.above h)
+            (and-left (is c.rep (right r true) (get e c.above)) (members-ok? e c.rep c.members) head)))
+          (class-ok e h c
+            (and-right (is c.rep (right r true) (get e c.above)) (members-ok? e c.rep c.members) head) x)
+          (above e h c.rep cs rest x) q
+
+    -- 順位の大小・一致が、類の大小・一致になる
+    abbrev Good : 𝔅 → 𝔅 → Option ℕ → Option ℕ → Type 0
+    Good x y o o' = found o ≡ true → found o' ≡ true
+        → (value o < value o' → O.lt (O.cls x) (O.cls y)) × (value o ≡ value o' → O.cls x ≡ O.cls y)
+
+    good-bump : (x y : 𝔅) (o o' : Option ℕ) → Good x y o o' → Good x y (bump o) (bump o')
+    good-bump x y none o' g u v = absurd (false≢true u)
+    good-bump x y (some m) none g u v = absurd (false≢true v)
+    good-bump x y (some m) (some n) g u v =
+        (λ q. (g refl refl).0 (le_of_suc-le-suc q), λ q. (g refl refl).1 (suc_inj q))
+
+    -- 先頭の類 c に載っているかどうか(b, b')で場合分けする
+    good-pick : (x y : 𝔅) (c : Class) (o o' : Option ℕ) (b b' : Bool)
+        → (b ≡ true → O.cls x ≡ O.cls c.rep) → (b' ≡ true → O.cls y ≡ O.cls c.rep)
+        → (found o' ≡ true → O.lt (O.cls c.rep) (O.cls y))
+        → Good x y o o' → Good x y (pick b o) (pick b' o')
+    good-pick x y c o o' true true s t a g u v = (λ q. elim q [ ], λ q. s refl ∙ sym (t refl))
+    good-pick x y c o o' true false s t a g u v =
+        (λ q. subst (λ k. O.lt k (O.cls y)) (sym (s refl)) (a (unbump o' v)), λ q. absurd (zero-bump o' v q))
+      where
+        zero-bump : (o : Option ℕ) → found (bump o) ≡ true → zero ≡ value (bump o) → ⊥
+        zero-bump none v q = false≢true v
+        zero-bump (some n) v q = suc-ne-zero n (sym q)
+    good-pick x y c o o' false true s t a g u v = (λ q. elim q [ ], λ q. absurd (bump-zero o u q))
+      where
+        bump-zero : (o : Option ℕ) → found (bump o) ≡ true → value (bump o) ≡ zero → ⊥
+        bump-zero none v q = false≢true v
+        bump-zero (some n) v q = suc-ne-zero n q
+    good-pick x y c o o' false false s t a g u v = good-bump x y o o' g u v
+
+    good : (e : List S.Jud) → Ok S.Der e → (cs : List Class) → table? cs e ≡ true
+        → (x y : 𝔅) → Good x y (find cs x) (find cs y)
+    good e h [] p x y = λ u v. absurd (false≢true u)
+    good e h (c ∷ cs) p x y =
+        let ms = and-left (members-ok? e c.rep c.members) (chain? e c.rep cs) p in
+        let rest = and-right (members-ok? e c.rep c.members) (chain? e c.rep cs) p
+        in good-pick x y c (find cs x) (find cs y) (eqb x c.rep || among x c.members)
+          (eqb y c.rep || among y c.members) (class-ok e h c ms x) (class-ok e h c ms y)
+          (above e h c.rep cs rest y) (good e h cs (tail cs rest) x y)
+      where
+        tail : (ds : List Class) → chain? e c.rep ds ≡ true → table? ds e ≡ true
+        tail [] q = refl
+        tail (d ∷ ds) q =
+            ∧-intro (members-ok? e d.rep d.members) (chain? e d.rep ds)
+              (and-right (is d.rep (right c.rep true) (get e d.above)) (members-ok? e d.rep d.members)
+                (and-left (is d.rep (right c.rep true) (get e d.above) && members-ok? e d.rep d.members)
+                  (chain? e d.rep ds) q))
+              (and-right (is d.rep (right c.rep true) (get e d.above) && members-ok? e d.rep d.members)
+                (chain? e d.rep ds) q)
+
+    -- 主補題:表にある語では、順位の大小と類の大小は同じ
+    pub agree : (e : List S.Jud) → Ok S.Der e → (cs : List Class) → table? cs e ≡ true
+        → (x y : 𝔅) → found (find cs x) ≡ true → found (find cs y) ≡ true
+        → O.lt (O.cls x) (O.cls y) ↔ rank cs x < rank cs y
+    agree e h cs p x y u v = (go (nat-tri (rank cs x) (rank cs y)), (good e h cs p x y u v).0)
+      where
+        go : (rank cs x < rank cs y) ⊎ ((rank cs x ≡ rank cs y) ⊎ (rank cs y < rank cs x))
+            → O.lt (O.cls x) (O.cls y) → rank cs x < rank cs y
+        go (inl q) l = q
+        go (inr (inl q)) l = absurd (O.linear.irrefl (O.cls y)
+          (subst (λ k. O.lt k (O.cls y)) ((good e h cs p x y u v).1 q) l))
+        go (inr (inr q)) l = absurd (O.linear.irrefl (O.cls x)
+          (O.linear.trans (O.cls x) (O.cls y) (O.cls x) l ((good e h cs p y x v u).0 q)))
+
+    -- 表に載る番号だけの式 φ, ψ の導出は、番号を順位に直した RC の導出になる(論文 Prop 6.5 lem:cons)
+    pub ranked : (e : List S.Jud) → Ok S.Der e → (cs : List Class) → table? cs e ≡ true
+        → (φ ψ : Spf 𝔅) → covers cs φ ≡ true → covers cs ψ ≡ true
+        → Der O.lt (rename O.cls φ) (rename O.cls ψ) → rename (rank cs) φ ⊢ rename (rank cs) ψ
+    ranked e h cs p φ ψ c c' =
+        transport O.linear nat-linear O.cls (rank cs) φ ψ
+          (λ x y o o'. agree e h cs p x y (in-table x o) (in-table y o'))
+      where
+        in-table : (x : 𝔅) → Occurs x φ ⊎ Occurs x ψ → found (find cs x) ≡ true
+        in-table x (inl o) = covers-ok cs φ c x o
+        in-table x (inr o) = covers-ok cs ψ c' x o

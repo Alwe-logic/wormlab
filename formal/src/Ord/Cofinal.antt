@@ -1,0 +1,185 @@
+-- 標準の基本列は共終:α が極限で β < α なら、ある n で β < α[n]。
+-- Fund の fund-lt と合わせて、α は α[n] の上限になる。
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+from wormlab.Ord.Arith use hd-leh, le-leh, leh-hd, leh-trans, phi, phi-case, phi-mono, phi-pos, phi-shape, sub2, Fix, fx
+from wormlab.Ord.Fund use Begin, Lim, Low, Suc, b0, b1, begin, begin-phi, begins, below-suc, fund, fund-arg, fund-diag, fund-iter, fund-mono, fund-pow, fund-tail, iter, l-arg, l-diag, l-iter, l-pow, l-tail, phi-above, phi-keep, pred, times, to-hd
+from wormlab.Ord.Linear use hd-trans, lt-hd, lt-trans, no-zero, tail-l, tail-r
+from wormlab.Ord.Term use Hd, Le, LeH, Lt, NF, NoFix, Same, T, V, h0, h1, h2, h3, h4, hd, tl
+
+-- ---------------------------------------------------------------- 添字
+
+infix 25 ◌≼◌
+pub data ◌≼◌ : ℕ → ℕ → Type 0 where
+  same : {n : ℕ} → n ≼ n
+  more : {n m : ℕ} → n ≼ m → n ≼ suc m
+
+zero-first : (n : ℕ) → zero ≼ n
+zero-first zero = same
+zero-first (suc n) = more (zero-first n)
+
+both-suc : {n m : ℕ} → n ≼ m → suc n ≼ suc m
+both-suc same = same
+both-suc (more l) = more (both-suc l)
+
+pub join : (n k : ℕ) → (m : ℕ) × (n ≼ m) × (k ≼ m)
+join zero k = (k, zero-first k, same)
+join (suc n) zero = (suc n, same, zero-first (suc n))
+join (suc n) (suc k) = let r = join n k in (suc r.0, both-suc r.1, both-suc r.2)
+
+pub later : {x : T} {n m : ℕ} → Lim x → NF x → n ≼ m → Le (fund x n) (fund x m)
+later l k same = inr refl
+later {x} {n} l k (more {m} g) = elim (later l k g) [
+    | inl u ↦ inl (lt-trans u (fund-mono m l k))
+    | inr e ↦ inl (subst (λ t. Lt t (fund x (suc m))) (sym e) (fund-mono m l k)) ]
+
+-- ---------------------------------------------------------------- 主項 φ(p, q) と φ(a, c)
+
+lt-phi : (a : T) {x c : T} → Lt x c → Hd x (phi a c)
+lt-phi a {x} {c} u = elim (phi-case a c) [
+    | inl k ↦ subst (Hd x) (sym k.1) (lt-hd u (sub2 c a T.zero))
+    | inr k ↦ subst (Hd x) (sym k.1) (go k.0 u) ]
+  where
+    go : {c : T} → Fix a c → Lt x c → Hd x c
+    go (fx v) u = to-hd u
+
+phi-lt-hd : (a c : T) {x : T} → Lt x (phi a c) → Hd x (phi a c)
+phi-lt-hd a c {x} u = let s = phi-shape a c in subst (Hd x) (sym s.2) (to-hd (subst (Lt x) s.2 u))
+
+lt-le : {x y z : T} → Lt x y → Le y z → Lt x z
+lt-le u (inl v) = lt-trans u v
+lt-le {x} u (inr e) = subst (Lt x) e u
+
+into : (a c : T) {p q r : T} → Lt p a → Hd q (phi a c) → Hd (V p q r) (phi a c)
+into a c {p} {q} {r} u h =
+    let s = phi-shape a c in
+    subst (Hd (V p q r)) (sym s.2) (h1 (lt-le u s.3) (subst (Hd q) s.2 h))
+
+same-phi : (a c : T) {p q : T} (r : T) → p ≡ a → NoFix p q → Lt q c → Hd (V p q r) (phi a c)
+same-phi a c {p} {q} r e n u =
+    tail-l r (phi-lt-hd a c (subst (λ t. Lt t (phi a c)) (ap (λ i. phi i q) (sym e) ∙ phi-keep p q n) (phi-mono a q c u)))
+
+-- φ(p, q) ≤ b の先頭 で a < p なら、φ(p, q) < b(b は φ(a, ·) の不動点ではないので)
+arg-lt : (a : T) {b p q r : T} → NoFix a b → Lt a p → Hd (V p q r) b ⊎ Same (V p q r) b → Lt (V p q T.zero) b
+arg-lt a n u (inl h) = hd (tail-l T.zero h)
+arg-lt a {b = T.zero} n u (inr s) = absurd s
+arg-lt a {b = V i j T.zero} n u (inr s) = absurd (n (subst (Lt a) s.0 u))
+arg-lt a {b = V i j (V x y z)} n u (inr s) = tl s.0 s.1 (hd h0)
+
+rest : {p q z : T} (r : T) → LeH (V p q T.zero) z → LeH (V p q r) z
+rest {p} {q} {z} r l = leh-trans (V p q r) (V p q T.zero) z (inr (refl, refl)) l
+
+-- b が後続なら、φ(a, b) より小さく p ≥ a である φ(p, q) は φ(a, b−1) 以下
+abbrev Upper : T → T → T → T → Type 0
+Upper a b p q = ((p ≡ a) × Lt q b) ⊎ Lt (V p q T.zero) b
+
+at-most : (a : T) {b p q : T} (r : T) → Suc b → NoFix p q → Upper a b p q → LeH (V p q r) (phi a (pred b))
+at-most a {b} {p} {q} r s n (inl c) =
+    rest r (subst (λ t. LeH t (phi a (pred b))) (ap (λ i. phi i q) (sym c.0) ∙ phi-keep p q n) (le-leh (go (below-suc s c.1))))
+  where
+    go : Le q (pred b) → Le (phi a q) (phi a (pred b))
+    go (inl u) = inl (phi-mono a q (pred b) u)
+    go (inr e) = inr (ap (phi a) e)
+at-most a {b} {p} {q} r s n (inr u) =
+    rest r (leh-trans (V p q T.zero) (pred b) (phi a (pred b)) (le-leh (below-suc s u)) (phi-above a (pred b)))
+
+past-begin : (a : T) {b s p q : T} (r i : T) → Begin a b s → NoFix p q → Upper a b p q → Hd (V p q r) (V i s T.zero)
+past-begin a r i (b0 e) n (inl c) = absurd (no-zero (subst (Lt _) e c.1))
+past-begin a r i (b0 e) n (inr u) = absurd (no-zero (subst (Lt _) e u))
+past-begin a {p} {q} r i (b1 {p = u} {q = v} s e) n c =
+    leh-hd (V p q r) (V u v T.zero) (V i (V u v _) T.zero) (subst (LeH (V p q r)) e (at-most a r s n c))
+      (tail-l T.zero (sub2 (V u v _) i T.zero))
+
+-- φ(a, b) より小さい φ(p, q):p < a か Upper
+split : (a b : T) {p q r : T} → NoFix a b → Hd (V p q r) (V a b T.zero)
+    → (Lt p a × Hd q (V a b T.zero)) ⊎ Upper a b p q
+split a b n (h1 u h) = inl (u, h)
+split a b n (h2 e u) = inr (inl (e, u))
+split a b {r = r} n (h3 u h) = inr (inr (arg-lt a {r = r} n u (inl h)))
+split a b {r = r} n (h4 u s) = inr (inr (arg-lt a {r = r} n u (inr s)))
+
+-- ---------------------------------------------------------------- ω^{b+1}[n] = ω^b·n
+
+count : (y i j : T) → NF y → LeH y (V i j T.zero) → (n : ℕ) × Lt y (times n (V i j T.zero))
+count T.zero i j k l = (suc zero, hd h0)
+count (V p q r) i j k (inl h) = (suc zero, hd h)
+count (V p q r) i j k (inr s) =
+    let c = count r i j k.2 (leh-trans r (V p q T.zero) (V i j T.zero) k.3 (inr s)) in
+    (suc c.0, tl s.0 s.1 c.1)
+
+-- ---------------------------------------------------------------- 本体
+
+abbrev Co : T → Type 0
+Co x = (y : T) → NF y → Lt y x → (n : ℕ) × Lt y (fund x n)
+
+arg-go : (a : T) {b : T} → NoFix a b → Co b → (y : T) → NF y → Hd y (V a b T.zero) → (n : ℕ) × Hd y (phi a (fund b n))
+arg-go a {b} n0 co T.zero m h = (zero, phi-lt-hd a (fund b zero) (phi-pos a (fund b zero)))
+arg-go a {b} n0 co (V p q r) m h = pick (split a b n0 h) (arg-go a n0 co q m.1)
+  where
+    pick : (Lt p a × Hd q (V a b T.zero)) ⊎ Upper a b p q → (Hd q (V a b T.zero) → (n : ℕ) × Hd q (phi a (fund b n)))
+        → (n : ℕ) × Hd (V p q r) (phi a (fund b n))
+    pick (inl c) f = let d = f c.1 in (d.0, into a (fund b d.0) c.0 d.1)
+    pick (inr (inl c)) f = let d = co q m.1 c.1 in (d.0, same-phi a (fund b d.0) r c.0 m.4 d.1)
+    pick (inr (inr v)) f =
+        let d = co (V p q T.zero) (m.0, m.1, tt, inl h0, m.4) v in
+        (d.0, tail-l r (lt-phi a d.1))
+
+diag-go : (a : T) {b : T} → Low b → NoFix a b → Lim a → NF a → Co a → (y : T) → NF y → Hd y (V a b T.zero) → (n : ℕ) × Hd y (V (fund a n) (begin a b) T.zero)
+diag-go a {b} g n0 l k co T.zero m h = (zero, h0)
+diag-go a {b} g n0 l k co (V p q r) m h = pick (split a b n0 h) (diag-go a g n0 l k co q m.1)
+  where
+    raise : {n i : ℕ} → n ≼ i → Hd q (V (fund a n) (begin a b) T.zero) → Hd q (V (fund a i) (begin a b) T.zero)
+    raise {n} {i} e h = elim (later l k e) [
+        | inl v ↦ hd-trans h (h1 v (sub2 (begin a b) (fund a i) T.zero))
+        | inr f ↦ subst (λ t. Hd q (V t (begin a b) T.zero)) f h ]
+    pick : (Lt p a × Hd q (V a b T.zero)) ⊎ Upper a b p q → (Hd q (V a b T.zero) → (n : ℕ) × Hd q (V (fund a n) (begin a b) T.zero))
+        → (n : ℕ) × Hd (V p q r) (V (fund a n) (begin a b) T.zero)
+    pick (inl c) f =
+        let d = co p m.0 c.0 in
+        let e = f c.1 in
+        let j = join d.0 e.0 in
+        (j.0, h1 (lt-le d.1 (later l k j.1)) (raise j.2 e.1))
+    pick (inr c) f = (zero, past-begin a r (fund a zero) (begins a g) m.4 c)
+
+pub cofinal : {x : T} → Lim x → NF x → (y : T) → NF y → Lt y x → (n : ℕ) × Lt y (fund x n)
+cofinal (l-tail {a} {b} {x} {y} {z} l) k w m (hd h) =
+    (zero, subst (Lt w) (sym (fund-tail a b x y z zero)) (hd (tail-r (fund (V x y z) zero) h)))
+cofinal (l-tail {a} {b} {x} {y} {z} l) k (V p q r) m (tl e f u) =
+    let c = cofinal l k.2 r m.2 u in
+    (c.0, subst (Lt (V p q r)) (sym (fund-tail a b x y z c.0)) (tl e f c.1))
+cofinal (l-pow {b} s) k y m u =
+    let f = phi-shape T.zero (pred b) in
+    let c = count y f.0 f.1 m (subst (LeH y) f.2 (le y m (to-hd u))) in
+    (c.0, subst (Lt y) (sym (fund-pow c.0 s ∙ ap (times c.0) f.2)) c.1)
+  where
+    le : (y : T) → NF y → Hd y (V T.zero b T.zero) → LeH y (phi T.zero (pred b))
+    le T.zero m h = le-leh (inl (phi-pos T.zero (pred b)))
+    le (V p q r) m h = elim (split T.zero b k.4 h) [
+        | inl c ↦ absurd (no-zero c.0)
+        | inr c ↦ at-most T.zero r s m.4 c ]
+cofinal (l-arg {a} {b} l) k y m u =
+    let c = arg-go a k.4 (cofinal l k.1) y m (to-hd u) in
+    (c.0, subst (Lt y) (sym (fund-arg a c.0 l)) (hd c.1))
+cofinal (l-iter {a} {b} s g) k y m u =
+    let c = go y m (to-hd u) in (c.0, subst (Lt y) (sym (fund-iter c.0 s g)) (hd c.1))
+  where
+    S : T
+    S = begin a b
+    F : T → T
+    F = phi (pred a)
+    go : (y : T) → NF y → Hd y (V a b T.zero) → (n : ℕ) × Hd y (iter n F S)
+    go T.zero m h = (suc zero, phi-lt-hd (pred a) S (phi-pos (pred a) S))
+    go (V p q r) m h = pick (split a b k.4 h) (go q m.1)
+      where
+        step : (c : T) → Le p (pred a) → Hd q c → Hd (V p q r) (F c)
+        step c (inl u) h = into (pred a) c u (hd-leh q c (F c) h (phi-above (pred a) c))
+        step c (inr e) h = same-phi (pred a) c r e m.4 (hd h)
+        pick : (Lt p a × Hd q (V a b T.zero)) ⊎ Upper a b p q → (Hd q (V a b T.zero) → (n : ℕ) × Hd q (iter n F S))
+            → (n : ℕ) × Hd (V p q r) (iter n F S)
+        pick (inl c) f = let d = f c.1 in (suc d.0, step (iter d.0 F S) (below-suc s c.0) d.1)
+        pick (inr c) f =
+            (suc zero, subst (Hd (V p q r)) (sym (begin-phi (begins a g) (pred a))) (past-begin a r (pred a) (begins a g) m.4 c))
+cofinal (l-diag {a} {b} l g) k y m u =
+    let c = diag-go a g k.4 l k.0 (cofinal l k.0) y m (to-hd u) in
+    (c.0, subst (Lt y) (sym (fund-diag c.0 l g ∙ begin-phi (begins a g) (fund a c.0))) (hd c.1))

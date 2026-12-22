@@ -1,0 +1,92 @@
+-- 語の有限集合への制限。論文 §5、Prop 5.1。
+-- U は語の集合で、⊤ を含み、文字を取ることで閉じている。証明は U の有限性を使わない。
+-- 深さの上界 m も、唯一性には要らず、反復の段数にだけ使う。
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌, ◌↔◌
+from std.Nat use
+    le-suc, le_of_suc-le-suc, le_trans, not-suc-le-zero, suc, suc-le-suc, zero, ℕ, ◌<◌, ◌≤◌
+from wormlab.Bc.Autonomous use down, letter-nest, shallow, unique, up, Ψ-mono
+from wormlab.Bc.Closure use Empty, Ψ₀, Ψ₀-spec
+from wormlab.Bc.Derivation use TBC, Theory
+from wormlab.Bc.Direct use Direct
+from wormlab.Bc.Frame use Ψ
+from wormlab.Bc.Syntax use Cmp, cmp, nest, right
+from wormlab.Bwc.Syntax use here, there, ⊤, ⟨◌⟩◌, 𝔅, ◌∈◌
+
+-- Cmp(U)
+abbrev pub In : (𝔅 → Type 0) → Cmp → Type 0
+In U σ = U σ.src × U σ.tgt
+
+-- Ψ_U(T) = Ψ(T) ∩ Cmp(U) と、その Type 0 版の反復
+abbrev pub ΨU : (𝔅 → Type 0) → Theory → Cmp → Type 1
+ΨU U T σ = Ψ T σ × In U σ
+
+abbrev pub iterU : (𝔅 → Type 0) → ℕ → Theory → Theory
+iterU U zero T = T
+iterU U (suc n) T = λ σ. Ψ₀ (iterU U n T) σ × In U σ
+
+-- iterU の 1 段は ΨU
+pub iterU-spec : (U : 𝔅 → Type 0) (n : ℕ) (T : Theory) (σ : Cmp) → iterU U (suc n) T σ ↔ ΨU U (iterU U n T) σ
+iterU-spec U n T σ = (λ t. ((Ψ₀-spec (iterU U n T) σ).0 t.0, t.1), λ t. ((Ψ₀-spec (iterU U n T) σ).1 t.0, t.1))
+
+-- T_BC ∩ Cmp(U)
+abbrev pub TBCU : (𝔅 → Type 0) → Theory
+TBCU U σ = TBC σ × In U σ
+
+mod _ (D : Direct) (U : 𝔅 → Type 0) (top : U ⊤) (closed : (x v : 𝔅) → x ∈ v → U v → U x) where
+  first : (c x v : 𝔅) → c ∈ ⟨ x ⟩ v → U x → (c ∈ v → U c) → U c
+  first c x v here p f = p
+  first c x v (there m) p f = f m
+
+  -- 両辺の文字は U に入る。狭義の右辺 ()b の先頭の文字のために ⊤ ∈ U を使う
+  letterU : (σ : Cmp) → In U σ → (c : 𝔅) → c ∈ σ.src ⊎ c ∈ right σ.tgt σ.strict → U c
+  letterU σ u c (inl m) = closed c σ.src m u.0
+  letterU σ u c (inr m) = go σ.strict m
+    where
+      go : (i : Bool) → c ∈ right σ.tgt i → U c
+      go false m = closed c σ.tgt m u.1
+      go true m = first c ⊤ σ.tgt m top λ k. closed c σ.tgt k u.1
+
+  pub sinkU : (T : Theory) (n : ℕ) (σ : Cmp) → nest σ.src < n → iterU U n T σ → TBC σ
+  sinkU T zero σ p t = absurd (not-suc-le-zero p)
+  sinkU T (suc n) σ p t = down D (iterU U n T) σ
+      (λ τ s q. sinkU T n τ (le_trans q (le_of_suc-le-suc p)) s) ((iterU-spec U n T σ).0 t).0
+
+  pub growU : (T : Theory) (n : ℕ) (σ : Cmp) → nest σ.src ≤ suc n → TBCU U σ → iterU U (suc n) T σ
+  growU T zero σ p d = (iterU-spec U zero T σ).1 (λ F t. shallow D σ p d.0 F, d.1)
+  growU T (suc n) σ p d = (iterU-spec U (suc n) T σ).1 (up D (iterU U (suc n) T) σ
+      (λ c e i m k s. growU T n (cmp c e i) (le_of_suc-le-suc (le_trans (letter-nest D σ d.0 c m) p))
+        (s, (letterU σ d.1 c m, letterU σ d.1 e k))) d.0, d.1)
+
+  pub iterU-sound : (n : ℕ) (σ : Cmp) → iterU U n Empty σ → TBCU U σ
+  iterU-sound zero σ t = absurd t
+  iterU-sound (suc n) σ t = (down D (iterU U n Empty) σ (λ τ s q. (iterU-sound n τ s).0)
+      ((iterU-spec U n Empty σ).0 t).0, t.1)
+
+  -- Ψ_U の前不動点は反復 Ψ_U^n(∅) を含む
+  pre-iter : (T : Theory) → ((σ : Cmp) → ΨU U T σ → T σ) → (n : ℕ) (σ : Cmp) → iterU U n Empty σ → T σ
+  pre-iter T h zero σ t = absurd t
+  pre-iter T h (suc n) σ t = let s = (iterU-spec U n Empty σ).0 t in
+      h σ (Ψ-mono (iterU U n Empty) T (pre-iter T h n) σ s.0, s.1)
+
+  -- 論文 Prop 5.1:T_BC ∩ Cmp(U) は Ψ_U の不動点
+  pub fixedU : (σ : Cmp) → TBCU U σ ↔ ΨU U (TBCU U) σ
+  fixedU σ = (λ d. (up D (TBCU U) σ (λ c e i m k s. (s, (letterU σ d.1 c m, letterU σ d.1 e k))) d.0, d.1),
+      λ v. (down D (TBCU U) σ (λ τ t p. t.0) v.0, v.1))
+
+  -- 論文 Prop 5.1:ただ 1 つの不動点
+  pub onlyU : (T : Theory) → ((σ : Cmp) → T σ ↔ ΨU U T σ) → (σ : Cmp) → T σ ↔ TBCU U σ
+  onlyU T h σ = (λ t. (unique D T (λ τ s. ((h τ).0 s).0) σ t, ((h σ).0 t).1),
+      λ d. pre-iter T (λ τ. (h τ).1) (suc (nest σ.src)) σ (growU Empty (nest σ.src) σ (le-suc (nest σ.src)) d))
+
+  -- 論文 Prop 5.1:U の語の深さがみな m 以下なら、T_BC ∩ Cmp(U) = Ψ_U^(m+1)(T)。T は何でもよい。1 ≤ m は要らない
+  mod _ (m : ℕ) (bound : (v : 𝔅) → U v → nest v ≤ m) where
+    pub fromAny : (T : Theory) (σ : Cmp) → iterU U (suc m) T σ ↔ TBCU U σ
+    fromAny T σ = (λ t. (sinkU T (suc m) σ (suc-le-suc (bound σ.src t.1.0)) t, t.1),
+        λ d. growU T m σ (le_trans (bound σ.src d.1.0) (le-suc m)) d)
+
+  -- 論文 Prop 5.1:さらに 1 ≤ m なら T_BC ∩ Cmp(U) = Ψ_U^m(∅)。U = {⊤}、m = 0 では ⊤ ⊢ ⊤ が抜けるので 1 ≤ m は要る
+  pub fromEmpty : (m : ℕ) → zero < m → ((v : 𝔅) → U v → nest v ≤ m)
+      → (σ : Cmp) → iterU U m Empty σ ↔ TBCU U σ
+  fromEmpty zero pos bound σ = absurd (not-suc-le-zero pos)
+  fromEmpty (suc k) pos bound σ = (iterU-sound (suc k) σ, λ d. growU Empty k σ (bound σ.src d.1.0) d)

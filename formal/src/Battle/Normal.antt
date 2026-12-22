@@ -1,0 +1,243 @@
+-- 標準形の worm の battle の 1 ステップ:next(W(α), m) = W(D(α, m + 1))。証明は項の列についての帰納法。
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+from wormlab.Battle.Closed use D, E, Inf, J, W, copies, down, e-lim, e-one, e-suc, e-tail, inf, lim-inf, raise, up
+from wormlab.Battle.Expand use reps
+from wormlab.Battle.Nat use back, front, ge, next
+from wormlab.Ord.Arith use m1, one
+from wormlab.Ord.Cantor use Cn
+from wormlab.Ord.Fund use Lim, Suc, View, l-arg, l-diag, l-iter, l-pow, l-tail, pred, s1, st, v0, view, vl, vs
+from wormlab.Ord.Linear use no-zero
+from wormlab.Ord.Term use LeH, Lt, NF, T, V, h0, h1, h2, h3, h4, hd
+from wormlab.Wc.Syntax use Worm
+
+-- ---------------------------------------------------------------- 語の補題
+
+pub raise-app : (a b : Worm ℕ) → raise (a ++ b) ≡ raise a ++ raise b
+raise-app [] b = refl
+raise-app (x ∷ a) b = ap (λ t. suc x ∷ t) (raise-app a b)
+
+raise-reps : (n : ℕ) (v u : Worm ℕ) → raise (reps n v u) ≡ reps n (raise v) (raise u)
+raise-reps zero v u = refl
+raise-reps (suc n) v u = raise-app v (reps n v u) ∙ ap (λ t. raise v ++ t) (raise-reps n v u)
+
+reps-app : (n : ℕ) (v u z : Worm ℕ) → reps n v u ++ z ≡ reps n v (u ++ z)
+reps-app zero v u z = refl
+reps-app (suc n) v u z = append_assoc v (reps n v u) z ∙ ap (λ t. v ++ t) (reps-app n v u z)
+
+reps-end : (n : ℕ) (v z : Worm ℕ) → reps n v (v ++ z) ≡ v ++ reps n v z
+reps-end zero v z = refl
+reps-end (suc n) v z = ap (λ t. v ++ t) (reps-end n v z)
+
+front-all : (w : Worm ℕ) → (front zero w ≡ w) × (back zero w ≡ [])
+front-all [] = (refl, refl)
+front-all (x ∷ w) = let r = front-all w in (ap (λ t. x ∷ t) r.0, r.1)
+
+-- ↑w の中で切る位置は w の中と同じで、続く 0 を越えない
+abbrev pub after0 : Worm ℕ → Type 0
+after0 z = (front (suc zero) z ≡ []) × (back (suc zero) z ≡ z)
+
+split-raise : (h : ℕ) (w z : Worm ℕ) → ((h : ℕ) → (front (suc h) z ≡ []) × (back (suc h) z ≡ z))
+    → (front (suc h) (raise w ++ z) ≡ raise (front h w)) × (back (suc h) (raise w ++ z) ≡ raise (back h w) ++ z)
+split-raise h [] z g = g h
+split-raise h (x ∷ w) z g = go (ge h x) (split-raise h w z g)
+  where
+    go : (b : std.Bool.Bool)
+        → (front (suc h) (raise w ++ z) ≡ raise (front h w)) × (back (suc h) (raise w ++ z) ≡ raise (back h w) ++ z)
+        → (wormlab.Battle.Nat.if b (suc x ∷ front (suc h) (raise w ++ z)) [] ≡ raise (wormlab.Battle.Nat.if b (x ∷ front h w) []))
+          × (wormlab.Battle.Nat.if b (back (suc h) (raise w ++ z)) (suc x ∷ (raise w ++ z)) ≡ raise (wormlab.Battle.Nat.if b (back h w) (x ∷ w)) ++ z)
+    go std.Bool.true r = (ap (λ t. suc x ∷ t) r.0, r.1)
+    go std.Bool.false r = (refl, refl)
+
+-- 後ろが空か 0 で始まる
+pub data Stop : Worm ℕ → Type 0 where
+  none : Stop []
+  zed : (u : Worm ℕ) → Stop (zero ∷ u)
+
+stops : {z : Worm ℕ} → Stop z → (h : ℕ) → (front (suc h) z ≡ []) × (back (suc h) z ≡ z)
+stops none h = (refl, refl)
+stops (zed u) h = (refl, refl)
+
+-- 先頭の文字が正なら next(↑w z) = ↑next(w) z
+pub next-raise : (h : ℕ) (w : Worm ℕ) {z : Worm ℕ} (m : ℕ) → Stop z
+    → next (raise (suc h ∷ w) ++ z) m ≡ raise (next (suc h ∷ w) m) ++ z
+next-raise h w {z} m s =
+    let r = split-raise (suc h) w z (stops s) in
+    ap₂ (λ f b. reps (suc m) (suc h ∷ f) b) r.0 r.1
+      ∙ sym (ap (λ t. t ++ z) (raise-reps (suc m) (h ∷ front (suc h) w) (back (suc h) w))
+        ∙ reps-app (suc m) (suc h ∷ raise (front (suc h) w)) (raise (back (suc h) w)) z)
+
+-- 先頭の文字が 1 のとき:0 ↑w を m + 1 回
+pub next-one : (w : Worm ℕ) {z : Worm ℕ} (m : ℕ) → Stop z
+    → next (raise (zero ∷ w) ++ z) m ≡ reps (suc m) (zero ∷ raise w) z
+next-one w {z} m s =
+    let r = split-raise zero w z (stops s) in
+    let a = front-all w in
+    ap₂ (λ f b. reps (suc m) (zero ∷ f) b) (r.0 ∙ ap raise a.0) (r.1 ∙ ap (λ t. raise t ++ z) a.1)
+
+-- ---------------------------------------------------------------- 標準形の worm の形
+
+j-suc : {c : T} (u : Worm ℕ) → Suc c → J c u ≡ zero ∷ J (pred c) u
+j-suc u s1 = refl
+j-suc u (st {a} {b} s) = j-suc (raise (W b) ++ (zero ∷ u)) s
+
+-- 後続なら先頭は 0
+pub w-suc : {e : T} → Cn e → Suc e → W e ≡ zero ∷ W (pred e)
+w-suc k s1 = refl
+w-suc k (st {a = T.zero} {b = T.zero} s) = j-suc (zero ∷ []) s
+w-suc k (st {a = T.zero} {b = V p q r} s) = j-suc (raise (W (V p q r))) s
+w-suc k (st {a = V i j l} s) = absurd k
+
+-- 語の先頭の文字が正
+pub data Pos : Worm ℕ → Type 0 where
+  pos : (h : ℕ) (w : Worm ℕ) → Pos (suc h ∷ w)
+
+pub data Some : Worm ℕ → Type 0 where
+  some : (x : ℕ) (w : Worm ℕ) → Some (x ∷ w)
+
+raise-pos : {w : Worm ℕ} (z : Worm ℕ) → Some w → Pos (raise w ++ z)
+raise-pos z (some x w) = pos x (raise w ++ z)
+
+pos-some : {w : Worm ℕ} → Pos w → Some w
+pos-some (pos h w) = some (suc h) w
+
+suc-some : {e : T} → Cn e → Suc e → Some (W e)
+suc-some {e} k s = subst Some (sym (w-suc k s)) (some zero (W (pred e)))
+
+mutual
+  j-pos : {c : T} (u : Worm ℕ) → Cn c → NF c → Lim c → Pos (J c u)
+  j-pos u k n (l-tail {a = T.zero} {b} l) = j-pos (raise (W b) ++ (zero ∷ u)) k.1 n.2 l
+  j-pos u k n (l-tail {a = V i j r} l) = absurd k
+  j-pos u k n (l-pow s) = raise-pos (zero ∷ u) (suc-some k.0 s)
+  j-pos u k n (l-arg {a = T.zero} {b} l) = raise-pos (zero ∷ u) (pos-some (w-pos k.0 n.1 l))
+  j-pos u k n (l-arg {a = V i j r} l) = absurd k
+  j-pos u k n (l-iter {a = T.zero} s g) = elim s [ ]
+  j-pos u k n (l-iter {a = V i j r} s g) = absurd k
+  j-pos u k n (l-diag {a = T.zero} l g) = elim l [ ]
+  j-pos u k n (l-diag {a = V i j r} l g) = absurd k
+
+  pub w-pos : {e : T} → Cn e → NF e → Lim e → Pos (W e)
+  w-pos {e = V T.zero (V p q r) c} k n (l-tail l) = j-pos (raise (W (V p q r))) k.1 n.2 l
+  w-pos {e = V T.zero (V p q r) c} k n (l-arg l) =
+      subst Pos (append-nil (raise (W (V p q r)))) (raise-pos [] (pos-some (w-pos k.0 n.1 l)))
+  w-pos {e = V T.zero (V p q r) c} k n (l-pow s) =
+      subst Pos (append-nil (raise (W (V p q r)))) (raise-pos [] (suc-some k.0 s))
+  w-pos {e = V T.zero (V p q r) c} k n (l-iter s g) = elim s [ ]
+  w-pos {e = V T.zero (V p q r) c} k n (l-diag l g) = elim l [ ]
+  w-pos {e = V T.zero T.zero c} k n l = small (lim-inf (V T.zero T.zero c) k n l)
+    where
+      small : Inf (V T.zero T.zero c) → Pos (W (V T.zero T.zero c))
+      small i = elim i [ ]
+  w-pos {e = V (V i j r) b c} k n l = absurd k
+  w-pos {e = T.zero} k n l = elim l [ ]
+
+-- ---------------------------------------------------------------- 本体
+
+-- 1 + α に当たる列の形:W'(ω^e + c) = J c (↑W(e))
+abbrev pub W1 : T → Worm ℕ
+W1 T.zero = []
+W1 (V a e c) = J c (raise (W e))
+
+-- 1 以下の先頭をもつ項の列(有限の数)では W(c) = J c ⊤
+fin-w : (c : T) → Cn c → LeH c one → W c ≡ J c []
+fin-w T.zero k h = refl
+fin-w (V T.zero T.zero c) k h = refl
+fin-w (V T.zero (V i j r) c) k (inl (h1 u v)) = absurd (no-zero u)
+fin-w (V T.zero (V i j r) c) k (inl (h2 e u)) = absurd (no-zero u)
+fin-w (V T.zero (V i j r) c) k (inl (h3 u v)) = absurd (no-zero u)
+fin-w (V T.zero (V i j r) c) k (inl (h4 u s)) = absurd (no-zero u)
+fin-w (V T.zero (V i j r) c) k (inr s) = absurd (wormlab.Battle.Closed.not-v s.1)
+fin-w (V (V i j r) b c) k h = absurd k
+
+-- W(−1 + x) = W1(x)
+pub w-m1 : (x : T) → Cn x → NF x → W (m1 x) ≡ W1 x
+unfolding m1
+w-m1 T.zero k n = refl
+w-m1 (V T.zero T.zero c) k n = fin-w c k.1 n.3
+w-m1 (V T.zero (V p q r) c) k n = refl
+w-m1 (V (V i j r) b c) k n = absurd k
+
+w-inf : {e : T} → Inf e → W e ≡ W1 e
+w-inf inf = refl
+
+abbrev block : T → Worm ℕ
+block b = zero ∷ raise (W b)
+
+j-copies : (n : ℕ) (b : T) (u : Worm ℕ) → J (copies n b one) u ≡ reps n (block b) (zero ∷ u)
+j-copies zero b u = refl
+j-copies (suc n) b u = j-copies n b (raise (W b) ++ (zero ∷ u)) ∙ reps-end n (block b) (zero ∷ u)
+
+w1-copies : (m : ℕ) (b : T) → W1 (copies (suc m) b one) ≡ reps (suc m) (block b) []
+w1-copies m b =
+    j-copies m b (raise (W b))
+      ∙ (ap (reps m (block b)) (sym (append-nil (block b))) ∙ reps-end m (block b) [])
+
+-- β = 1 + α の列について、後ろに 0u が続くとき(J)と続かないとき(W1)
+abbrev Both : T → ℕ → Type 0
+Both x m = ((u : Worm ℕ) → next (J x u) m ≡ J (E x (suc m)) u) × (next (W1 x) m ≡ W1 (E x (suc m)))
+
+-- 指数が極限 λ のとき、↑W(λ) は W(λ) の中と同じに進む
+under : (e : T) (m : ℕ) → Lim e → Cn e → NF e → Both e m → {z : Worm ℕ} → Stop z
+    → next (raise (W e) ++ z) m ≡ raise (W (m1 (E e (suc m)))) ++ z
+under e m l k n b {z} s =
+    go (W e) (w-pos k n l) s
+      ∙ ap (λ t. raise t ++ z)
+          (ap (λ t. next t m) (w-inf (lim-inf e k n l))
+            ∙ (b.1 ∙ sym (w-m1 (E e (suc m)) d.1 d.0)))
+  where
+    d : wormlab.Battle.Closed.Down e (suc m)
+    d = down e (suc m) k n (wormlab.Battle.Closed.lim-pos l)
+    go : (w : Worm ℕ) → Pos w → {z : Worm ℕ} → Stop z → next (raise w ++ z) m ≡ raise (next w m) ++ z
+    go w (pos h v) s = next-raise h v m s
+
+pub both : (x : T) (m : ℕ) → Cn x → NF x → Lt T.zero x → Both x m
+both T.zero m k n p = absurd (no-zero p)
+both (V (V i j r) e c) m k n p = absurd k
+both (V T.zero e (V x y z)) m k n p =
+    let r = both (V x y z) m k.1 n.2 (hd h0) in
+    let q = e-tail T.zero e x y z (suc m) in
+    (λ u. r.0 (raise (W e) ++ (zero ∷ u)) ∙ sym (ap (λ t. J t u) q),
+      r.0 (raise (W e)) ∙ sym (ap W1 q))
+both (V T.zero e T.zero) m k n p = go (view e) k.0 n.1 (λ q. both e m k.0 n.1 q)
+  where
+    go : {e : T} → View e → Cn e → NF e → (Lt T.zero e → Both e m) → Both (V T.zero e T.zero) m
+    go v0 k n f = (λ u. sym (ap (λ t. J t u) (e-one (suc m))), sym (ap W1 (e-one (suc m))))
+    go {e} (vs s) k n f =
+        let q = e-suc (suc m) s in
+        (λ u. ap (λ t. next (raise t ++ (zero ∷ u)) m) (w-suc k s)
+            ∙ (next-one (W (pred e)) m (zed u)
+              ∙ sym (ap (λ t. J t u) q ∙ j-copies (suc m) (pred e) u)),
+          ap (λ t. next (raise t) m) (w-suc k s)
+            ∙ (ap (λ t. next t m) (sym (append-nil (raise (zero ∷ W (pred e)))))
+              ∙ (next-one (W (pred e)) m none
+                ∙ sym (ap W1 q ∙ w1-copies m (pred e)))))
+    go {e} (vl l) k n f =
+        let q = e-lim (suc m) l in
+        let b = f (wormlab.Battle.Closed.lim-pos l) in
+        (λ u. under e m l k n b (zed u) ∙ sym (ap (λ t. J t u) q),
+          ap (λ t. next t m) (sym (append-nil (raise (W e))))
+            ∙ (under e m l k n b none
+              ∙ (append-nil (raise (W (m1 (E e (suc m))))) ∙ sym (ap W1 q))))
+
+-- ---------------------------------------------------------------- 1 + α から α へ
+
+pub up-ok : (x : T) → Cn x → NF x → Cn (up x) × NF (up x) × Lt T.zero (up x) × (W x ≡ W1 (up x))
+up-ok T.zero k n = ((tt, tt), (tt, tt, tt, inl h0, tt), hd h0, refl)
+up-ok (V T.zero T.zero c) k n = ((tt, k), (tt, tt, n, inr (refl, refl), tt), hd h0, refl)
+up-ok (V T.zero (V p q r) c) k n = (k, n, hd h0, refl)
+up-ok (V (V i j r) b c) k n = absurd k
+
+-- 標準形の worm から 1 ステップ進むと、また標準形の worm で、順序数は D(α, m + 1)
+pub next-normal : (x : T) (m : ℕ) → Cn x → NF x → next (W x) m ≡ W (D x (suc m))
+unfolding D
+next-normal x m k n =
+    let r = up-ok x k n in
+    let d = down (up x) (suc m) r.0 r.1 r.2 in
+    ap (λ t. next t m) r.3 ∙ ((both (up x) m r.0 r.1 r.2).1 ∙ sym (w-m1 (E (up x) (suc m)) d.1 d.0))
+
+pub w-some : {e : T} → Cn e → NF e → View e → Lt T.zero e → Some (W e)
+w-some k n v0 p = absurd (no-zero p)
+w-some k n (vs s) p = suc-some k s
+w-some k n (vl l) p = pos-some (w-pos k n l)

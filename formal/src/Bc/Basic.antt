@@ -1,0 +1,136 @@
+-- 論文 §2・§3 の初めの部分:相対的な健全性(Prop 2.6)、BC-フレーム = T_BC-フレーム(Prop 2.7)、
+-- 比較 ◁・⊴ の性質(Prop 3.1)、文字ごとの比較(Prop 3.2)、Ψ の単調性。
+-- どれも導出の上の直接の計算で、フレームの有限性や判定可能性は使わない。
+from std.Bool use false, true
+from wormlab.Bc.Derivation use
+    BC, Cut, Id, J, Le, Lt, Main, Mon, TBC, Theory, Top, Trans, to-main, ∧E1, ∧E2, ∧I
+from wormlab.Bc.Frame use IsBC, IsT, Ψ
+from wormlab.Bc.Syntax use Cmp, cmp, word
+from wormlab.Bwc.Syntax use here, there, ⊤, ⟨◌⟩◌, 𝔅, ◌∈◌, ◌⋅◌
+from wormlab.Rc.Kripke use Frame, Validates
+from wormlab.Rc.Syntax use Spf
+
+-- 論文 Prop 2.6(iii):副条件が T に入る導出は T-フレームで健全
+pub rel-sound : (T : Theory) (φ ψ : Spf 𝔅) → Main T φ ψ → (F : Frame 𝔅) → IsT T F → Validates F φ ψ
+rel-sound T φ ψ d F t = go d
+  where
+    go : {φ ψ : Spf 𝔅} → Main T φ ψ → Validates F φ ψ
+    go Id V x s = s
+    go Top V x s = tt
+    go ∧E1 V x s = s.0
+    go ∧E2 V x s = s.1
+    go (∧I d e) V x s = (go d V x s, go e V x s)
+    go (Cut d e) V x s = go e V x (go d V x s)
+    go (Mon {a} {b} i d h) V x s = (s.0, t.incl a b i h x s.0 s.1, go d V s.0 s.2)
+    go (Trans {a} {b} i d h) V x s =
+        (s.2.0, t.comp a b i h x s.0 s.2.0 s.1 s.2.1, go d V s.2.0 s.2.2)
+    go (J {a} {b} h) V x s =
+        (s.0.0, s.0.1, (s.0.2, (s.1.0, t.c2 a b h x s.0.0 s.1.0 s.0.1 s.1.1, s.1.2)))
+
+-- 論文 Prop 2.7:BC-フレームは T_BC-フレームと同じもの
+pub bc-to-tbc : (F : Frame 𝔅) → IsBC F → IsT TBC F
+bc-to-tbc F c = record {
+  incl = λ a b i h x y r. c.b2 a b x y (i, h) r;
+  comp = λ a b i h x y z r s. c.b1 b x y z (c.b2 a b x y (i, h) r) s;
+  c2 = λ a b h x y z r s. c.b3 a b x y z h r s;
+}
+
+pub tbc-to-bc : (F : Frame 𝔅) → IsT TBC F → IsBC F
+tbc-to-bc F t = record {
+  b1 = λ a x y z r s. t.comp a a false Id x y z r s;
+  b2 = λ a b x y h r. t.incl a b h.0 h.1 x y r;
+  b3 = λ a b x y z h r s. t.c2 a b h x y z r s;
+}
+
+-- 健全性(論文 Thm 3.6 の (i) ⇒ (iii))
+pub sound : (φ ψ : Spf 𝔅) → BC φ ψ → (F : Frame 𝔅) → IsBC F → Validates F φ ψ
+sound φ ψ d F c = rel-sound TBC φ ψ (to-main d) F (bc-to-tbc F c)
+
+-- 論文 Prop 2.6(ii):関係がすべて空のフレーム。点の型は何でもよい
+abbrev pub empty : Type 0 → Frame 𝔅
+empty W = record { World = W; Rel = λ a x y. ⊥ }
+
+pub empty-bc : (W : Type 0) → IsBC (empty W)
+empty-bc W = record {
+  b1 = λ a x y z r s. r;
+  b2 = λ a b x y h r. r;
+  b3 = λ a b x y z h r s. s;
+}
+
+pub empty-t : (T : Theory) (W : Type 0) → IsT T (empty W)
+empty-t T W = record {
+  incl = λ a b i h x y r. r;
+  comp = λ a b i h x y z r s. s;
+  c2 = λ a b h x y z r s. s;
+}
+
+-- T が大きいほど T-フレームは少ない
+pub t-anti : (T T' : Theory) → ((σ : Cmp) → T σ → T' σ) → (F : Frame 𝔅) → IsT T' F → IsT T F
+t-anti T T' i F t = record {
+  incl = λ a b j h. t.incl a b j (i (cmp a b j) h);
+  comp = λ a b j h. t.comp a b j (i (cmp a b j) h);
+  c2 = λ a b h. t.c2 a b (i (cmp a b true) h);
+}
+
+-- Ψ の単調性
+pub Ψ-mono : (T T' : Theory) → ((σ : Cmp) → T σ → T' σ) → (σ : Cmp) → Ψ T σ → Ψ T' σ
+Ψ-mono T T' i σ v F t = v F (t-anti T T' i F t)
+
+-- 論文 Prop 3.1
+pub le-refl : (a : 𝔅) → Le a a
+le-refl a = (false, Id)
+
+pub top-le : (a : 𝔅) → Le ⊤ a
+top-le a = (false, Top)
+
+-- Le の定義から明らか
+pub lt-to-le : (a b : 𝔅) → Lt b a → Le b a
+lt-to-le a b h = (true, h)
+
+-- φ ⊢ ψ なら ()φ ⊢ ()ψ、()()φ ⊢ ()φ
+nec : {φ ψ : Spf 𝔅} → BC φ ψ → BC (Spf.⟨◌⟩◌ ⊤ φ) (Spf.⟨◌⟩◌ ⊤ ψ)
+nec d = Mon false d Id
+
+four : {φ : Spf 𝔅} → BC (Spf.⟨◌⟩◌ ⊤ (Spf.⟨◌⟩◌ ⊤ φ)) (Spf.⟨◌⟩◌ ⊤ φ)
+four = Trans false Id Id
+
+pub lt-le : (a b c : 𝔅) → Lt c b → Le b a → Lt c a
+lt-le a b c h (false, g) = Cut g h
+lt-le a b c h (true, g) = Cut g (Cut (nec h) four)
+
+pub le-lt : (a b c : 𝔅) → Le c b → Lt b a → Lt c a
+le-lt a b c (false, h) g = Cut g (nec h)
+le-lt a b c (true, h) g = lt-le a b c h (true, g)
+
+pub le-trans : (a b c : 𝔅) → Le c b → Le b a → Le c a
+le-trans a b c (true, h) g = (true, lt-le a b c h g)
+le-trans a b c (false, h) (true, g) = (true, le-lt a b c (false, h) g)
+le-trans a b c (false, h) (false, g) = (false, Cut g h)
+
+pub top-lt : (x c : 𝔅) → Lt ⊤ (⟨ x ⟩ c)
+top-lt x c = Mon false Top Top
+
+-- 空でない Π について Πχ ⊢ ()χ(語の形。Π = ⟨x⟩π)
+pub prefix-lt : (x π c : 𝔅) → Lt c ((⟨ x ⟩ π) ⋅ c)
+prefix-lt x ⊤ c = Mon false Id Top
+prefix-lt x (⟨ z ⟩ π) c = Cut (Mon false (prefix-lt z π c) Top) four
+
+-- 同じことを式 χ について(Π は文字の語、⊤ のところに χ を置く)
+abbrev pub put : 𝔅 → Spf 𝔅 → Spf 𝔅
+put ⊤ χ = χ
+put (⟨ x ⟩ π) χ = Spf.⟨◌⟩◌ x (put π χ)
+
+pub prefix : (x π : 𝔅) (χ : Spf 𝔅) → BC (put (⟨ x ⟩ π) χ) (Spf.⟨◌⟩◌ ⊤ χ)
+prefix x ⊤ χ = Mon false Id Top
+prefix x (⟨ z ⟩ π) χ = Cut (Mon false (prefix z π χ) Top) four
+
+-- 論文 Prop 3.2:v の文字がすべて a より小さければ (a)⊤ ⊢ (a)v、よって v ◁ (a)⊤
+pub letters-in : (a v : 𝔅) → ((x : 𝔅) → x ∈ v → Lt x a)
+    → BC (word (⟨ a ⟩ ⊤)) (Spf.⟨◌⟩◌ a (word v))
+letters-in a ⊤ h = Id
+letters-in a (⟨ x ⟩ c) h =
+    Cut (∧I Id (Cut (letters-in a c (λ y m. h y (there m))) (Mon true Id (h x here))))
+      (Cut (J (h x here)) (Mon false ∧E2 Id))
+
+pub letters : (a v : 𝔅) → ((x : 𝔅) → x ∈ v → Lt x a) → Lt v (⟨ a ⟩ ⊤)
+letters a v h = Cut (letters-in a v h) (Mon false Id Top)

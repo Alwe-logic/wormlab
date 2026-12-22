@@ -1,0 +1,117 @@
+-- 括弧語の battle(bracket.rs の fundamental・battle)。[FDHR22, Thm 42](arXiv:2008.13445)に当たる。
+--   ⊤{n} = ⊤、(()c){n} = c、((x)XU){n} = (x{n})X を n + 1 回並べて U
+--   (X は値が x 以上の文字が続く最長の部分)
+from std.List use ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, subst, subst₂, sym, ◌≡◌, ◌∙◌
+from wormlab.Battle.Expand use reps, smaller
+from wormlab.Bwc.Syntax use 𝔅, ◌⋅◌
+from wormlab.Ord.Bracket use ostar, ostar-nf, ow, ow-good, star-lt
+from wormlab.Ord.Linear use Tri, lt-trans, tri
+from wormlab.Ord.Main use lt-iff
+from wormlab.Ord.Term use Lt, T
+from wormlab.Ord.Wf use Ac, accessible, nf-desc
+from wormlab.Ord.Worm use o-nil, zero-le
+from wormlab.Wc.Basic use Le, each
+from wormlab.Wc.Compare use Below
+from wormlab.Wc.Syntax use ◌∈◌
+
+-- ---------------------------------------------------------------- 定義
+
+-- o*(y) < o*(x) なら p、そうでなければ q
+abbrev pub cut : {A : Type 0} {x y : T} → Tri y x → A → A → A
+cut (inl u) p q = p
+cut (inr s) p q = q
+
+unfoldable pub bfront : T → 𝔅 → 𝔅
+unfolding tri
+bfront h 𝔅.⊤ = 𝔅.⊤
+bfront h (𝔅.⟨◌⟩◌ y c) = cut (tri (ostar y) h) 𝔅.⊤ (𝔅.⟨◌⟩◌ y (bfront h c))
+
+unfoldable pub bback : T → 𝔅 → 𝔅
+unfolding tri
+bback h 𝔅.⊤ = 𝔅.⊤
+bback h (𝔅.⟨◌⟩◌ y c) = cut (tri (ostar y) h) (𝔅.⟨◌⟩◌ y c) (bback h c)
+
+abbrev pub breps : ℕ → 𝔅 → 𝔅 → 𝔅
+breps zero v u = u
+breps (suc n) v u = v ⋅ breps n v u
+
+unfoldable pub fall : 𝔅 → ℕ → 𝔅
+unfolding bfront bback
+fall 𝔅.⊤ n = 𝔅.⊤
+fall (𝔅.⟨◌⟩◌ 𝔅.⊤ c) n = c
+fall (𝔅.⟨◌⟩◌ (𝔅.⟨◌⟩◌ y b) c) n =
+    let h = ostar (𝔅.⟨◌⟩◌ y b) in
+    breps (suc n) (𝔅.⟨◌⟩◌ (fall (𝔅.⟨◌⟩◌ y b) n) (bfront h c)) (bback h c)
+
+pub data BRuns : 𝔅 → ℕ → ℕ → Type 0 where
+  dead : {j : ℕ} → BRuns 𝔅.⊤ j zero
+  step : {x c : 𝔅} {j k : ℕ} → BRuns (fall (𝔅.⟨◌⟩◌ x c) (suc j)) (suc j) k → BRuns (𝔅.⟨◌⟩◌ x c) j (suc k)
+
+-- ---------------------------------------------------------------- 値が下がる
+
+pub ow-app : (a b : 𝔅) → ow (a ⋅ b) ≡ ow a ++ ow b
+ow-app 𝔅.⊤ b = refl
+ow-app (𝔅.⟨◌⟩◌ x a) b = ap (λ t. ostar x ∷ t) (ow-app a b)
+
+ow-reps : (n : ℕ) (v u : 𝔅) → ow (breps n v u) ≡ reps n (ow v) (ow u)
+ow-reps zero v u = refl
+ow-reps (suc n) v u = ow-app v (breps n v u) ∙ ap (λ t. ow v ++ t) (ow-reps n v u)
+
+bjoined : (h : T) (c : 𝔅) → bfront h c ⋅ bback h c ≡ c
+unfolding bfront bback
+bjoined h 𝔅.⊤ = refl
+bjoined h (𝔅.⟨◌⟩◌ y c) = go (tri (ostar y) h) (bjoined h c)
+  where
+    go : (t : Tri (ostar y) h) → bfront h c ⋅ bback h c ≡ c
+        → cut t 𝔅.⊤ (𝔅.⟨◌⟩◌ y (bfront h c)) ⋅ cut t (𝔅.⟨◌⟩◌ y c) (bback h c) ≡ 𝔅.⟨◌⟩◌ y c
+    go (inl u) e = refl
+    go (inr s) e = ap (𝔅.⟨◌⟩◌ y) e
+
+bfront-le : (h : T) (c : 𝔅) → (x : T) → x ∈ ow (bfront h c) → Le Lt h x
+unfolding bfront
+bfront-le h 𝔅.⊤ = λ x k. elim k [ ]
+bfront-le h (𝔅.⟨◌⟩◌ y c) = go (tri (ostar y) h) (bfront-le h c)
+  where
+    go : (t : Tri (ostar y) h) → ((x : T) → x ∈ ow (bfront h c) → Le Lt h x) → (x : T) → x ∈ ow (cut t 𝔅.⊤ (𝔅.⟨◌⟩◌ y (bfront h c))) → Le Lt h x
+    go (inl u) f = λ x k. elim k [ ]
+    go (inr (inl e)) f = each (Le Lt h) (inr (sym e)) f
+    go (inr (inr v)) f = each (Le Lt h) (inl v) f
+
+lt-le : {x y z : T} → Lt x y → Le Lt y z → Lt x z
+lt-le u (inl v) = lt-trans u v
+lt-le {x} u (inr e) = subst (Lt x) e u
+
+-- o*(a{n}) < o*(a)
+pub fall-lt : (x c : 𝔅) (n : ℕ) → Lt (ostar (fall (𝔅.⟨◌⟩◌ x c) n)) (ostar (𝔅.⟨◌⟩◌ x c))
+unfolding fall
+fall-lt 𝔅.⊤ c n =
+    (lt-iff (ow c) (ow (𝔅.⟨◌⟩◌ 𝔅.⊤ c)) (ow-good c) (ow-good (𝔅.⟨◌⟩◌ 𝔅.⊤ c))).0
+      (subst (λ t. Below Lt T.zero (ow c) (t ∷ ow c)) (sym o-nil) (wormlab.Battle.Expand.same (T.zero ∷ ow c)))
+fall-lt (𝔅.⟨◌⟩◌ y b) c n =
+    let x = 𝔅.⟨◌⟩◌ y b in
+    let h = ostar x in
+    let F = bfront h c in
+    let B = bback h c in
+    let v = 𝔅.⟨◌⟩◌ (fall x n) F in
+    let u = fall-lt y b n in
+    (lt-iff (ow (breps (suc n) v B)) (ow (𝔅.⟨◌⟩◌ x c)) (ow-good (breps (suc n) v B)) (ow-good (𝔅.⟨◌⟩◌ x c))).0
+      (subst₂ (λ s t. Below Lt T.zero s (h ∷ t)) (sym (ow-reps (suc n) v B)) (sym (ow-app F B) ∙ ap ow (bjoined h c))
+        (smaller T.zero (ow F) (ow B) u (λ z k. lt-le u (bfront-le h c z k)) (λ z k. zero-le z) (suc n)))
+
+-- a{n} ◁ a
+pub fall-below : (x c : 𝔅) (n : ℕ) → wormlab.Bc.Derivation.Lt (fall (𝔅.⟨◌⟩◌ x c) n) (𝔅.⟨◌⟩◌ x c)
+fall-below x c n = (star-lt (𝔅.⟨◌⟩◌ x c) (fall (𝔅.⟨◌⟩◌ x c) n)).1 (fall-lt x c n)
+
+-- 括弧語の battle も必ず ⊤ に着く
+pub bracket-battle-ends : (a : 𝔅) (j : ℕ) → (k : ℕ) × BRuns a j k
+bracket-battle-ends a j = go (accessible (ostar a) (nf-desc (ostar a) (ostar-nf a))) a refl j
+  where
+    go : {x : T} → Ac x → (a : 𝔅) → ostar a ≡ x → (j : ℕ) → (k : ℕ) × BRuns a j k
+    go t 𝔅.⊤ e j = (zero, dead)
+    go (Ac.ac f) (𝔅.⟨◌⟩◌ x c) e j =
+        let v = fall (𝔅.⟨◌⟩◌ x c) (suc j) in
+        let r = go (f (ostar v) (nf-desc (ostar v) (ostar-nf v)) (subst (Lt (ostar v)) e (fall-lt x c (suc j)))) v refl (suc j) in
+        (suc r.0, step r.1)

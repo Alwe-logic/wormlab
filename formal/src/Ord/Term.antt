@@ -1,0 +1,52 @@
+-- Γ₀ 未満の順序数の Veblen 表記(仕様)。veblen.rs の Veblen のうち、Ω・ψ を含まない部分に当たる。
+-- V a b c は φ(a, b) + c と読む。φ(0, b) = ω^b。係数は同じ項のくり返しで書く。
+from std.Path use ◌≡◌
+from std.Logic use ◌⊎◌
+
+pub data T : Type 0 where
+  zero : T
+  V : T → T → T → T
+
+-- 先頭の主項が同じ
+abbrev pub Same : T → T → Type 0
+Same zero y = ⊥
+Same (V a b c) zero = ⊥
+Same (V a b c) (V p q r) = (a ≡ p) × (b ≡ q)
+
+mutual
+  -- 先頭の主項どうしの大小(0 は主項より小さい)。φ(a, b) < φ(a', b') は
+  --   a < a' かつ b の先頭 < φ(a', b')、a = a' かつ b < b'、a > a' かつ φ(a, b) ≤ b' の先頭
+  pub data Hd : T → T → Type 0 where
+    h0 : {a b c : T} → Hd zero (V a b c)
+    h1 : {a b c p q r : T} → Lt a p → Hd b (V p q r) → Hd (V a b c) (V p q r)
+    h2 : {a b c p q r : T} → a ≡ p → Lt b q → Hd (V a b c) (V p q r)
+    h3 : {a b c p q r : T} → Lt p a → Hd (V a b c) q → Hd (V a b c) (V p q r)
+    h4 : {a b c p q r : T} → Lt p a → Same (V a b c) q → Hd (V a b c) (V p q r)
+
+  -- 順序:主項の列の辞書式
+  pub data Lt : T → T → Type 0 where
+    hd : {x y : T} → Hd x y → Lt x y
+    tl : {a b c p q r : T} → a ≡ p → b ≡ q → Lt c r → Lt (V a b c) (V p q r)
+
+abbrev pub Le : T → T → Type 0
+Le x y = Lt x y ⊎ (x ≡ y)
+
+-- x の先頭 ≤ y の先頭(0 はいちばん小さい)
+abbrev pub EqH : T → T → Type 0
+EqH zero zero = Unit {0}
+EqH zero (V a b c) = ⊥
+EqH (V a b c) y = Same (V a b c) y
+
+abbrev pub LeH : T → T → Type 0
+LeH x y = Hd x y ⊎ EqH x y
+
+-- φ(a, b) が b に潰れない:b は a < p となる単独の主項 φ(p, q) ではない
+abbrev pub NoFix : T → T → Type 0
+NoFix a zero = Unit {0}
+NoFix a (V p q zero) = ¬ (Lt a p)
+NoFix a (V p q (V x y z)) = Unit {0}
+
+-- 正規形:主項は弱い降順で、どの主項も潰れない
+abbrev pub NF : T → Type 0
+NF zero = Unit {0}
+NF (V a b c) = NF a × NF b × NF c × LeH c (V a b zero) × NoFix a b

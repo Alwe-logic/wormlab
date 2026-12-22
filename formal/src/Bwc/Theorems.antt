@@ -1,0 +1,408 @@
+-- BWC の健全性・完全性とその系(bwc.md §3〜§5)。語の順序 O : WordOrder(★ を満たす線形順序)は何でもよい。
+-- 健全性:導出の帰納法。A3 の副条件は (★) と三分律、R3 は Wc.ToRc の join と同じ。
+-- 完全性(主張 C(n)):入れ子の深さ n の帰納法。a, b の文字の類だけの順序 S(Bwc.Ranking)へ番号を移し(Rc.Transport)、
+--   S の上の WC の導出(Wc.Theorems)を、文字 s を rep s と読んで 1 規則ずつ BWC に写す。副条件は帰納法の仮定。
+--   S の文字はもともと a, b の文字の代表だから、導出の途中の語の文字も a, b の文字(「事実 III」は要らない)。
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Nat use suc, suc-le-suc, zero, zero-le, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌≡◌
+from wormlab.Bc.Derivation use BC
+from wormlab.Bc.Order use WordOrder
+from wormlab.Bc.Syntax use word
+from wormlab.Bwc.Basic use D1, ◁-trans, ◌≼◌
+from wormlab.Bwc.Derivation use ◌⊢◌, ◌◁◌
+from wormlab.Bwc.Local use Loc, Within, forget
+from wormlab.Bwc.Ranking use Ranking, agree, ranking
+from wormlab.Bwc.Syntax use ⊤, ⟨◌⟩◌, 𝔅, ◌∈◌, ◌⋅◌
+from wormlab.Order use nat-linear, nat-tri
+from wormlab.Rc.Complete use dec
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Irrefl use irreflexive
+from wormlab.Rc.Syntax use Spf, rename
+from wormlab.Rc.Transport use Occurs, transport
+from wormlab.Wc.Derivation use WDer
+from wormlab.Wc.Syntax use Worm, spf
+from wormlab.Wc.Theorems use decb-refutes, wc-iff-rc
+from wormlab.Wc.ToRc use to-rc
+use wormlab.Wc.Basic as WB
+use wormlab.Wc.Syntax as W
+
+-- 語の文字の列と、文字の列 A の各文字 s を語 r s と読んだ語
+abbrev pub letters : 𝔅 → List 𝔅
+letters ⊤ = []
+letters (⟨ x ⟩ c) = x ∷ letters c
+
+abbrev pub spell : {S : Type 0} → (S → 𝔅) → Worm S → 𝔅
+spell r [] = ⊤
+spell r (s ∷ A) = ⟨ r s ⟩ spell r A
+
+pub as-spf : {Λ : Type 0} (f : 𝔅 → Λ) (a : 𝔅) → rename f (word a) ≡ spf (map f (letters a))
+as-spf f ⊤ = refl
+as-spf f (⟨ x ⟩ c) = ap (λ t. Spf.⟨◌⟩◌ (f x) t) (as-spf f c)
+
+spell-++ : {S : Type 0} (r : S → 𝔅) (A B : Worm S) → spell r (A ++ B) ≡ spell r A ⋅ spell r B
+spell-++ r [] B = refl
+spell-++ r (s ∷ A) B = ap (λ t. ⟨ r s ⟩ t) (spell-++ r A B)
+
+spell-in : {S : Type 0} (r : S → 𝔅) (P : 𝔅 → Type 0) (A : Worm S)
+    → ((s : S) → W.◌∈◌ s A → P (r s)) → (y : 𝔅) → y ∈ spell r A → P y
+spell-in r P [] h y m = elim m [ ]
+spell-in r P (s ∷ A) h y ◌∈◌.here = h s W.◌∈◌.here
+spell-in r P (s ∷ A) h y (◌∈◌.there m) =
+    spell-in r P A (λ t k. h t (W.◌∈◌.there k)) y m
+
+mod _ {S : Type 0} {less : S → S → Type 0} (r : S → 𝔅) where
+  -- WC の導出を規則ごとに写す
+  translate : (p q : 𝔅) → ((s : S) → r s ∈ p ⊎ r s ∈ q)
+      → ((s t : S) → less s t → Loc (r t) (⟨ ⊤ ⟩ r s) (r t) (⟨ ⊤ ⟩ r s))
+      → {A B : Worm S} → WDer less A B → Loc p q (spell r A) (spell r B)
+  translate p q i h WDer.A1 = Loc.A1
+  translate p q i h WDer.A2 = Loc.A2
+  translate p q i h (WDer.A3 {m} {n} l) = Loc.A3< (h m n l)
+  translate p q i h (WDer.Cut {b = b} d e) =
+      Loc.Cut (spell-in r (λ y. y ∈ p ⊎ y ∈ q) b (λ s k. i s)) (translate p q i h d) (translate p q i h e)
+  translate p q i h (WDer.Nec d) = Loc.Nec (translate p q i h d)
+  translate p q i h (WDer.R3 {n} {a} {b} {c} d e k) =
+      subst (λ t. Loc p q (spell r a) t) (sym (spell-++ r b (n ∷ c)))
+        (Loc.R3 (translate p q i h d) (translate p q i h e)
+          (spell-in r (λ y. Loc y (⟨ ⊤ ⟩ r n) y (⟨ ⊤ ⟩ r n)) b (λ s m. h n s (k s m))))
+
+  -- 同じことを、文字の範囲を言わずに
+  translate⊢ : ((s t : S) → less s t → r s ◁ r t)
+      → {A B : Worm S} → WDer less A B → spell r A ⊢ spell r B
+  translate⊢ h WDer.A1 = ◌⊢◌.A1
+  translate⊢ h WDer.A2 = ◌⊢◌.A2
+  translate⊢ h (WDer.A3 {m} {n} l) = ◌⊢◌.A3< (h m n l)
+  translate⊢ h (WDer.Cut d e) = ◌⊢◌.Cut (translate⊢ h d) (translate⊢ h e)
+  translate⊢ h (WDer.Nec d) = ◌⊢◌.Nec (translate⊢ h d)
+  translate⊢ h (WDer.R3 {n} {a} {b} {c} d e k) =
+      subst (λ t. spell r a ⊢ t) (sym (spell-++ r b (n ∷ c)))
+        (◌⊢◌.R3 (translate⊢ h d) (translate⊢ h e)
+          (spell-in r (λ y. r n ◁ y) b (λ s m. h n s (k s m))))
+
+-- 入れ子の深さが n 以下(Bc.Syntax の nest a ≤ n と同じこと。帰納法に使いやすい形)
+data Deep : ℕ → 𝔅 → Type 0 where
+  nil : {n : ℕ} → Deep n ⊤
+  cons : {n : ℕ} {x c : 𝔅} → Deep n x → Deep (suc n) c → Deep (suc n) (⟨ x ⟩ c)
+
+deep-suc : {n : ℕ} {a : 𝔅} → Deep n a → Deep (suc n) a
+deep-suc nil = nil
+deep-suc (cons d e) = cons (deep-suc d) (deep-suc e)
+
+deep-right : {n : ℕ} (k : ℕ) {a : 𝔅} → Deep n a → Deep (n + k) a
+deep-right zero d = d
+deep-right (suc k) d = deep-suc (deep-right k d)
+
+deep-left : (k : ℕ) {n : ℕ} {a : 𝔅} → Deep n a → Deep (k + n) a
+deep-left k nil = nil
+deep-left k (cons d e) = cons (deep-left k d) (deep-left k e)
+
+deep : (a : 𝔅) → (n : ℕ) × Deep n a
+deep ⊤ = (zero, nil)
+deep (⟨ x ⟩ c) =
+    (suc ((deep x).0 + (deep c).0),
+      cons (deep-right (deep c).0 (deep x).1) (deep-suc (deep-left (deep x).0 (deep c).1)))
+
+deep-in : {n : ℕ} {a z : 𝔅} → Deep (suc n) a → z ∈ a → Deep n z
+deep-in nil m = elim m [ ]
+deep-in (cons d e) ◌∈◌.here = d
+deep-in (cons d e) (◌∈◌.there m) = deep-in e m
+
+in-letters : {z : 𝔅} (a : 𝔅) → W.◌∈◌ z (letters a) → z ∈ a
+in-letters ⊤ m = elim m [ ]
+in-letters (⟨ x ⟩ c) W.◌∈◌.here = ◌∈◌.here
+in-letters (⟨ x ⟩ c) (W.◌∈◌.there m) = ◌∈◌.there (in-letters c m)
+
+to-letters : {z a : 𝔅} → z ∈ a → W.◌∈◌ z (letters a)
+to-letters ◌∈◌.here = W.◌∈◌.here
+to-letters (◌∈◌.there m) = W.◌∈◌.there (to-letters m)
+
+occ-letters : {z : 𝔅} (a : 𝔅) → Occurs z (word a) → W.◌∈◌ z (letters a)
+occ-letters ⊤ o = elim o [ ]
+occ-letters (⟨ x ⟩ c) Occurs.here = W.◌∈◌.here
+occ-letters (⟨ x ⟩ c) (Occurs.under o) = W.◌∈◌.there (occ-letters c o)
+
+-- ()^n。文字 n をこの語に写す(系 A7)
+abbrev pub num : ℕ → 𝔅
+num zero = ⊤
+num (suc n) = ⟨ ⊤ ⟩ num n
+
+num-le : {m n : ℕ} → m ≤ n → num n ⊢ num m
+num-le zero-le = ◌⊢◌.A1
+num-le (suc-le-suc p) = ◌⊢◌.Nec (num-le p)
+
+rename-spell : {S Λ : Type 0} (r : S → 𝔅) (f : 𝔅 → Λ) (A : Worm S)
+    → rename f (word (spell r A)) ≡ rename (λ s. f (r s)) (spf A)
+rename-spell r f [] = refl
+rename-spell r f (s ∷ A) = ap (λ t. Spf.⟨◌⟩◌ (f (r s)) t) (rename-spell r f A)
+
+rename-id : {S : Type 0} (A : Worm S) → rename (λ s. s) (spf A) ≡ spf A
+rename-id [] = refl
+rename-id (s ∷ A) = ap (λ t. Spf.⟨◌⟩◌ s t) (rename-id A)
+
+mod _ (O : WordOrder) where
+  -- 語 a の番号を類に置き換えた worm â
+  abbrev pub hat : 𝔅 → Spf O.Λ
+  hat a = rename O.cls (word a)
+
+  hat-irrefl : (a : 𝔅) (n : O.Λ) → ¬ (Der O.lt (hat a) (Spf.⟨◌⟩◌ n (hat a)))
+  hat-irrefl a n =
+      subst (λ t. ¬ (Der O.lt t (Spf.⟨◌⟩◌ n t))) (sym (as-spf O.cls a))
+        (irreflexive O.linear (map O.cls (letters a)) n)
+
+  -- â ⊢ b̂ なら [b] ≤ [a]。番号を下げる
+  drop : (x y : 𝔅) (φ : Spf O.Λ) → Der O.lt (hat x) (hat y)
+      → Der O.lt (Spf.⟨◌⟩◌ (O.cls x) φ) (Spf.⟨◌⟩◌ (O.cls y) φ)
+  drop x y φ d = go (O.linear.tri (O.cls y) (O.cls x))
+    where
+      go : (O.lt (O.cls y) (O.cls x) ⊎ ((O.cls y ≡ O.cls x) ⊎ O.lt (O.cls x) (O.cls y)))
+          → Der O.lt (Spf.⟨◌⟩◌ (O.cls x) φ) (Spf.⟨◌⟩◌ (O.cls y) φ)
+      go (inl p) = Der.Mono p
+      go (inr (inl e)) = subst (λ k. Der O.lt (Spf.⟨◌⟩◌ k φ) (Spf.⟨◌⟩◌ (O.cls y) φ)) e Der.Id
+      go (inr (inr p)) = absurd (hat-irrefl x (O.cls ⊤) (Der.Cut d ((O.star y x).0 p)))
+
+  join-hat : (b x c : 𝔅) → ((y : 𝔅) → y ∈ b → O.lt (O.cls x) (O.cls y))
+      → Der O.lt (Spf.◌⋏◌ (hat b) (hat (⟨ x ⟩ c))) (hat (b ⋅ ⟨ x ⟩ c))
+  join-hat ⊤ x c h = Der.∧E2
+  join-hat (⟨ y ⟩ b) x c h =
+      Der.Cut (Der.J (h y ◌∈◌.here)) (Der.Nec (join-hat b x c (λ z m. h z (◌∈◌.there m))))
+
+  -- 定理 A(健全性)
+  pub sound-bwc : (a b : 𝔅) → a ⊢ b → Der O.lt (hat a) (hat b)
+  sound-bwc a b d = go d
+    where
+      go : {a b : 𝔅} → a ⊢ b → Der O.lt (hat a) (hat b)
+      go ◌⊢◌.A1 = Der.Top
+      go ◌⊢◌.A2 = Der.Four
+      go (◌⊢◌.A3< {x} {y} {c} h) = Der.Mono ((O.star x y).1 (go h))
+      go (◌⊢◌.A3≤ {x} {y} {c} h) = drop x y (hat c) (go h)
+      go (◌⊢◌.Cut d e) = Der.Cut (go d) (go e)
+      go (◌⊢◌.Nec d) = Der.Nec (go d)
+      go (◌⊢◌.R3 {a} {b} {x} {c} d e h) =
+          Der.Cut (Der.∧I (go d) (go e)) (join-hat b x c (λ y m. (O.star y x).1 (go (h y m))))
+
+  -- 副条件 x ⊢ ()y の深さは x, y の深さを超えない(x ≠ ⊤ だから)
+  side-deep : (n : ℕ) (x y : 𝔅) → Deep n x → Deep n y → O.lt (O.cls y) (O.cls x) → Deep n (⟨ ⊤ ⟩ y)
+  side-deep zero ⊤ ⊤ dx dy p = absurd (O.linear.irrefl (O.cls ⊤) p)
+  side-deep zero ⊤ (⟨ z ⟩ y) dx dy p = elim dy [ ]
+  side-deep zero (⟨ z ⟩ x) y dx dy p = elim dx [ ]
+  side-deep (suc n) x y dx dy p = cons nil dy
+
+  -- C(n) から C(n+1)。b は空でない
+  step : (n : ℕ)
+      → ((x y : 𝔅) → Deep n x → Deep n y → Der O.lt (hat x) (hat y) → Loc x y x y)
+      → (a b : 𝔅) → Deep (suc n) a → Deep (suc n) b → (z : 𝔅) → z ∈ b
+      → Der O.lt (hat a) (hat b) → Loc a b a b
+  step n ih a b da db z zb h =
+      Loc.Cut (ok (map R.idx (letters a))) (there-rep a (λ x m. inl m))
+        (Loc.Cut (ok (map R.idx (letters b))) (translate R.rep a b rep-ab side w)
+          (back-rep b (λ x m. inr m)))
+    where
+      l : List 𝔅
+      l = letters a ++ letters b
+
+      R : Ranking O.lt O.cls l
+      R = ranking O.linear O.cls l z (WB.in-right (letters a) (to-letters zb))
+
+      in-ab : (x : 𝔅) → W.◌∈◌ x l → x ∈ a ⊎ x ∈ b
+      in-ab x m = elim (WB.in-split (letters a) m) [
+        | inl k ↦ inl (in-letters a k)
+        | inr k ↦ inr (in-letters b k) ]
+
+      in-l : (x : 𝔅) → x ∈ a ⊎ x ∈ b → W.◌∈◌ x l
+      in-l x (inl m) = WB.in-left (letters b) (to-letters m)
+      in-l x (inr m) = WB.in-right (letters a) (to-letters m)
+
+      occ-l : (x : 𝔅) → Occurs x (word a) ⊎ Occurs x (word b) → W.◌∈◌ x l
+      occ-l x (inl o) = WB.in-left (letters b) (occ-letters a o)
+      occ-l x (inr o) = WB.in-right (letters a) (occ-letters b o)
+
+      deep-ab : (x : 𝔅) → x ∈ a ⊎ x ∈ b → Deep n x
+      deep-ab x (inl m) = deep-in da m
+      deep-ab x (inr m) = deep-in db m
+
+      rep-ab : (s : R.S) → R.rep s ∈ a ⊎ R.rep s ∈ b
+      rep-ab s = in-ab (R.rep s) (R.rep-in s)
+
+      ok : (A : Worm R.S) → Within a b (spell R.rep A)
+      ok A = spell-in R.rep (λ y. y ∈ a ⊎ y ∈ b) A (λ s k. rep-ab s)
+
+      side : (s t : R.S) → R.less s t
+          → Loc (R.rep t) (⟨ ⊤ ⟩ R.rep s) (R.rep t) (⟨ ⊤ ⟩ R.rep s)
+      side s t p =
+          ih (R.rep t) (⟨ ⊤ ⟩ R.rep s) (deep-ab (R.rep t) (rep-ab t))
+            (side-deep n (R.rep t) (R.rep s) (deep-ab (R.rep t) (rep-ab t))
+              (deep-ab (R.rep s) (rep-ab s)) (R.mono s t p))
+            ((O.star (R.rep t) (R.rep s)).0 (R.mono s t p))
+
+      e : Der R.less (rename R.idx (word a)) (rename R.idx (word b))
+      e = transport O.linear R.linear O.cls R.idx (word a) (word b)
+          (λ x y ox oy. agree O.linear O.cls l R x y (occ-l x ox) (occ-l y oy)) h
+
+      w : WDer R.less (map R.idx (letters a)) (map R.idx (letters b))
+      w = (wc-iff-rc R.linear (map R.idx (letters a)) (map R.idx (letters b))).1
+          (subst₂ (Der R.less) (as-spf R.idx a) (as-spf R.idx b) e)
+
+      -- 文字 x と代表 rep (idx x) は同値
+      swap : (x : 𝔅) → x ∈ a ⊎ x ∈ b
+          → Der O.lt (hat (R.rep (R.idx x))) (hat x) × Der O.lt (hat x) (hat (R.rep (R.idx x)))
+      swap x m = (O.same (R.rep (R.idx x)) x).0 (R.idx-cls x (in-l x m))
+
+      there-rep : (c : 𝔅) → Within a b c → Loc a b c (spell R.rep (map R.idx (letters c)))
+      there-rep ⊤ m = Loc.A1
+      there-rep (⟨ x ⟩ c) m =
+          Loc.Cut (cons-ok x (m x ◌∈◌.here) (map R.idx (letters c)))
+            (Loc.Nec (there-rep c (λ y k. m y (◌∈◌.there k))))
+            (Loc.A3≤ (ih x (R.rep (R.idx x)) (deep-ab x (m x ◌∈◌.here))
+              (deep-ab (R.rep (R.idx x)) (rep-ab (R.idx x))) (swap x (m x ◌∈◌.here)).1))
+        where
+          cons-ok : (x : 𝔅) → x ∈ a ⊎ x ∈ b → (A : Worm R.S) → Within a b (⟨ x ⟩ spell R.rep A)
+          cons-ok x k A y ◌∈◌.here = k
+          cons-ok x k A y (◌∈◌.there j) = ok A y j
+
+      back-rep : (c : 𝔅) → Within a b c → Loc a b (spell R.rep (map R.idx (letters c))) c
+      back-rep ⊤ m = Loc.A1
+      back-rep (⟨ x ⟩ c) m =
+          Loc.Cut (cons-ok (rep-ab (R.idx x)))
+            (Loc.Nec (back-rep c (λ y k. m y (◌∈◌.there k))))
+            (Loc.A3≤ (ih (R.rep (R.idx x)) x (deep-ab (R.rep (R.idx x)) (rep-ab (R.idx x)))
+              (deep-ab x (m x ◌∈◌.here)) (swap x (m x ◌∈◌.here)).0))
+        where
+          cons-ok : R.rep (R.idx x) ∈ a ⊎ R.rep (R.idx x) ∈ b → Within a b (⟨ R.rep (R.idx x) ⟩ c)
+          cons-ok k y ◌∈◌.here = k
+          cons-ok k y (◌∈◌.there j) = m y (◌∈◌.there j)
+
+  claim : (n : ℕ) (a b : 𝔅) → Deep n a → Deep n b → Der O.lt (hat a) (hat b) → Loc a b a b
+  claim n a ⊤ da db h = Loc.A1
+  claim zero a (⟨ y ⟩ d) da db h = elim db [ ]
+  claim (suc n) a (⟨ y ⟩ d) da db h = step n (claim n) a (⟨ y ⟩ d) da db y ◌∈◌.here h
+
+  -- 完全性。導出の途中の語の文字は a, b の文字だけ
+  pub complete-loc : (a b : 𝔅) → Der O.lt (hat a) (hat b) → Loc a b a b
+  complete-loc a b =
+      claim ((deep a).0 + (deep b).0) a b (deep-right (deep b).0 (deep a).1) (deep-left (deep a).0 (deep b).1)
+
+  pub complete-bwc : (a b : 𝔅) → Der O.lt (hat a) (hat b) → a ⊢ b
+  complete-bwc a b d = forget (complete-loc a b d)
+
+  pub bwc-iff-rc : (a b : 𝔅) → (a ⊢ b) ↔ Der O.lt (hat a) (hat b)
+  bwc-iff-rc a b = (sound-bwc a b, complete-bwc a b)
+
+  -- 系 A5:導出できるなら、文字が a, b の文字だけの導出がある
+  pub local-bwc : (a b : 𝔅) → a ⊢ b → Loc a b a b
+  local-bwc a b d = complete-loc a b (sound-bwc a b d)
+
+  -- BWC の中の順序は、類の順序
+  pub ◁-iff : (y x : 𝔅) → (y ◁ x) ↔ O.lt (O.cls y) (O.cls x)
+  ◁-iff y x =
+      (λ d. (O.star x y).1 (sound-bwc x (⟨ ⊤ ⟩ y) d), λ p. complete-bwc x (⟨ ⊤ ⟩ y) ((O.star x y).0 p))
+
+  pub ≈-iff : (x y : 𝔅) → ((x ⊢ y) × (y ⊢ x)) ↔ (O.cls x ≡ O.cls y)
+  ≈-iff x y =
+      (λ d. (O.same x y).1 (sound-bwc x y d.0, sound-bwc y x d.1),
+        λ e. (complete-bwc x y ((O.same x y).0 e).0, complete-bwc y x ((O.same x y).0 e).1))
+
+  -- 非反射性
+  pub irrefl-bwc : (a x : 𝔅) → ¬ (a ⊢ ⟨ x ⟩ a)
+  irrefl-bwc a x d = hat-irrefl a (O.cls x) (sound-bwc a (⟨ x ⟩ a) d)
+
+  pub ◁-irrefl : (x : 𝔅) → ¬ (x ◁ x)
+  ◁-irrefl x = irrefl-bwc x ⊤
+
+  -- 三分律と、どの 2 つも両立しないこと
+  pub trichotomy-bwc : (x y : 𝔅) → (y ◁ x) ⊎ (((x ⊢ y) × (y ⊢ x)) ⊎ (x ◁ y))
+  trichotomy-bwc x y = go (O.linear.tri (O.cls y) (O.cls x))
+    where
+      go : (O.lt (O.cls y) (O.cls x) ⊎ ((O.cls y ≡ O.cls x) ⊎ O.lt (O.cls x) (O.cls y)))
+          → (y ◁ x) ⊎ (((x ⊢ y) × (y ⊢ x)) ⊎ (x ◁ y))
+      go (inl p) = inl ((◁-iff y x).1 p)
+      go (inr (inl e)) = inr (inl ((≈-iff x y).1 (sym e)))
+      go (inr (inr p)) = inr (inr ((◁-iff x y).1 p))
+
+  -- y ◁ x なら y ⊢ x でない。上の 3 つのうち 2 つは同時に起きない
+  pub ◁-not-⊢ : (x y : 𝔅) → y ◁ x → ¬ (y ⊢ x)
+  ◁-not-⊢ x y p d = ◁-irrefl y (◌⊢◌.Cut d p)
+
+  pub ◁-asym : (x y : 𝔅) → y ◁ x → ¬ (x ◁ y)
+  ◁-asym x y p q = ◁-irrefl x (◁-trans q p)
+
+  pub exclusive : (x y : 𝔅)
+      → ¬ ((y ◁ x) × ((x ⊢ y) × (y ⊢ x))) × ¬ ((y ◁ x) × (x ◁ y)) × ¬ (((x ⊢ y) × (y ⊢ x)) × (x ◁ y))
+  exclusive x y =
+      (λ h. ◁-not-⊢ x y h.0 h.1.1, λ h. ◁-asym x y h.0 h.1, λ h. ◁-not-⊢ y x h.1 h.0.0)
+
+  pub ≼-iff : (y x : 𝔅) → (y ≼ x) ↔ ((y ◁ x) ⊎ ((x ⊢ y) × (y ⊢ x)))
+  ≼-iff y x = (to, from')
+    where
+      to : y ≼ x → (y ◁ x) ⊎ ((x ⊢ y) × (y ⊢ x))
+      to (inl p) = inl p
+      to (inr d) = elim (trichotomy-bwc x y) [
+        | inl p ↦ inl p
+        | inr (inl e) ↦ inr e
+        | inr (inr p) ↦ absurd (◁-not-⊢ y x p d) ]
+
+      from' : (y ◁ x) ⊎ ((x ⊢ y) × (y ⊢ x)) → y ≼ x
+      from' (inl p) = inl p
+      from' (inr e) = inr e.0
+
+  -- 判定
+  pub dec-bwc : (a b : 𝔅) → Dec (a ⊢ b)
+  dec-bwc a b = elim (dec O.linear (hat a) (hat b)) [
+    | yes d ↦ yes (complete-bwc a b d)
+    | no n ↦ no (λ d. n (sound-bwc a b d)) ]
+
+  -- BC との一致。BC の健全性・完全性(論文 §6)は引数にとる
+  pub bwc-iff-bc :
+      ((φ ψ : Spf 𝔅) → BC φ ψ → Der O.lt (rename O.cls φ) (rename O.cls ψ))
+      → ((φ ψ : Spf 𝔅) → Der O.lt (rename O.cls φ) (rename O.cls ψ) → BC φ ψ)
+      → (a b : 𝔅) → (a ⊢ b) ↔ BC (word a) (word b)
+  bwc-iff-bc bc-to bc-from a b =
+      (λ d. bc-from (word a) (word b) (sound-bwc a b d), λ d. complete-bwc a b (bc-to (word a) (word b) d))
+
+  -- 系 A7:文字 n を ()^n に写すと、自然数の WC は BWC に忠実に埋め込まれる
+  num-lt : (m n : ℕ) → O.lt (O.cls (num m)) (O.cls (num n)) ↔ (m < n)
+  num-lt m n = (λ p. back (nat-tri m n) p, up m n)
+    where
+      up : (m n : ℕ) → m < n → O.lt (O.cls (num m)) (O.cls (num n))
+      up m n p = (◁-iff (num m) (num n)).0 (num-le p)
+
+      back : ((m < n) ⊎ ((m ≡ n) ⊎ (n < m))) → O.lt (O.cls (num m)) (O.cls (num n)) → m < n
+      back (inl q) p = q
+      back (inr (inl e)) p =
+          absurd (O.linear.irrefl (O.cls (num n)) (subst (λ k. O.lt (O.cls (num k)) (O.cls (num n))) e p))
+      back (inr (inr q)) p =
+          absurd (O.linear.irrefl (O.cls (num m))
+            (O.linear.trans (O.cls (num m)) (O.cls (num n)) (O.cls (num m)) p (up n m q)))
+
+  pub wc-iff-bwc : (A B : Worm ℕ) → WDer ◌<◌ A B ↔ (spell num A ⊢ spell num B)
+  wc-iff-bwc A B = (translate⊢ num (λ m n p. num-le p), back)
+    where
+      back : spell num A ⊢ spell num B → WDer ◌<◌ A B
+      back d = (wc-iff-rc nat-linear A B).1
+          (subst₂ (Der ◌<◌) (rename-id A) (rename-id B)
+            (transport O.linear nat-linear (λ n. O.cls (num n)) (λ n. n) (spf A) (spf B)
+              (λ m n om on. num-lt m n)
+              (subst₂ (Der O.lt) (rename-spell num O.cls A) (rename-spell num O.cls B)
+                (sound-bwc (spell num A) (spell num B) d))))
+
+  -- §5:成り立たないこと。(())()(()) ⊬ (())(())、()(()) ⊬ (())
+  refute-num : (A B : Worm ℕ) → ¬ (Der ◌<◌ (spf A) (spf B)) → ¬ (spell num A ⊢ spell num B)
+  refute-num A B n d = n (to-rc ((wc-iff-bwc A B).1 d))
+
+  pub fail-right : ¬ (⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⟨ ⊤ ⟩ ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⊤ ⊢ ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⊤)
+  fail-right =
+      refute-num (suc zero ∷ zero ∷ suc zero ∷ []) (suc zero ∷ suc zero ∷ [])
+        (decb-refutes (suc zero ∷ zero ∷ suc zero ∷ []) (suc zero ∷ suc zero ∷ []) refl)
+
+  pub fail-suffix : ¬ (⟨ ⊤ ⟩ ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⊤ ⊢ ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⊤)
+  fail-suffix =
+      refute-num (zero ∷ suc zero ∷ []) (suc zero ∷ [])
+        (decb-refutes (zero ∷ suc zero ∷ []) (suc zero ∷ []) refl)
+
+-- 上の 2 つの失敗の、成り立つ側(順序は要らない):(())() ⊢ (())、()(()) ⊢ ()(())
+pub holds-right : ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⟨ ⊤ ⟩ ⊤ ⊢ ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⊤
+holds-right = ◌⊢◌.Nec ◌⊢◌.A1
+
+pub holds-suffix : ⟨ ⊤ ⟩ ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⊤ ⊢ ⟨ ⊤ ⟩ ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⊤
+holds-suffix = D1 (⟨ ⊤ ⟩ ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⊤)

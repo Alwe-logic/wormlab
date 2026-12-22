@@ -1,0 +1,288 @@
+-- 自律的意味論(定理 A)。論文 §4。T_BC は作用素 Ψ のただ 1 つの不動点で、どの理論から始めた反復も T_BC に収束する。
+-- 論文の一意性の証明は「σ ∉ T_BC なら反例フレームがある」と始まる。ここでは排中律を使わず、
+-- σ のシーケントの標準フレーム(Canon)を 1 つ固定し、深さで切り詰めたフレームでの妥当性から導出を取り出す。
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌, ◌↔◌
+from std.Nat use
+    le-suc, le_of_suc-le, le_of_suc-le-suc, le_refl, le_trans, not-suc-le-zero, suc, suc-le-suc,
+    zero, ℕ, ◌<◌, ◌≤◌
+from std.Path use ap, refl, ◌≡◌
+from wormlab.Bc.Canon use Canon, Sig
+from wormlab.Bc.Closure use All, Empty, iter, Ψ₀-spec
+from wormlab.Bc.Derivation use BC, Le, Lt, Main, TBC, Theory, from-main, to-main
+from wormlab.Bc.Direct use Direct
+from wormlab.Bc.Frame use IsBC, IsT, Ψ
+from wormlab.Bc.Nesting use le-nest, max-left, max-right, mu-irrefl, nest-letter, occ-letter, μ
+from wormlab.Bc.Syntax use Cmp, cmp, nest, right, word
+from wormlab.Bwc.Syntax use ⊤, ⟨◌⟩◌, 𝔅, ◌∈◌
+from wormlab.Rc.Kripke use Forces, Frame, Validates, Valuation
+from wormlab.Rc.Syntax use Spf, atom, ◌⋏◌
+from wormlab.Rc.Transport use Occurs
+
+pub main-mono : (T T' : Theory) → ((c d : 𝔅) (i : Bool) → T (cmp c d i) → T' (cmp c d i))
+    → {φ ψ : Spf 𝔅} → Main T φ ψ → Main T' φ ψ
+main-mono T T' h Main.Id = Main.Id
+main-mono T T' h Main.Top = Main.Top
+main-mono T T' h Main.∧E1 = Main.∧E1
+main-mono T T' h Main.∧E2 = Main.∧E2
+main-mono T T' h (Main.∧I d e) = Main.∧I (main-mono T T' h d) (main-mono T T' h e)
+main-mono T T' h (Main.Cut d e) = Main.Cut (main-mono T T' h d) (main-mono T T' h e)
+main-mono T T' h (Main.Mon {a} {b} i d s) = Main.Mon i (main-mono T T' h d) (h a b i s)
+main-mono T T' h (Main.Trans {a} {b} i d s) = Main.Trans i (main-mono T T' h d) (h a b i s)
+main-mono T T' h (Main.J {a} {b} s) = Main.J (h a b true s)
+
+-- Ψ は単調
+pub Ψ-mono : (T T' : Theory) → ((σ : Cmp) → T σ → T' σ) → (σ : Cmp) → Ψ T σ → Ψ T' σ
+Ψ-mono T T' h σ v F t = v F (record {
+  incl = λ a b i s. t.incl a b i (h (cmp a b i) s);
+  comp = λ a b i s. t.comp a b i (h (cmp a b i) s);
+  c2 = λ a b s. t.c2 a b (h (cmp a b true) s) })
+
+-- 切り詰め F_{<D}:深さ D 未満の番号の関係だけを残す
+abbrev pub truncate : ℕ → Frame 𝔅 → Frame 𝔅
+truncate D F = record { World = F.World; Rel = λ c x y. (nest c < D) × F.Rel c x y }
+
+-- 深さ D 以下の語の真理は変わらない
+pub trunc-in : (D : ℕ) (F : Frame 𝔅) (V : Valuation F) (a : 𝔅) → nest a ≤ D → (x : F.World)
+    → Forces F V x (word a) → Forces (truncate D F) V x (word a)
+trunc-in D F V ⊤ h x s = tt
+trunc-in D F V (⟨ l ⟩ c) h x s =
+    (s.0, (le_trans (max-left (suc (nest l)) (nest c)) h, s.1),
+      trunc-in D F V c (le_trans (max-right (suc (nest l)) (nest c)) h) s.0 s.2)
+
+pub trunc-out : (D : ℕ) (F : Frame 𝔅) (V : Valuation F) (φ : Spf 𝔅) (x : F.World)
+    → Forces (truncate D F) V x φ → Forces F V x φ
+trunc-out D F V Spf.⊤ x s = tt
+trunc-out D F V (atom p) x s = s
+trunc-out D F V (φ ⋏ ψ) x s = (trunc-out D F V φ x s.0, trunc-out D F V ψ x s.1)
+trunc-out D F V (Spf.⟨◌⟩◌ l φ) x s = (s.0, s.1.1, trunc-out D F V φ s.0 s.2)
+
+-- 関係 R の推移閉包
+data Plus {W : Type 0} (R : W → W → Type 0) : W → W → Type 0 where
+  one : {x y : W} → R x y → Plus R x y
+  more : {x y z : W} → R x y → Plus R y z → Plus R x z
+
+plus-trans : {W : Type 0} {R : W → W → Type 0} {x y z : W} → Plus R x y → Plus R y z → Plus R x z
+plus-trans (one p) q = more p q
+plus-trans (more p r) q = more p (plus-trans r q)
+
+-- 文字がみな ⊤ の語 ()^k(深さ 1 以下の語)
+abbrev Flat : 𝔅 → Type 0
+Flat ⊤ = Unit {0}
+Flat (⟨ ⊤ ⟩ c) = Flat c
+Flat (⟨ ⟨ y ⟩ d ⟩ c) = ⊥
+
+no-nest : (x c : 𝔅) → ¬ (nest (⟨ x ⟩ c) ≤ zero)
+no-nest x c h = not-suc-le-zero (le_trans (max-left (suc (nest x)) (nest c)) h)
+
+flat : (a : 𝔅) → nest a ≤ suc zero → Flat a
+flat ⊤ h = tt
+flat (⟨ ⊤ ⟩ c) h = flat c (le_trans (max-right (suc zero) (nest c)) h)
+flat (⟨ ⟨ y ⟩ d ⟩ c) h =
+    no-nest y d (le_of_suc-le-suc (le_trans (max-left (suc (nest (⟨ y ⟩ d))) (nest c)) h))
+
+mod _ (F : Frame 𝔅) where
+  -- 番号 ⊤ の関係だけを推移閉包にし、ほかの番号の関係は空にしたフレーム
+  abbrev Reach : 𝔅 → F.World → F.World → Type 0
+  Reach ⊤ = Plus (F.Rel ⊤)
+  Reach (⟨ y ⟩ d) = λ x z. ⊥
+
+  abbrev reach : Frame 𝔅
+  reach = record { World = F.World; Rel = Reach }
+
+  mod _ (V : Valuation F) where
+    reach-in : (a : 𝔅) → Flat a → (x : F.World) → Forces F V x (word a) → Forces reach V x (word a)
+    reach-in ⊤ f x s = tt
+    reach-in (⟨ ⊤ ⟩ c) f x s = (s.0, one s.1, reach-in c f s.0 s.2)
+    reach-in (⟨ ⟨ y ⟩ d ⟩ c) f x s = absurd f
+
+    -- ()b が真なら b も真
+    shorter : (b : 𝔅) → Flat b → (x y : F.World) → F.Rel ⊤ x y → Forces F V y (word b) → Forces F V x (word b)
+    shorter ⊤ f x y p s = tt
+    shorter (⟨ ⊤ ⟩ c) f x y p s = (y, p, shorter c f y s.0 s.1 s.2)
+    shorter (⟨ ⟨ z ⟩ d ⟩ c) f x y p s = absurd f
+
+    first-step : (b : 𝔅) → Flat b → (x y : F.World) → Plus (F.Rel ⊤) x y → Forces F V y (word b)
+        → (z : F.World) × F.Rel ⊤ x z × Forces F V z (word b)
+    first-step b f x y (one p) s = (y, p, s)
+    first-step b f x y (more {y = w} p q) s =
+        let t = first-step b f w y q s in (w, p, shorter b f w t.0 t.1 t.2)
+
+    reach-out : (b : 𝔅) → Flat b → (x : F.World) → Forces reach V x (word b) → Forces F V x (word b)
+    reach-out ⊤ f x s = tt
+    reach-out (⟨ ⊤ ⟩ c) f x s = first-step c f x s.0 s.1 (reach-out c f s.0 s.2)
+    reach-out (⟨ ⟨ y ⟩ d ⟩ c) f x s = absurd f
+
+mod _ (D : Direct) where
+  -- 論文 Lemma 4.3:深さ D 未満の左辺をもつ T の元がみな T_BC に入るなら、BC-フレームの切り詰めは T-フレーム
+  pub trunc-isT : (T : Theory) (k : ℕ) (F : Frame 𝔅) → IsBC F
+      → ((σ : Cmp) → T σ → nest σ.src < k → TBC σ) → IsT T (truncate k F)
+  trunc-isT T k F bc h = record {
+      incl = λ a b i t x y p. (small a b i t p.0, c.incl a b i (h (cmp a b i) t p.0) x y p.1);
+      comp = λ a b i t x y z p q. (q.0, c.comp a b i (h (cmp a b i) t p.0) x y z p.1 q.1);
+      c2 = λ a b t x y z p q. (q.0, c.c2 a b (h (cmp a b true) t p.0) x y z p.1 q.1) }
+    where
+      c : IsT TBC F
+      c = D.bc-to-tbc F bc
+      small : (a b : 𝔅) (i : Bool) → T (cmp a b i) → nest a < k → nest b < k
+      small a b i t p = le_trans (suc-le-suc (le-nest D a b (i, h (cmp a b i) t p))) p
+
+  -- 右辺の深さは左辺の深さ以下
+  pub right-nest : (σ : Cmp) → TBC σ → nest (right σ.tgt σ.strict) ≤ nest σ.src
+  right-nest σ d = le-nest D σ.src (right σ.tgt σ.strict) (false, d)
+
+  -- 一段の下り:左辺がより浅い T の元がみな T_BC に入るなら、Ψ(T) の元 σ は T_BC に入る
+  pub down : (T : Theory) (σ : Cmp)
+      → ((τ : Cmp) → T τ → nest τ.src < nest σ.src → TBC τ) → Ψ T σ → TBC σ
+  down T σ h v = from-main (main-mono (Sig φ ψ) TBC (λ c d i s. s.0) (K.back
+      (trunc-out k K.frame K.val ψ K.root
+        (v (truncate k K.frame) (trunc-isT T k K.frame K.isBC h) K.val K.root
+          (trunc-in k K.frame K.val σ.src (le_refl k) K.root K.forces)))))
+    where
+      φ : Spf 𝔅
+      φ = word σ.src
+      ψ : Spf 𝔅
+      ψ = word (right σ.tgt σ.strict)
+      k : ℕ
+      k = nest σ.src
+      K : Canon φ ψ
+      K = D.canon φ ψ
+
+  -- 一段の上り:σ の両辺の文字どうしの比較で T_BC に入るものがみな T に入るなら、T_BC の元 σ は Ψ(T) に入る
+  pub up : (T : Theory) (σ : Cmp)
+      → ((c d : 𝔅) (i : Bool) → c ∈ σ.src ⊎ c ∈ right σ.tgt σ.strict → d ∈ σ.src ⊎ d ∈ right σ.tgt σ.strict
+          → TBC (cmp c d i) → T (cmp c d i))
+      → TBC σ → Ψ T σ
+  up T σ h d = D.rel-sound T φ ψ (main-mono (Sig φ ψ) T (λ c e i s. h c e i (occ c s.1) (occ e s.2) s.0)
+      (K.back (D.sound φ ψ d K.frame K.isBC K.val K.root K.forces)))
+    where
+      φ : Spf 𝔅
+      φ = word σ.src
+      ψ : Spf 𝔅
+      ψ = word (right σ.tgt σ.strict)
+      K : Canon φ ψ
+      K = D.canon φ ψ
+      occ : (c : 𝔅) → Occurs c φ ⊎ Occurs c ψ → c ∈ σ.src ⊎ c ∈ right σ.tgt σ.strict
+      occ c (inl o) = inl (occ-letter c σ.src o)
+      occ c (inr o) = inr (occ-letter c (right σ.tgt σ.strict) o)
+
+  -- 両辺の文字の深さは左辺の深さより小さい
+  pub letter-nest : (σ : Cmp) → TBC σ → (c : 𝔅) → c ∈ σ.src ⊎ c ∈ right σ.tgt σ.strict → nest c < nest σ.src
+  letter-nest σ d c (inl m) = nest-letter c σ.src m
+  letter-nest σ d c (inr m) = le_trans (nest-letter c (right σ.tgt σ.strict) m) (right-nest σ d)
+
+  reach-bc : (F : Frame 𝔅) → IsBC (reach F)
+  reach-bc F = record { b1 = b1; b2 = b2; b3 = b3 }
+    where
+      b1 : (a : 𝔅) (x y z : F.World) → Reach F a x y → Reach F a y z → Reach F a x z
+      b1 ⊤ x y z p q = plus-trans p q
+      b1 (⟨ u ⟩ c) x y z p q = p
+      b2 : (a b : 𝔅) (x y : F.World) → Le b a → Reach F a x y → Reach F b x y
+      b2 ⊤ ⊤ x y l p = p
+      b2 ⊤ (⟨ u ⟩ c) x y l p = no-nest u c (le-nest D ⊤ (⟨ u ⟩ c) l)
+      b2 (⟨ u ⟩ c) b x y l p = absurd p
+      b3 : (a b : 𝔅) (x y z : F.World) → Lt b a → Reach F a x y → Reach F b x z → Reach F b y z
+      b3 ⊤ b x y z l p q = absurd (no-nest ⊤ b (le-nest D ⊤ (⟨ ⊤ ⟩ b) (false, l)))
+      b3 (⟨ u ⟩ c) b x y z l p q = absurd p
+
+  -- 深さ 1 以下では、T_BC の元は T によらずすべてのフレームで妥当。Thm 4.4 (iii) の n = 1 の場合
+  pub shallow : (σ : Cmp) → nest σ.src ≤ suc zero → TBC σ
+      → (F : Frame 𝔅) → Validates F (word σ.src) (word (right σ.tgt σ.strict))
+  shallow σ h d F V x s = reach-out F V b (flat b (le_trans (right-nest σ d) h)) x
+      (D.sound (word σ.src) (word b) d (reach F) (reach-bc F) V x (reach-in F V σ.src (flat σ.src h) x s))
+    where
+      b : 𝔅
+      b = right σ.tgt σ.strict
+
+  -- 論文 Thm 4.4 (i):T_BC は Ψ の最小の前不動点
+  pub lfp : (T : Theory) → ((σ : Cmp) → Ψ T σ → T σ) → (σ : Cmp) → TBC σ → T σ
+  lfp T h σ d = h σ (D.rel-sound T (word σ.src) (word (right σ.tgt σ.strict)) (go d))
+    where
+      side : (a b : 𝔅) (i : Bool) → Main T (word a) (word (right b i)) → T (cmp a b i)
+      side a b i m = h (cmp a b i) (D.rel-sound T (word a) (word (right b i)) m)
+      go : {φ ψ : Spf 𝔅} → BC φ ψ → Main T φ ψ
+      go BC.Id = Main.Id
+      go BC.Top = Main.Top
+      go BC.∧E1 = Main.∧E1
+      go BC.∧E2 = Main.∧E2
+      go (BC.∧I e f) = Main.∧I (go e) (go f)
+      go (BC.Cut e f) = Main.Cut (go e) (go f)
+      go (BC.Mon {a} {b} i e s) = Main.Mon i (go e) (side a b i (go s))
+      go (BC.Trans {a} {b} i e s) = Main.Trans i (go e) (side a b i (go s))
+      go (BC.J {a} {b} s) = Main.J (side a b true (go s))
+
+  -- 論文 Thm 4.4 (ii):Ψ(T_BC) = T_BC
+  pub fixed : (σ : Cmp) → Ψ TBC σ ↔ TBC σ
+  fixed σ = (down TBC σ (λ τ t p. t), λ d. D.rel-sound TBC (word σ.src) (word (right σ.tgt σ.strict)) (to-main d))
+
+  -- 論文 Thm 4.5(余帰納法の原理):T ⊆ Ψ(T) なら T ⊆ T_BC
+  pub unique : (T : Theory) → ((σ : Cmp) → T σ → Ψ T σ) → (σ : Cmp) → T σ → TBC σ
+  unique T h σ t = go (suc (nest σ.src)) σ (le_refl (suc (nest σ.src))) t
+    where
+      go : (n : ℕ) (σ : Cmp) → nest σ.src < n → T σ → TBC σ
+      go zero σ p t = absurd (not-suc-le-zero p)
+      go (suc n) σ p t = down T σ (λ τ s q. go n τ (le_trans q (le_of_suc-le-suc p)) s) (h σ t)
+
+  -- 論文 Thm 4.5:T_BC は Ψ のただ 1 つの不動点
+  pub only : (T : Theory) → ((σ : Cmp) → T σ ↔ Ψ T σ) → (σ : Cmp) → T σ ↔ TBC σ
+  only T h σ = (unique T (λ τ. (h τ).0) σ, lfp T (λ τ. (h τ).1) σ)
+
+  -- 反復の下り:左辺の深さが n 未満なら Ψ^n(T) の元は T_BC の元
+  pub sink : (T : Theory) (n : ℕ) (σ : Cmp) → nest σ.src < n → iter n T σ → TBC σ
+  sink T zero σ p t = absurd (not-suc-le-zero p)
+  sink T (suc n) σ p t = down (iter n T) σ
+      (λ τ s q. sink T n τ (le_trans q (le_of_suc-le-suc p)) s) ((Ψ₀-spec (iter n T) σ).0 t)
+
+  -- 反復の上り:左辺の深さが n+1 以下なら T_BC の元は Ψ^(n+1)(T) の元。T は何でもよい
+  pub grow : (T : Theory) (n : ℕ) (σ : Cmp) → nest σ.src ≤ suc n → TBC σ → iter (suc n) T σ
+  grow T zero σ p d = (Ψ₀-spec T σ).1 λ F t. shallow σ p d F
+  grow T (suc n) σ p d = (Ψ₀-spec (iter (suc n) T) σ).1 (up (iter (suc n) T) σ
+      (λ c e i m k s. grow T n (cmp c e i) (le_of_suc-le-suc (le_trans (letter-nest σ d c m) p)) s) d)
+
+  -- 論文 Thm 4.4 (iii)
+  pub stage : (n : ℕ) → zero < n → (σ : Cmp) → nest σ.src ≤ n → nest σ.tgt ≤ n → TBC σ → iter n Empty σ
+  stage zero z σ p q d = absurd (not-suc-le-zero z)
+  stage (suc n) z σ p q d = grow Empty n σ p d
+
+  pub iter-sound : (n : ℕ) (σ : Cmp) → iter n Empty σ → TBC σ
+  iter-sound zero σ t = absurd t
+  iter-sound (suc n) σ t =
+      down (iter n Empty) σ (λ τ s q. iter-sound n τ s) ((Ψ₀-spec (iter n Empty) σ).0 t)
+
+  -- 論文 Thm 4.4 (iv):T_BC = ⋃ Ψ^n(∅)
+  pub union : (σ : Cmp) → TBC σ ↔ ((n : ℕ) × iter n Empty σ)
+  union σ = (λ d. (suc (nest σ.src), grow Empty (nest σ.src) σ (le-suc (nest σ.src)) d),
+      λ t. iter-sound t.0 σ t.1)
+
+  -- 論文 Thm 4.6(収束)
+  pub converge : (T : Theory) (n : ℕ) (σ : Cmp) → nest σ.src < n → iter n T σ ↔ TBC σ
+  converge T zero σ p = absurd (not-suc-le-zero p)
+  converge T (suc n) σ p = (sink T (suc n) σ p, grow T n σ (le_of_suc-le p))
+
+  pub iter-all : (n : ℕ) (σ : Cmp) → TBC σ → iter n All σ
+  iter-all zero σ d = tt
+  iter-all (suc n) σ d = (Ψ₀-spec (iter n All) σ).1 (up (iter n All) σ (λ c e i m k s. iter-all n (cmp c e i) s) d)
+
+  -- 論文 Thm 4.6:T_BC = ⋂ Ψ^n(すべて)
+  pub intersection : (σ : Cmp) → TBC σ ↔ ((n : ℕ) → iter n All σ)
+  intersection σ = (λ d n. iter-all n σ d,
+      λ h. sink All (suc (nest σ.src)) σ (le_refl (suc (nest σ.src))) (h (suc (nest σ.src))))
+
+-- 論文 Remark 4.7(段数の評価は最良):N(μ_m) = m で、(μ_m, μ_m, 狭義) は Ψ^m(すべて) に残る。
+-- mu-irrefl により T_BC には入らないので、Thm 4.6 の条件 N(a) < n は N(a) ≤ n に弱められない
+pub nest-mu : (n : ℕ) → nest (μ n) ≡ n
+nest-mu zero = refl
+nest-mu (suc n) = ap suc (nest-mu n)
+
+iter-top : (m : ℕ) (a : 𝔅) → iter m All (cmp a ⊤ false)
+iter-top zero a = tt
+iter-top (suc m) a = tt
+
+pub optimal : (m : ℕ) → iter m All (cmp (μ m) (μ m) true)
+optimal zero = tt
+optimal (suc m) = (Ψ₀-spec (iter m All) (cmp (μ (suc m)) (μ (suc m)) true)).1 λ F t V x s.
+    (s.0, t.incl (μ m) ⊤ false (iter-top m (μ m)) x s.0 s.1,
+      (s.0, t.c2 (μ m) (μ m) (optimal m) x s.0 s.0 s.1 s.1, tt))
+
+pub optimal-not : Direct → (m : ℕ) → iter m All (cmp (μ m) (μ m) true) × ¬ (TBC (cmp (μ m) (μ m) true))
+optimal-not D m = (optimal m, mu-irrefl D m)

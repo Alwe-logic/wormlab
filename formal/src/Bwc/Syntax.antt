@@ -1,0 +1,27 @@
+-- 括弧語 𝔅:⊤ を含み、x, c ∈ 𝔅 なら (x)c ∈ 𝔅 となる最小の集合。
+from std.Bool use Bool, false, true, ◌&&◌
+
+infixr 60 ⟨◌⟩◌
+
+pub data 𝔅 : Type 0 where
+  ⊤ : 𝔅
+  ⟨◌⟩◌ : 𝔅 → 𝔅 → 𝔅
+
+-- 連結 ab
+infixr 60 ◌⋅◌
+abbrev pub ◌⋅◌ : 𝔅 → 𝔅 → 𝔅
+⊤ ⋅ b = b
+(⟨ x ⟩ a) ⋅ b = ⟨ x ⟩ (a ⋅ b)
+
+-- y ∈ b:y は b の(いちばん外側の)文字
+infix 50 ◌∈◌
+pub data ◌∈◌ : 𝔅 → 𝔅 → Type 0 where
+  here : {y c : 𝔅} → y ∈ ⟨ y ⟩ c
+  there : {y z c : 𝔅} → y ∈ c → y ∈ ⟨ z ⟩ c
+
+-- 等しさの判定
+abbrev pub eqb : 𝔅 → 𝔅 → Bool
+eqb ⊤ ⊤ = true
+eqb ⊤ (⟨ y ⟩ d) = false
+eqb (⟨ x ⟩ c) ⊤ = false
+eqb (⟨ x ⟩ c) (⟨ y ⟩ d) = eqb x y && eqb c d

@@ -1,0 +1,284 @@
+-- 文字が順序数の worm の順序数 o(A)。transfinite.rs の o_rec と同じ計算:
+--   o(⊤) = 0、μ = min A で o(A) = e^μ(o(μ↓A))、最小の文字が 0 のとき A = H 0 B(H は最初の 0 の手前)で
+--   o(A) = o(B) + 1 + o(H)
+-- 出典:Fernández-Duque–Joosten, arXiv:1212.3468, Thm 5.8
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+from wormlab.Ord.Arith use add, esub, hyp, one, sel, sub
+from wormlab.Ord.Laws use add-mono, add-nf, add-sub, hyp-add, hyp-nf, sub-nf, sub-self, sub-sub
+from wormlab.Ord.Linear use Tri, irrefl, lt-trans, no-zero, tri
+from wormlab.Ord.Term use Le, Lt, NF, T, V, h0, hd
+from wormlab.Wc.Basic use each
+from wormlab.Wc.Compare use Short, cons, nil, short-suc
+from wormlab.Wc.Syntax use Worm, here, there, ◌∈◌
+
+abbrev Z : T
+Z = T.zero
+
+-- 最小の文字
+abbrev pub mn : T → Worm T → T
+unfolding tri
+mn x [] = x
+mn x (y ∷ w) = mn (sel (tri x y) x x y) w
+
+-- μ↓A
+abbrev pub shift : T → Worm T → Worm T
+shift m [] = []
+shift m (x ∷ w) = sub m x ∷ shift m w
+
+-- 最初の 0 の手前と、その後ろ
+abbrev pub before : Worm T → Worm T
+before [] = []
+before (T.zero ∷ w) = []
+before (V a b c ∷ w) = V a b c ∷ before w
+
+abbrev pub after : Worm T → Worm T
+after [] = []
+after (T.zero ∷ w) = w
+after (V a b c ∷ w) = after w
+
+abbrev pub glue0 : (Worm T → T) → Worm T → T
+glue0 f v = add (f (after v)) (add one (f (before v)))
+
+-- 再帰の深さ n で計算する。n は長さ以上ならよい
+unfoldable pub oF : ℕ → Worm T → T
+oF zero w = T.zero
+oF (suc n) [] = T.zero
+oF (suc n) (x ∷ w) = hyp (mn x w) (glue0 (oF n) (shift (mn x w) (x ∷ w)))
+
+abbrev pub len : Worm T → ℕ
+len [] = zero
+len (x ∷ w) = suc (len w)
+
+unfoldable pub o : Worm T → T
+unfolding oF
+o w = oF (len w) w
+
+-- ---------------------------------------------------------------- 最小の文字
+
+pub zero-le : (x : T) → Le T.zero x
+zero-le T.zero = inr refl
+zero-le (V a b c) = inl (hd h0)
+
+pub le-trans : {x y z : T} → Le x y → Le y z → Le x z
+le-trans (inl u) (inl v) = inl (lt-trans u v)
+le-trans {x} (inl u) (inr e) = inl (subst (Lt x) e u)
+le-trans {z = z} (inr e) v = subst (λ t. Le t z) (sym e) v
+
+pub le-antisym : {x y : T} → Le x y → Le y x → x ≡ y
+le-antisym {x} (inl u) (inl v) = absurd (irrefl x (lt-trans u v))
+le-antisym (inl u) (inr e) = sym e
+le-antisym (inr e) v = e
+
+sel-min : (x y : T) (t : Tri x y) → Le (sel t x x y) x × Le (sel t x x y) y × ((sel t x x y ≡ x) ⊎ (sel t x x y ≡ y))
+sel-min x y (inl u) = (inr refl, inl u, inl refl)
+sel-min x y (inr (inl e)) = (inr refl, inr e, inl refl)
+sel-min x y (inr (inr v)) = (inl v, inr refl, inr refl)
+
+pub mn-le : (x : T) (w : Worm T) → (y : T) → y ∈ x ∷ w → Le (mn x w) y
+unfolding tri
+mn-le x [] y here = inr refl
+mn-le x [] y (there m) = elim m [ ]
+mn-le x (z ∷ w) y m =
+    let r = sel-min x z (tri x z) in
+    let l = mn-le (sel (tri x z) x x z) w (sel (tri x z) x x z) here in
+    each (Le (mn (sel (tri x z) x x z) w)) (le-trans l r.0)
+      (each (Le (mn (sel (tri x z) x x z) w)) (le-trans l r.1)
+        (λ y k. mn-le (sel (tri x z) x x z) w y (there k))) y m
+
+put-in : {k x z : T} {w : Worm T} → k ∈ x ∷ w → k ∈ x ∷ (z ∷ w)
+put-in here = here
+put-in (there m) = there (there m)
+
+pub mn-in : (x : T) (w : Worm T) → mn x w ∈ x ∷ w
+unfolding tri
+mn-in x [] = here
+mn-in x (z ∷ w) = go (mn-in (sel (tri x z) x x z) w) (sel-min x z (tri x z)).2
+  where
+    go : {k s : T} → k ∈ s ∷ w → (s ≡ x) ⊎ (s ≡ z) → k ∈ x ∷ (z ∷ w)
+    go {k} {s} m (inl e) = put-in (subst (λ t. k ∈ t ∷ w) e m)
+    go {k} {s} m (inr e) = there (subst (λ t. k ∈ t ∷ w) e m)
+
+-- ---------------------------------------------------------------- 長さ
+
+short-shift : {n : ℕ} (m : T) (w : Worm T) → Short n w → Short n (shift m w)
+short-shift m [] nil = nil
+short-shift m (x ∷ w) (cons s) = cons (short-shift m w s)
+
+short-after : {n : ℕ} (v : Worm T) → T.zero ∈ v → Short (suc n) v → Short n (after v)
+short-after [] m s = elim m [ ]
+short-after (T.zero ∷ v) m (cons s) = s
+short-after (V a b c ∷ v) (there m) (cons s) = wk v m s
+  where
+    wk : {n : ℕ} (v : Worm T) → T.zero ∈ v → Short n v → Short n (after v)
+    wk [] m s = elim m [ ]
+    wk (T.zero ∷ v) m (cons s) = short-suc s
+    wk (V a b c ∷ v) (there m) (cons s) = short-suc (wk v m s)
+
+short-before : {n : ℕ} (v : Worm T) → T.zero ∈ v → Short (suc n) v → Short n (before v)
+short-before [] m s = elim m [ ]
+short-before (T.zero ∷ v) m s = nil
+short-before {n = suc n} (V a b c ∷ v) (there m) (cons s) = cons (short-before v m s)
+short-before {n = zero} (V a b c ∷ v) (there m) (cons nil) = elim m [ ]
+
+pub in-shift : (m : T) {x : T} {w : Worm T} → x ∈ w → sub m x ∈ shift m w
+in-shift m here = here
+in-shift m (there k) = there (in-shift m k)
+
+has-zero : (x : T) (w : Worm T) → T.zero ∈ shift (mn x w) (x ∷ w)
+has-zero x w = subst (λ t. t ∈ shift (mn x w) (x ∷ w)) (sub-self (mn x w)) (in-shift (mn x w) (mn-in x w))
+
+enough : (n k : ℕ) (w : Worm T) → Short n w → Short k w → oF n w ≡ oF k w
+unfolding oF
+enough zero zero w s r = refl
+enough zero (suc k) [] s r = refl
+enough zero (suc k) (x ∷ w) s r = elim s [ ]
+enough (suc n) zero [] s r = refl
+enough (suc n) zero (x ∷ w) s r = elim r [ ]
+enough (suc n) (suc k) [] s r = refl
+enough (suc n) (suc k) (x ∷ w) s r =
+    let m = mn x w in
+    let v = shift m (x ∷ w) in
+    let sv = short-shift m (x ∷ w) s in
+    let rv = short-shift m (x ∷ w) r in
+    ap (hyp m) (ap₂ (λ i j. add i (add one j))
+      (enough n k (after v) (short-after v (has-zero x w) sv) (short-after v (has-zero x w) rv))
+      (enough n k (before v) (short-before v (has-zero x w) sv) (short-before v (has-zero x w) rv)))
+
+short-len : (w : Worm T) → Short (len w) w
+short-len [] = nil
+short-len (x ∷ w) = cons (short-len w)
+
+pub o-nil : o [] ≡ T.zero
+unfolding o
+o-nil = refl
+
+-- 計算規則(燃料なし)
+pub o-cons : (x : T) (w : Worm T) → o (x ∷ w) ≡ hyp (mn x w) (glue0 o (shift (mn x w) (x ∷ w)))
+unfolding o oF
+o-cons x w =
+    let m = mn x w in
+    let v = shift m (x ∷ w) in
+    let sv = short-shift m (x ∷ w) (short-len (x ∷ w)) in
+    ap (hyp m) (ap₂ (λ i j. add i (add one j))
+      (enough (len w) (len (after v)) (after v) (short-after v (has-zero x w) sv) (short-len (after v)))
+      (enough (len w) (len (before v)) (before v) (short-before v (has-zero x w) sv) (short-len (before v))))
+
+-- ---------------------------------------------------------------- 正規形
+
+abbrev pub Good : Worm T → Type 0
+Good w = (x : T) → x ∈ w → NF x
+
+pub good-shift : (m : T) (w : Worm T) → Good w → Good (shift m w)
+good-shift m [] g = λ x k. elim k [ ]
+good-shift m (y ∷ w) g = each NF (sub-nf m y (g y here)) (good-shift m w (λ x k. g x (there k)))
+
+good-before : (v : Worm T) → Good v → Good (before v)
+good-before [] g = λ x k. elim k [ ]
+good-before (T.zero ∷ v) g = λ x k. elim k [ ]
+good-before (V a b c ∷ v) g = each NF (g (V a b c) here) (good-before v (λ x k. g x (there k)))
+
+pub good-after : (v : Worm T) → Good v → Good (after v)
+good-after [] g = λ x k. elim k [ ]
+good-after (T.zero ∷ v) g = λ x k. g x (there k)
+good-after (V a b c ∷ v) g = good-after v (λ x k. g x (there k))
+
+one-nf : NF one
+one-nf = (tt, tt, tt, inl h0, tt)
+
+oF-nf : (n : ℕ) (w : Worm T) → Good w → NF (oF n w)
+unfolding oF
+oF-nf zero w g = tt
+oF-nf (suc n) [] g = tt
+oF-nf (suc n) (x ∷ w) g =
+    let m = mn x w in
+    let v = shift m (x ∷ w) in
+    let gv = good-shift m (x ∷ w) g in
+    hyp-nf m (glue0 (oF n) v) (g m (mn-in x w))
+      (add-nf (oF n (after v)) (add one (oF n (before v))) (oF-nf n (after v) (good-after v gv))
+        (add-nf one (oF n (before v)) one-nf (oF-nf n (before v) (good-before v gv))))
+
+pub o-nf : (w : Worm T) → Good w → NF (o w)
+unfolding o
+o-nf w g = oF-nf (len w) w g
+
+-- ---------------------------------------------------------------- o(λ↑A) = e^λ(o(A))
+
+pub hyp-zero : (m : T) → hyp m T.zero ≡ T.zero
+unfolding hyp esub
+hyp-zero T.zero = refl
+hyp-zero (V a b c) = ap (esub _) (hyp-zero c)
+
+shift-shift : (m d : T) (w : Worm T) → NF m → NF d → Good w → ((x : T) → x ∈ w → Le m x × Le (add m d) x)
+    → shift d (shift m w) ≡ shift (add m d) w
+shift-shift m d [] n k g l = refl
+shift-shift m d (x ∷ w) n k g l =
+    ap₂ ◌∷◌ (sub-sub m d x n k (g x here) (l x here).0 (l x here).1)
+      (shift-shift m d w n k (λ y i. g y (there i)) (λ y i. l y (there i)))
+
+from-shift : (m : T) (w : Worm T) (y : T) → y ∈ shift m w → (x : T) × (x ∈ w) × (y ≡ sub m x)
+from-shift m [] y k = elim k [ ]
+from-shift m (z ∷ w) y here = (z, here, refl)
+from-shift m (z ∷ w) y (there k) = let r = from-shift m w y k in (r.0, there r.1, r.2)
+
+-- すべての文字が λ 以上なら o(A) = e^λ(o(λ↓A))
+pub shift-law : (l : T) (w : Worm T) → NF l → Good w → ((x : T) → x ∈ w → Le l x) → o w ≡ hyp l (o (shift l w))
+shift-law l [] n g a = o-nil ∙ sym (ap (hyp l) o-nil ∙ hyp-zero l)
+shift-law l (x ∷ w) n g a =
+    let W = x ∷ w in
+    let m = mn x w in
+    let d = mn (sub l x) (shift l w) in
+    let r = from-shift l W d (mn-in (sub l x) (shift l w)) in
+    let nd : NF d = good-shift l W g d (mn-in (sub l x) (shift l w)) in
+    let back : add l d ≡ r.0 = ap (add l) r.2 ∙ add-sub l r.0 n (g r.0 r.1) (a r.0 r.1) in
+    let low : (y : T) → y ∈ W → Le (add l d) y
+        = λ y k. up y k (mn-le (sub l x) (shift l w) (sub l y) (in-shift l k)) in
+    let e : add l d ≡ m = le-antisym (low m (mn-in x w))
+          (subst (Le m) (sym back) (mn-le x w r.0 r.1)) in
+    o-cons x w
+      ∙ (sym (ap (λ t. hyp t (glue0 o (shift t W))) e)
+        ∙ (hyp-add l d (glue0 o (shift (add l d) W)) n nd
+          ∙ ap (hyp l) (ap (λ v. hyp d (glue0 o v)) (sym (shift-shift l d W n nd g (λ y k. (a y k, low y k))))
+            ∙ sym (o-cons (sub l x) (shift l w)))))
+  where
+    up : (y : T) → y ∈ x ∷ w → Le (mn (sub l x) (shift l w)) (sub l y) → Le (add l (mn (sub l x) (shift l w))) y
+    up y k (inl u) = inl (subst (Lt _) (add-sub l y n (g y k) (a y k)) (add-mono l _ _ u))
+    up y k (inr f) = inr (ap (add l) f ∙ add-sub l y n (g y k) (a y k))
+
+-- ---------------------------------------------------------------- 0 で切る
+
+shift-id : (w : Worm T) → shift T.zero w ≡ w
+unfolding sub
+shift-id [] = refl
+shift-id (x ∷ w) = ap (λ t. x ∷ t) (shift-id w)
+
+abbrev pub NoZero : Worm T → Type 0
+NoZero h = (x : T) → x ∈ h → Lt T.zero x
+
+before-app : (h b : Worm T) → NoZero h → before (h ++ (T.zero ∷ b)) ≡ h
+before-app [] b k = refl
+before-app (T.zero ∷ h) b k = absurd (no-zero (k T.zero here))
+before-app (V i j l ∷ h) b k = ap (λ t. V i j l ∷ t) (before-app h b (λ x m. k x (there m)))
+
+after-app : (h b : Worm T) → NoZero h → after (h ++ (T.zero ∷ b)) ≡ b
+after-app [] b k = refl
+after-app (T.zero ∷ h) b k = absurd (no-zero (k T.zero here))
+after-app (V i j l ∷ h) b k = after-app h b (λ x m. k x (there m))
+
+zero-in : (h b : Worm T) → T.zero ∈ h ++ (T.zero ∷ b)
+zero-in [] b = here
+zero-in (x ∷ h) b = there (zero-in h b)
+
+with-zero : (v : Worm T) → T.zero ∈ v → o v ≡ glue0 o v
+unfolding hyp
+with-zero [] m = elim m [ ]
+with-zero (x ∷ v) m =
+    let e : mn x v ≡ T.zero = le-antisym (mn-le x v T.zero m) (zero-le (mn x v)) in
+    o-cons x v ∙ (ap (λ t. hyp t (glue0 o (shift t (x ∷ v)))) e ∙ ap (glue0 o) (shift-id (x ∷ v)))
+
+pub o-zero : (h b : Worm T) → NoZero h → o (h ++ (T.zero ∷ b)) ≡ add (o b) (add one (o h))
+o-zero h b k =
+    with-zero (h ++ (T.zero ∷ b)) (zero-in h b)
+      ∙ ap₂ (λ i j. add (o i) (add one (o j))) (after-app h b k) (before-app h b k)

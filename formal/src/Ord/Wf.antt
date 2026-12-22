@@ -1,0 +1,91 @@
+-- 整礎性:正規形(実は主項が弱い降順であればよい)の上で Lt は整礎。
+-- φ(a, b) の到達可能性を、a についての帰納法と、その中の b についての帰納法で示す。
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌∙◌
+from wormlab.Ord.Linear use no-zero, same-r
+from wormlab.Ord.Term use EqH, Hd, LeH, Lt, NF, T, V, h1, h2, h3, h4, hd, tl, zero
+
+-- 主項が弱い降順
+abbrev pub Desc : T → Type 0
+Desc zero = Unit {0}
+Desc (V a b c) = Desc a × Desc b × Desc c × LeH c (V a b zero)
+
+pub nf-desc : (x : T) → NF x → Desc x
+nf-desc zero n = tt
+nf-desc (V a b c) n = (nf-desc a n.0, nf-desc b n.1, nf-desc c n.2, n.3)
+
+-- 到達可能:下にある表記がすべて到達可能
+pub data Ac : T → Type 0 where
+  ac : {x : T} → ((y : T) → Desc y → Lt y x → Ac y) → Ac x
+
+pub down : {x : T} → Ac x → (y : T) → Desc y → Lt y x → Ac y
+down (ac f) = f
+
+ac-zero : Ac zero
+ac-zero = ac (λ y d h. absurd (no-zero h))
+
+-- 主項 φ(a, b) より先頭が小さいものがすべて到達可能
+abbrev Low : T → T → Type 0
+Low a b = (z : T) → Desc z → Hd z (V a b zero) → Ac z
+
+-- 先頭が φ(a, b) の表記は、残りの項 c についての帰納法で到達可能
+tail-ac : (a b : T) → Low a b → (c : T) → Ac c → Ac (V a b c)
+tail-ac a b l c (ac f) = ac (λ y d h. go y d h (λ r e u. tail-ac a b l r (f r e u)))
+  where
+    go : (y : T) → Desc y → Lt y (V a b c) → ((r : T) → Desc r → Lt r c → Ac (V a b r)) → Ac y
+    go y d (hd g) k = l y d (same-r y (V a b c) (V a b zero) (refl, refl) g)
+    go (V p q r) d (tl e e' u) k = subst (λ i. Ac (V i q r)) (sym e) (subst (λ j. Ac (V a j r)) (sym e') (k r d.2 u))
+
+all-ac : (a b : T) → Low a b → (c : T) → Desc c → LeH c (V a b zero) → Ac c
+all-ac a b l zero d h = ac-zero
+all-ac a b l (V p q r) d (inl h) = l (V p q r) d h
+all-ac a b l (V p q r) d (inr s) =
+    let r-le : LeH r (V a b zero) = elim d.3 [
+          | inl g ↦ inl (same-r r (V p q zero) (V a b zero) s g)
+          | inr g ↦ inr (eq-r r g) ] in
+    subst (λ i. Ac (V i q r)) (sym s.0) (subst (λ j. Ac (V a j r)) (sym s.1)
+      (tail-ac a b l r (all-ac a b l r d.2 r-le)))
+  where
+    eq-r : (r : T) → EqH r (V p q zero) → EqH r (V a b zero)
+    eq-r zero g = absurd g
+    eq-r (V i j k) g = (g.0 ∙ s.0, g.1 ∙ s.1)
+
+-- φ(a, b) そのもの
+whole : (a b : T) → Low a b → (c : T) → Desc c → LeH c (V a b zero) → Ac (V a b c)
+whole a b l c d h = tail-ac a b l c (all-ac a b l c d h)
+
+-- 本体:z の構造についての帰納法。外側の仮定は fa(a より小さい p では、到達可能な q について Low p q)と
+-- fb(a が同じで、b より小さい q について Low a q)
+low-step : (a b : T) → Desc b → Ac b
+    → ((p : T) → Desc p → Lt p a → (q : T) → Desc q → Ac q → Low p q)
+    → ((q : T) → Desc q → Lt q b → Low a q)
+    → Low a b
+low-step a b db ab fa fb zero d h = ac-zero
+low-step a b db ab fa fb (V p q r) d (h1 u v) =
+    whole p q (fa p d.0 u q d.1 (low-step a b db ab fa fb q d.1 v)) r d.2 d.3
+low-step a b db ab fa fb (V p q r) d (h2 e w) =
+    whole p q (subst (λ i. Low i q) (sym e) (fb q d.1 w)) r d.2 d.3
+low-step a b db ab fa fb (V p q r) d (h3 u w) = down ab (V p q r) d (hd w)
+low-step a b db ab fa fb (V p q r) d (h4 {q = V i j k} u s) =
+    whole p q (λ z dz hz. down ab z dz (hd (same-r z (V p q zero) (V i j k) s hz))) r d.2 d.3
+low-step a b db ab fa fb (V p q r) d (h4 {q = zero} u s) = absurd s
+
+inner : (a : T) → ((p : T) → Desc p → Lt p a → (q : T) → Desc q → Ac q → Low p q)
+    → (b : T) → Desc b → Ac b → Low a b
+inner a fa b db (ac f) = low-step a b db (ac f) fa (λ q dq u. inner a fa q dq (f q dq u))
+
+outer : (a : T) → Ac a → (b : T) → Desc b → Ac b → Low a b
+outer a (ac f) = inner a (λ p dp u. outer p (f p dp u))
+
+pub accessible : (x : T) → Desc x → Ac x
+accessible zero d = ac-zero
+accessible (V a b c) d =
+    whole a b (outer a (accessible a d.0) b d.1 (accessible b d.1)) c d.2 d.3
+
+-- 降順の表記の上の超限帰納法
+pub induction : (P : T → Type 0) → ((x : T) → Desc x → ((y : T) → Desc y → Lt y x → P y) → P x)
+    → (x : T) → Desc x → P x
+induction P f x d = go x d (accessible x d)
+  where
+    go : (x : T) → Desc x → Ac x → P x
+    go x d (ac g) = f x d (λ y e u. go y e (g y e u))

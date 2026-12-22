@@ -1,0 +1,72 @@
+-- Bracket Calculus の導出(仕様)。論文 Def 2.2 = [FDHR22, Def 27](arXiv:2008.13445)。
+-- 規則の名前は論文に合わせた。wormlab の bc.rs では Mon = R3a、Trans = R3b、J = R4。
+from std.Bool use Bool, true
+from wormlab.Bc.Syntax use Cmp, cmp, right, word
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Rc.Syntax use Spf, ⊤, ◌⋏◌, ⟨◌⟩◌
+
+pub data BC : Spf 𝔅 → Spf 𝔅 → Type 0 where
+  Id : {φ : Spf 𝔅} → BC φ φ
+  Top : {φ : Spf 𝔅} → BC φ ⊤
+  ∧E1 : {φ ψ : Spf 𝔅} → BC (φ ⋏ ψ) φ
+  ∧E2 : {φ ψ : Spf 𝔅} → BC (φ ⋏ ψ) ψ
+  ∧I : {φ ψ χ : Spf 𝔅} → BC φ ψ → BC φ χ → BC φ (ψ ⋏ χ)
+  Cut : {φ ψ χ : Spf 𝔅} → BC φ ψ → BC ψ χ → BC φ χ
+  -- 副条件は a ⊢ b(i = false)か a ⊢ ()b(i = true)
+  Mon : {a b : 𝔅} {φ ψ : Spf 𝔅} (i : Bool) → BC φ ψ → BC (word a) (word (right b i))
+      → BC (⟨ a ⟩ φ) (⟨ b ⟩ ψ)
+  Trans : {a b : 𝔅} {φ ψ : Spf 𝔅} (i : Bool) → BC φ ψ → BC (word a) (word (right b i))
+      → BC (⟨ a ⟩ ⟨ b ⟩ φ) (⟨ b ⟩ ψ)
+  J : {a b : 𝔅} {φ ψ : Spf 𝔅} → BC (word a) (word (right b true))
+      → BC (⟨ a ⟩ φ ⋏ ⟨ b ⟩ ψ) (⟨ a ⟩ (φ ⋏ ⟨ b ⟩ ψ))
+
+-- 比較のシーケントの集合と、T_BC
+abbrev pub Theory : Type 1
+Theory = Cmp → Type 0
+
+abbrev pub TBC : Theory
+TBC σ = BC (word σ.src) (word (right σ.tgt σ.strict))
+
+-- b ◁ a、b ⊴ a
+abbrev pub Lt : 𝔅 → 𝔅 → Type 0
+Lt b a = TBC (cmp a b true)
+
+abbrev pub Le : 𝔅 → 𝔅 → Type 0
+Le b a = (i : Bool) × TBC (cmp a b i)
+
+-- 主部の導出:副条件が集合 T に入っている BC の導出。論文の「side conditions belong to T」
+pub data Main (T : Theory) : Spf 𝔅 → Spf 𝔅 → Type 0 where
+  Id : {φ : Spf 𝔅} → Main T φ φ
+  Top : {φ : Spf 𝔅} → Main T φ ⊤
+  ∧E1 : {φ ψ : Spf 𝔅} → Main T (φ ⋏ ψ) φ
+  ∧E2 : {φ ψ : Spf 𝔅} → Main T (φ ⋏ ψ) ψ
+  ∧I : {φ ψ χ : Spf 𝔅} → Main T φ ψ → Main T φ χ → Main T φ (ψ ⋏ χ)
+  Cut : {φ ψ χ : Spf 𝔅} → Main T φ ψ → Main T ψ χ → Main T φ χ
+  Mon : {a b : 𝔅} {φ ψ : Spf 𝔅} (i : Bool) → Main T φ ψ → T (cmp a b i)
+      → Main T (⟨ a ⟩ φ) (⟨ b ⟩ ψ)
+  Trans : {a b : 𝔅} {φ ψ : Spf 𝔅} (i : Bool) → Main T φ ψ → T (cmp a b i)
+      → Main T (⟨ a ⟩ ⟨ b ⟩ φ) (⟨ b ⟩ ψ)
+  J : {a b : 𝔅} {φ ψ : Spf 𝔅} → T (cmp a b true)
+      → Main T (⟨ a ⟩ φ ⋏ ⟨ b ⟩ ψ) (⟨ a ⟩ (φ ⋏ ⟨ b ⟩ ψ))
+
+pub to-main : {φ ψ : Spf 𝔅} → BC φ ψ → Main TBC φ ψ
+to-main Id = Id
+to-main Top = Top
+to-main ∧E1 = ∧E1
+to-main ∧E2 = ∧E2
+to-main (∧I d e) = ∧I (to-main d) (to-main e)
+to-main (Cut d e) = Cut (to-main d) (to-main e)
+to-main (Mon i d s) = Mon i (to-main d) s
+to-main (Trans i d s) = Trans i (to-main d) s
+to-main (J s) = J s
+
+pub from-main : {φ ψ : Spf 𝔅} → Main TBC φ ψ → BC φ ψ
+from-main Id = Id
+from-main Top = Top
+from-main ∧E1 = ∧E1
+from-main ∧E2 = ∧E2
+from-main (∧I d e) = ∧I (from-main d) (from-main e)
+from-main (Cut d e) = Cut (from-main d) (from-main e)
+from-main (Mon i d s) = Mon i (from-main d) s
+from-main (Trans i d s) = Trans i (from-main d) s
+from-main (J s) = J s

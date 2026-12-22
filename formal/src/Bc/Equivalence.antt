@@ -1,0 +1,252 @@
+-- BC と RC_Λ の同値、BC の番号の線形性。論文 §6.3(Thm 6.11・Lemma 6.12・Theorem B)。
+-- 前半は任意の O : WordOrder で、最後の節は O := order(Bc.Lambda)で述べる。
+-- 論文は (⇐) で、𝔅 の上の T_RC-フレームから Λ の上のフレームを R_[a] := R_a で作る。単調性 m < n ⇒ R_n ⊆ R_m に、
+-- 番号 m の代表の語が要る。WordOrder は [·] の全射性を含まず、商でも「代表がある」だけで選べない。ここでは降ろさずに、Rc.Transport と同じ作り方をする:
+--   点は同じで、辺 x R_m y は「ψ の部分式 ⟨l⟩β の真偽が、番号 [l] と m の大小のとおりに移る」こと。
+--   これは Λ のどの元 m でも定まり、φ の真は上がり、ψ の真は下りる(lift・drop)。
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Path use refl, subst, sym, ◌≡◌
+from wormlab.Bc.Canon use Canon
+from wormlab.Bc.Derivation use BC, Le, Lt, Main, TBC, Theory, from-main
+from wormlab.Bc.Frame use IsBC, IsT, Ψ
+from wormlab.Bc.Lambda use order
+from wormlab.Bc.Order use WordOrder
+from wormlab.Bc.Syntax use Cmp, cmp, right, word
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Bc.Letters use tr-irrefl, tr-no-both
+from wormlab.Rc.Complete use dec
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Kripke use Forces, Frame, IsRC, Validates, Valuation, sound
+from wormlab.Rc.Syntax use Spf, atom, rename, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Rc.Transport use Part
+
+-- 副条件について単調
+pub main-mono : {T T' : Theory} → ((σ : Cmp) → T σ → T' σ) → {φ ψ : Spf 𝔅} → Main T φ ψ → Main T' φ ψ
+main-mono h Main.Id = Main.Id
+main-mono h Main.Top = Main.Top
+main-mono h Main.∧E1 = Main.∧E1
+main-mono h Main.∧E2 = Main.∧E2
+main-mono h (Main.∧I d e) = Main.∧I (main-mono h d) (main-mono h e)
+main-mono h (Main.Cut d e) = Main.Cut (main-mono h d) (main-mono h e)
+main-mono h (Main.Mon {a} {b} i d s) = Main.Mon i (main-mono h d) (h (cmp a b i) s)
+main-mono h (Main.Trans {a} {b} i d s) = Main.Trans i (main-mono h d) (h (cmp a b i) s)
+main-mono h (Main.J {a} {b} s) = Main.J (h (cmp a b true) s)
+
+-- T-フレームは T について反変
+pub isT-anti : {T T' : Theory} → ((σ : Cmp) → T' σ → T σ) → (F : Frame 𝔅) → IsT T F → IsT T' F
+isT-anti h F t = record {
+  incl = λ a b i s. t.incl a b i (h (cmp a b i) s);
+  comp = λ a b i s. t.comp a b i (h (cmp a b i) s);
+  c2 = λ a b s. t.c2 a b (h (cmp a b true) s) }
+
+mod _ (O : WordOrder) where
+  -- φ^τ
+  abbrev pub τ : Spf 𝔅 → Spf O.Λ
+  τ φ = rename O.cls φ
+
+  abbrev pub zeroΛ : O.Λ
+  zeroΛ = O.cls 𝔅.⊤
+
+  -- 論文 §6.3 の T_RC
+  abbrev pub TRC : Theory
+  TRC σ = Der O.lt (τ (word σ.src)) (τ (word (right σ.tgt σ.strict)))
+
+  abbrev pub Leq : O.Λ → O.Λ → Type 0
+  Leq m n = (m ≡ n) ⊎ O.lt m n
+
+  leq-lt : (l m n : O.Λ) → Leq l m → O.lt m n → O.lt l n
+  leq-lt l m n (inl p) h = subst (λ k. O.lt k n) (sym p) h
+  leq-lt l m n (inr q) h = O.linear.trans l m n q h
+
+  -- 副条件の読み替え:a^τ ⊢ b^τ か a^τ ⊢ ⟨0⟩b^τ なら [b] ≤ [a]。論文 Thm 6.11 (⇒) の要
+  pub side : (a b : 𝔅) (i : Bool) → TRC (cmp a b i) → Leq (O.cls b) (O.cls a)
+  side a b true d = inr ((O.star a b).1 d)
+  side a b false d = go (O.linear.tri (O.cls b) (O.cls a))
+    where
+      go : O.lt (O.cls b) (O.cls a) ⊎ ((O.cls b ≡ O.cls a) ⊎ O.lt (O.cls a) (O.cls b))
+          → Leq (O.cls b) (O.cls a)
+      go (inl h) = inr h
+      go (inr (inl p)) = inl p
+      go (inr (inr h)) = absurd (tr-no-both O.linear O.cls b a zeroΛ ((O.star b a).0 h) d)
+
+  -- その逆
+  pub side-back : (a b : 𝔅) → Leq (O.cls b) (O.cls a) → (i : Bool) × TRC (cmp a b i)
+  side-back a b (inl p) = (false, ((O.same a b).0 (sym p)).0)
+  side-back a b (inr h) = (true, (O.star a b).0 h)
+
+  leq-mono : (m n : O.Λ) (α : Spf O.Λ) → Leq m n → Der O.lt (⟨ n ⟩ α) (⟨ m ⟩ α)
+  leq-mono m n α (inl p) = subst (λ k. Der O.lt (⟨ k ⟩ α) (⟨ m ⟩ α)) p Der.Id
+  leq-mono m n α (inr h) = Der.Mono h
+
+  -- 論文 Thm 6.11 (⇒)
+  pub to-rc : (φ ψ : Spf 𝔅) → BC φ ψ → Der O.lt (τ φ) (τ ψ)
+  to-rc _ _ BC.Id = Der.Id
+  to-rc _ _ BC.Top = Der.Top
+  to-rc _ _ BC.∧E1 = Der.∧E1
+  to-rc _ _ BC.∧E2 = Der.∧E2
+  to-rc _ _ (BC.∧I d e) = Der.∧I (to-rc _ _ d) (to-rc _ _ e)
+  to-rc _ _ (BC.Cut d e) = Der.Cut (to-rc _ _ d) (to-rc _ _ e)
+  to-rc _ _ (BC.Mon {a} {b} {φ} {ψ} i d s) =
+      Der.Cut (Der.Nec (to-rc φ ψ d))
+        (leq-mono (O.cls b) (O.cls a) (τ ψ) (side a b i (to-rc (word a) (word (right b i)) s)))
+  to-rc _ _ (BC.Trans {a} {b} {φ} {ψ} i d s) =
+      Der.Cut (leq-mono (O.cls b) (O.cls a) (τ (⟨ b ⟩ φ)) (side a b i (to-rc (word a) (word (right b i)) s)))
+        (Der.Cut Der.Four (Der.Nec (to-rc φ ψ d)))
+  to-rc _ _ (BC.J {a} {b} s) = Der.J ((O.star a b).1 (to-rc (word a) (word (right b true)) s))
+
+  -- 論文 Lemma 6.12 の形を変えたもの:T_RC-フレームでは、RC_Λ で導けるシーケントが(番号が 𝔅 のまま)妥当
+  mod _ (F : Frame 𝔅) (t : IsT TRC F) (V : Valuation F) (φ ψ : Spf 𝔅) where
+    abbrev T : F.World → Spf 𝔅 → Type 0
+    T x β = Forces F V x β
+
+    abbrev frame : Frame O.Λ
+    frame = record {
+      World = F.World;
+      Rel = λ m x y. (l : 𝔅) (β : Spf 𝔅) → Part l β ψ
+        → (Leq (O.cls l) m → T y β ⊎ T y (⟨ l ⟩ β) → T x (⟨ l ⟩ β))
+          × (O.lt (O.cls l) m → T x (⟨ l ⟩ β) → T y (⟨ l ⟩ β)) }
+
+    frame-rc : IsRC O.lt frame
+    frame-rc = record {
+      trans = λ n x y z h k l β p.
+        (λ q s. (h l β p).0 q (inr ((k l β p).0 q s)), λ q s. (k l β p).1 q ((h l β p).1 q s));
+      mono = λ m n x y r h l β p.
+        (λ q s. (h l β p).0 (inr (leq-lt (O.cls l) m n q r)) s,
+          λ q s. (h l β p).1 (O.linear.trans (O.cls l) m n q r) s);
+      j = λ m n x y z r h k l β p.
+        (λ q s. (h l β p).1 (leq-lt (O.cls l) m n q r) ((k l β p).0 q s),
+          λ q s. (k l β p).1 q ((h l β p).0 (inr (O.linear.trans (O.cls l) m n q r)) (inr s))) }
+
+    -- F の番号 k の辺は、新しいフレームの番号 [k] の辺。(C1)・(C2) を使うのはここだけ
+    edge : (k : 𝔅) (x y : F.World) → F.Rel k x y → frame.Rel (O.cls k) x y
+    edge k x y r l β p = (up, down)
+      where
+        up : Leq (O.cls l) (O.cls k) → T y β ⊎ T y (⟨ l ⟩ β) → T x (⟨ l ⟩ β)
+        up q (inl s) = let b : (i : Bool) × TRC (cmp k l i) = side-back k l q in
+            (y, t.incl k l b.0 b.1 x y r, s)
+        up q (inr s) = let b : (i : Bool) × TRC (cmp k l i) = side-back k l q in
+            (s.0, t.comp k l b.0 b.1 x y s.0 r s.1, s.2)
+
+        down : O.lt (O.cls l) (O.cls k) → T x (⟨ l ⟩ β) → T y (⟨ l ⟩ β)
+        down q s = (s.0, t.c2 k l ((O.star k l).0 q) x y s.0 r s.1, s.2)
+
+    lift : (α : Spf 𝔅) (x : F.World) → T x α → Forces frame V x (τ α)
+    lift ⊤ x s = tt
+    lift (atom p) x s = s
+    lift (α ⋏ β) x s = (lift α x s.0, lift β x s.1)
+    lift (⟨ k ⟩ α) x s = (s.0, edge k x s.0 s.1, lift α s.0 s.2)
+
+    drop : (α : Spf 𝔅) → ((l : 𝔅) (β : Spf 𝔅) → Part l β α → Part l β ψ) → (x : F.World)
+        → Forces frame V x (τ α) → T x α
+    drop ⊤ i x s = tt
+    drop (atom p) i x s = s
+    drop (α ⋏ β) i x s =
+        (drop α (λ l γ p. i l γ (Part.left p)) x s.0, drop β (λ l γ p. i l γ (Part.right p)) x s.1)
+    drop (⟨ k ⟩ α) i x s =
+        (s.1 k α (i k α Part.here)).0 (inl refl) (inl (drop α (λ l γ p. i l γ (Part.under p)) s.0 s.2))
+
+  pub validates-rc : (F : Frame 𝔅) → IsT TRC F → (φ ψ : Spf 𝔅) → Der O.lt (τ φ) (τ ψ) → Validates F φ ψ
+  validates-rc F t φ ψ d V x s =
+      drop F t V φ ψ ψ (λ l β p. p) x
+        (sound (frame F t V φ ψ) (frame-rc F t V φ ψ) d V x (lift F t V φ ψ φ x s))
+
+  -- T_RC ⊆ Ψ(T_RC)
+  pub rc-post : (σ : Cmp) → TRC σ → Ψ TRC σ
+  rc-post σ d F t = validates-rc F t (word σ.src) (word (right σ.tgt σ.strict)) d
+
+-- BC の側だけで言えること(ほかの定理を仮定しない)
+-- ◁ の非反射性:論文 Theorem B の一部。(⇒) と RC の非反射性だけから出る
+pub lt-irrefl : (a : 𝔅) → ¬ (Lt a a)
+lt-irrefl a h = tr-irrefl order.linear order.cls a (zeroΛ order) (to-rc order (word a) (word (right a true)) h)
+
+-- b ◁ a なら b ⊢ a ではない
+pub lt-no-both : (a b : 𝔅) → Lt b a → ¬ (BC (word b) (word a))
+lt-no-both a b h d =
+    tr-no-both order.linear order.cls a b (zeroΛ order) (to-rc order (word a) (word (right b true)) h)
+      (to-rc order (word b) (word a) d)
+
+-- ()()a ⊢ ()a、a ⊢ b なら ()a ⊢ ()b
+pub nec0 : {φ ψ : Spf 𝔅} → BC φ ψ → BC (⟨ 𝔅.⊤ ⟩ φ) (⟨ 𝔅.⊤ ⟩ ψ)
+nec0 d = BC.Mon false d BC.Id
+
+pub four0 : {φ : Spf 𝔅} → BC (⟨ 𝔅.⊤ ⟩ ⟨ 𝔅.⊤ ⟩ φ) (⟨ 𝔅.⊤ ⟩ φ)
+four0 = BC.Trans false BC.Id BC.Id
+
+-- ◁ の推移性
+pub lt-trans : (a b d : 𝔅) → Lt a b → Lt b d → Lt a d
+lt-trans a b d p q = BC.Cut q (BC.Cut (nec0 p) four0)
+
+-- ほかの節の定理を仮定する部分。unique は「T ⊆ Ψ(T) なら T ⊆ T_BC」(一意性の節の定理)、canon は Bc.Canon
+mod _ (O : WordOrder)
+    (bc-to-tbc : (F : Frame 𝔅) → IsBC F → IsT TBC F)
+    (canon : (φ ψ : Spf 𝔅) → Canon φ ψ)
+    (unique : (T : Theory) → ((σ : Cmp) → T σ → Ψ T σ) → (σ : Cmp) → T σ → TBC σ) where
+  -- 比較のシーケントについての (⇐):余帰納法
+  pub trc-to-tbc : (σ : Cmp) → TRC O σ → TBC σ
+  trc-to-tbc = unique (TRC O) (rc-post O)
+
+  -- 論文 Thm 6.11 (⇐)
+  pub from-rc : (φ ψ : Spf 𝔅) → Der O.lt (τ O φ) (τ O ψ) → BC φ ψ
+  from-rc φ ψ d =
+      let k : Canon φ ψ = canon φ ψ in
+      from-main (main-mono (λ σ s. s.0) (k.back
+        (validates-rc O k.frame (isT-anti trc-to-tbc k.frame (bc-to-tbc k.frame k.isBC)) φ ψ d
+          k.val k.root k.forces)))
+
+  -- 論文 Thm 6.11
+  pub bc-iff-rc : (φ ψ : Spf 𝔅) → BC φ ψ ↔ Der O.lt (τ O φ) (τ O ψ)
+  bc-iff-rc φ ψ = (to-rc O φ ψ, from-rc φ ψ)
+
+  -- 論文 Theorem B:b ◁ a ⟺ [b] < [a]、a と b が同値 ⟺ [a] = [b]
+  pub lt-iff : (a b : 𝔅) → Lt b a ↔ O.lt (O.cls b) (O.cls a)
+  lt-iff a b = (λ h. (O.star a b).1 (to-rc O (word a) (word (right b true)) h),
+      λ h. from-rc (word a) (word (right b true)) ((O.star a b).0 h))
+
+  pub eq-iff : (a b : 𝔅) → (BC (word a) (word b) × BC (word b) (word a)) ↔ (O.cls a ≡ O.cls b)
+  eq-iff a b = (λ h. (O.same a b).1 (to-rc O (word a) (word b) h.0, to-rc O (word b) (word a) h.1),
+      λ e. (from-rc (word a) (word b) ((O.same a b).0 e).0, from-rc (word b) (word a) ((O.same a b).0 e).1))
+
+  pub theorem-b : (a b : 𝔅) → (Lt b a ↔ O.lt (O.cls b) (O.cls a))
+      × ((BC (word a) (word b) × BC (word b) (word a)) ↔ (O.cls a ≡ O.cls b))
+  theorem-b a b = (lt-iff a b, eq-iff a b)
+
+  -- 三分律。どれか 1 つだけであることは lt-irrefl・lt-trans・lt-no-both
+  pub lt-tri : (a b : 𝔅) → Lt b a ⊎ ((BC (word a) (word b) × BC (word b) (word a)) ⊎ Lt a b)
+  lt-tri a b = go (O.linear.tri (O.cls b) (O.cls a))
+    where
+      go : O.lt (O.cls b) (O.cls a) ⊎ ((O.cls b ≡ O.cls a) ⊎ O.lt (O.cls a) (O.cls b))
+          → Lt b a ⊎ ((BC (word a) (word b) × BC (word b) (word a)) ⊎ Lt a b)
+      go (inl h) = inl ((lt-iff a b).1 h)
+      go (inr (inl p)) = inr (inl ((eq-iff a b).1 (sym p)))
+      go (inr (inr h)) = inr (inr ((lt-iff b a).1 h))
+
+  -- 比較不能 = 互いに導ける
+  pub incomparable : (a b : 𝔅) → ((¬ Lt b a) × (¬ Lt a b)) ↔ (BC (word a) (word b) × BC (word b) (word a))
+  incomparable a b = (λ n. go n (lt-tri a b), λ e. (λ h. lt-no-both a b h e.1, λ h. lt-no-both b a h e.0))
+    where
+      go : (¬ Lt b a) × (¬ Lt a b)
+          → Lt b a ⊎ ((BC (word a) (word b) × BC (word b) (word a)) ⊎ Lt a b)
+          → BC (word a) (word b) × BC (word b) (word a)
+      go n (inl h) = absurd (n.0 h)
+      go n (inr (inl e)) = e
+      go n (inr (inr h)) = absurd (n.1 h)
+
+  -- b ⊴ a ⟺ b ◁ a または a と b が同値
+  pub le-iff : (a b : 𝔅) → Le b a ↔ (Lt b a ⊎ (BC (word a) (word b) × BC (word b) (word a)))
+  le-iff a b = (λ h. go h.0 h.1, λ s. elim s [ inl h ↦ (true, h) | inr e ↦ (false, e.0) ])
+    where
+      go : (i : Bool) → TBC (cmp a b i) → Lt b a ⊎ (BC (word a) (word b) × BC (word b) (word a))
+      go true h = inl h
+      go false h = elim (lt-tri a b) [
+        | inl p ↦ inl p
+        | inr (inl e) ↦ inr e
+        | inr (inr q) ↦ absurd (lt-no-both b a q h)
+      ]
+
+  -- BC の決定可能性
+  pub dec-bc : (φ ψ : Spf 𝔅) → Dec (BC φ ψ)
+  dec-bc φ ψ = elim (dec O.linear (τ O φ) (τ O ψ)) [
+    | yes d ↦ yes (from-rc φ ψ d)
+    | no n ↦ no λ d. n (to-rc O φ ψ d)
+  ]

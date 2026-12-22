@@ -1,0 +1,218 @@
+-- 式 a を有限の木と見る:点は a の中の ⟨k⟩ の出現と根、辺は「⟨k⟩c が点 x の連言の因子」のとき x から c の点へ。
+-- 各点 x に理論 Th x(x で成り立つと導ける式の全体)を上から下へ割り当てる:
+--   根の理論は { β | a ⊢ β }、辺 x →k c の先の理論は { β | c ∧ γ ⊢ β, γ ∈ Th x は ⟨m⟩δ (m < k) の連言 }。
+-- J により ⟨k⟩(c ∧ γ) ∈ Th x なので、辺に沿って UP(下から上)と DOWN(上から下)が成り立つ。
+-- [Bek14, §4] の完全性の証明の、木による有限版。
+from std.HLevel use Discrete
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use ℕ
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+use std.Sum
+from wormlab.Rc.Derivation use Cut, Der, Four, Id, J, Mono, Nec, Top, ∧E1, ∧E2, ∧I
+from wormlab.Rc.Finite use in-left, in-map, in-right, in-split, ◌∈◌
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+
+-- 根でない点
+abbrev pub Sub : {Λ : Type 0} → Spf Λ → Type 0
+Sub ⊤ = ⊥
+Sub (atom p) = ⊥
+Sub (a ⋏ b) = Sub a ⊎ Sub b
+Sub (⟨ k ⟩ c) = Unit {0} ⊎ Sub c
+
+-- 点の全体(inl tt が根)
+abbrev pub Node : {Λ : Type 0} → Spf Λ → Type 0
+Node a = Unit {0} ⊎ Sub a
+
+unfoldable pub unit-discrete : Discrete (Unit {0})
+unit-discrete x y = yes refl
+
+unfoldable pub sub-discrete : {Λ : Type 0} (a : Spf Λ) → Discrete (Sub a)
+sub-discrete ⊤ x y = absurd x
+sub-discrete (atom p) x y = absurd x
+sub-discrete (a ⋏ b) x y = std.Sum.discrete (sub-discrete a) (sub-discrete b) x y
+sub-discrete (⟨ k ⟩ c) x y = std.Sum.discrete unit-discrete (sub-discrete c) x y
+
+unfoldable pub node-discrete : {Λ : Type 0} (a : Spf Λ) → Discrete (Node a)
+node-discrete a = std.Sum.discrete unit-discrete (sub-discrete a)
+
+abbrev pub subs : {Λ : Type 0} (a : Spf Λ) → List (Sub a)
+subs ⊤ = []
+subs (atom p) = []
+subs (a ⋏ b) = map inl (subs a) ++ map inr (subs b)
+subs (⟨ k ⟩ c) = inl tt ∷ map inr (subs c)
+
+abbrev pub nodes : {Λ : Type 0} (a : Spf Λ) → List (Node a)
+nodes a = inl tt ∷ map inr (subs a)
+
+subs-all : {Λ : Type 0} (a : Spf Λ) (x : Sub a) → x ∈ subs a
+subs-all ⊤ x = absurd x
+subs-all (atom p) x = absurd x
+subs-all (a ⋏ b) (inl x) =
+    in-left (inl x) (map inl (subs a)) (map inr (subs b)) (in-map inl x (subs a) (subs-all a x))
+subs-all (a ⋏ b) (inr x) =
+    in-right (inr x) (map inl (subs a)) (map inr (subs b)) (in-map inr x (subs b) (subs-all b x))
+subs-all (⟨ k ⟩ c) (inl u) = inl refl
+subs-all (⟨ k ⟩ c) (inr x) = inr (in-map inr x (subs c) (subs-all c x))
+
+pub nodes-all : {Λ : Type 0} (a : Spf Λ) (x : Node a) → x ∈ nodes a
+nodes-all a (inl u) = inl refl
+nodes-all a (inr x) = inr (in-map inr x (subs a) (subs-all a x))
+
+-- 辺(元, 番号, 先)と、点の因子である変数。a を点 x の因子とし、a の中の点は e で全体の点に写す
+mod _ {Λ W : Type 0} where
+  abbrev pub edges : (a : Spf Λ) → W → (Sub a → W) → List (W × Λ × W)
+  edges ⊤ x e = []
+  edges (atom p) x e = []
+  edges (a ⋏ b) x e = edges a x (λ n. e (inl n)) ++ edges b x λ n. e (inr n)
+  edges (⟨ k ⟩ c) x e = (x, k, e (inl tt)) ∷ edges c (e (inl tt)) λ n. e (inr n)
+
+  abbrev pub atoms : (a : Spf Λ) → W → (Sub a → W) → List (W × ℕ)
+  atoms ⊤ x e = []
+  atoms (atom p) x e = [ (x, p) ]
+  atoms (a ⋏ b) x e = atoms a x (λ n. e (inl n)) ++ atoms b x λ n. e (inr n)
+  atoms (⟨ k ⟩ c) x e = atoms c (e (inl tt)) λ n. e (inr n)
+
+-- l ≤ k
+abbrev pub Le : {Λ : Type 0} (lt : Λ → Λ → Type 0) → Λ → Λ → Type 0
+Le lt l k = (l ≡ k) ⊎ lt l k
+
+mod _ {Λ : Type 0} (lt : Λ → Λ → Type 0) where
+  -- 導出で閉じた式の集まり
+  pub record Theory (T : Spf Λ → Type 0) : Type 0 where
+    pub cl : (β γ : Spf Λ) → T β → Der lt β γ → T γ
+    pub top : T ⊤
+    pub conj : (β γ : Spf Λ) → T β → T γ → T (β ⋏ γ)
+
+  -- γ は ⟨m⟩δ (m < k) の連言
+  abbrev pub Low : Λ → Spf Λ → Type 0
+  Low k ⊤ = Unit {0}
+  Low k (atom p) = ⊥
+  Low k (γ ⋏ δ) = Low k γ × Low k δ
+  Low k (⟨ m ⟩ δ) = lt m k
+
+  -- J のくり返し
+  pub j-low : (k : Λ) (c γ : Spf Λ) → Low k γ → Der lt (⟨ k ⟩ c ⋏ γ) (⟨ k ⟩ (c ⋏ γ))
+  j-low k c ⊤ h = Cut ∧E1 (Nec (∧I Id Top))
+  j-low k c (atom p) h = absurd h
+  j-low k c (γ ⋏ δ) h =
+      Cut (∧I (Cut (∧I ∧E1 (Cut ∧E2 ∧E1)) (j-low k c γ h.0)) (Cut ∧E2 ∧E2))
+        (Cut (j-low k (c ⋏ γ) δ h.1) (Nec (∧I (Cut ∧E1 ∧E1) (∧I (Cut ∧E1 ∧E2) ∧E2))))
+  j-low k c (⟨ m ⟩ δ) h = J h
+
+  -- 理論 T の点から辺 k で出た、c の点の理論
+  abbrev pub Kid : Λ → Spf Λ → (Spf Λ → Type 0) → Spf Λ → Type 0
+  Kid k c T β = (γ : Spf Λ) × Low k γ × T γ × Der lt (c ⋏ γ) β
+
+  kid-theory : (k : Λ) (c : Spf Λ) (T : Spf Λ → Type 0) → Theory T → Theory (Kid k c T)
+  kid-theory k c T t = record {
+    cl = λ β γ h d. (h.0, h.1, h.2, Cut h.3 d);
+    top = (⊤, tt, t.top, Top);
+    conj = λ β γ g h. (g.0 ⋏ h.0, (g.1, h.1), t.conj g.0 h.0 g.2 h.2,
+        ∧I (Cut (∧I ∧E1 (Cut ∧E2 ∧E1)) g.3) (Cut (∧I ∧E1 (Cut ∧E2 ∧E2)) h.3));
+  }
+
+  -- a を因子とする点の理論が T のときの、a の中の点の理論
+  abbrev pub SubTh : (a : Spf Λ) → (Spf Λ → Type 0) → Sub a → Spf Λ → Type 0
+  SubTh ⊤ T n = absurd n
+  SubTh (atom p) T n = absurd n
+  SubTh (a ⋏ b) T (inl n) = SubTh a T n
+  SubTh (a ⋏ b) T (inr n) = SubTh b T n
+  SubTh (⟨ k ⟩ c) T (inl u) = Kid k c T
+  SubTh (⟨ k ⟩ c) T (inr n) = SubTh c (Kid k c T) n
+
+  sub-theory : (a : Spf Λ) (T : Spf Λ → Type 0) → Theory T → (n : Sub a) → Theory (SubTh a T n)
+  sub-theory ⊤ T t n = absurd n
+  sub-theory (atom p) T t n = absurd n
+  sub-theory (a ⋏ b) T t (inl n) = sub-theory a T t n
+  sub-theory (a ⋏ b) T t (inr n) = sub-theory b T t n
+  sub-theory (⟨ k ⟩ c) T t (inl u) = kid-theory k c T t
+  sub-theory (⟨ k ⟩ c) T t (inr n) = sub-theory c (Kid k c T) (kid-theory k c T t) n
+
+  abbrev pub Th : (a : Spf Λ) → Node a → Spf Λ → Type 0
+  Th a (inl u) = Der lt a
+  Th a (inr n) = SubTh a (Der lt a) n
+
+  pub th-theory : (a : Spf Λ) (x : Node a) → Theory (Th a x)
+  th-theory a (inl u) = record { cl = λ β γ d e. Cut d e; top = Top; conj = λ β γ d e. ∧I d e }
+  th-theory a (inr n) =
+      sub-theory a (Der lt a)
+        (record { cl = λ β γ d e. Cut d e; top = Top; conj = λ β γ d e. ∧I d e }) n
+
+  -- 辺に沿った局所規則
+  pub record Up-down (T U : Spf Λ → Type 0) (k : Λ) : Type 0 where
+    pub up : (l : Λ) (β : Spf Λ) → Le lt l k → (U β ⊎ U (⟨ l ⟩ β)) → T (⟨ l ⟩ β)
+    pub down : (l : Λ) (β : Spf Λ) → lt l k → T (⟨ l ⟩ β) → U (⟨ l ⟩ β)
+
+  lower : (l k : Λ) (β : Spf Λ) → Le lt l k → Der lt (⟨ k ⟩ β) (⟨ l ⟩ β)
+  lower l k β (inl p) = subst (λ m. Der lt (⟨ m ⟩ β) (⟨ l ⟩ β)) p Id
+  lower l k β (inr h) = Mono h
+
+  kid-up-down :
+      (k : Λ) (c : Spf Λ) (T : Spf Λ → Type 0) → Theory T → T (⟨ k ⟩ c) → Up-down T (Kid k c T) k
+  kid-up-down k c T t h = record {
+    up = λ l β q s. elim s [
+      | inl g ↦ t.cl (⟨ k ⟩ β) (⟨ l ⟩ β) (lift β g) (lower l k β q)
+      | inr g ↦ t.cl (⟨ k ⟩ ⟨ l ⟩ β) (⟨ l ⟩ β) (lift (⟨ l ⟩ β) g) (Cut (lower l k (⟨ l ⟩ β) q) Four)
+    ];
+    down = λ l β q g. (⟨ l ⟩ β, q, g, ∧E2);
+  }
+    where
+      lift : (β : Spf Λ) → Kid k c T β → T (⟨ k ⟩ β)
+      lift β g =
+          t.cl (⟨ k ⟩ c ⋏ g.0) (⟨ k ⟩ β) (t.conj (⟨ k ⟩ c) g.0 h g.2)
+            (Cut (j-low k c g.0 g.1) (Nec g.3))
+
+  mod _ {W : Type 0} (Q : W → Spf Λ → Type 0) (thy : (x : W) → Theory (Q x)) where
+    -- 点への理論の割り当て Q が SubTh と一致すれば、すべての辺で局所規則が成り立つ
+    edges-ok : (a : Spf Λ) (x : W) (e : Sub a → W)
+        → Q x a
+        → ((n : Sub a) → Q (e n) ≡ SubTh a (Q x) n)
+        → (t : W × Λ × W) → t ∈ edges a x e
+        → Up-down (Q t.0) (Q t.2) t.1
+    edges-ok ⊤ x e h f t i = absurd i
+    edges-ok (atom p) x e h f t i = absurd i
+    edges-ok (a ⋏ b) x e h f t i =
+        elim (in-split (edges a x λ n. e (inl n)) (edges b x λ n. e (inr n)) t i) [
+          | inl j ↦ edges-ok a x (λ n. e (inl n)) ((thy x).cl (a ⋏ b) a h ∧E1) (λ n. f (inl n)) t j
+          | inr j ↦ edges-ok b x (λ n. e (inr n)) ((thy x).cl (a ⋏ b) b h ∧E2) (λ n. f (inr n)) t j
+        ]
+    edges-ok (⟨ k ⟩ c) x e h f t (inl p) =
+        subst (λ (s : W × Λ × W). Up-down (Q s.0) (Q s.2) s.1) (sym p)
+          (subst (λ (U : Spf Λ → Type 0). Up-down (Q x) U k) (sym (f (inl tt)))
+            (kid-up-down k c (Q x) (thy x) h))
+    edges-ok (⟨ k ⟩ c) x e h f t (inr i) =
+        edges-ok c (e (inl tt)) (λ n. e (inr n))
+          (subst (λ (U : Spf Λ → Type 0). U c) (sym (f (inl tt))) (⊤, tt, (thy x).top, ∧E1))
+          (λ n. f (inr n) ∙ ap (λ (U : Spf Λ → Type 0). SubTh c U n) (sym (f (inl tt)))) t i
+
+    atoms-ok : (a : Spf Λ) (x : W) (e : Sub a → W)
+        → Q x a
+        → ((n : Sub a) → Q (e n) ≡ SubTh a (Q x) n)
+        → (t : W × ℕ) → t ∈ atoms a x e
+        → Q t.0 (atom t.1)
+    atoms-ok ⊤ x e h f t i = absurd i
+    atoms-ok (atom p) x e h f t (inl q) = subst (λ (s : W × ℕ). Q s.0 (atom s.1)) (sym q) h
+    atoms-ok (atom p) x e h f t (inr i) = absurd i
+    atoms-ok (a ⋏ b) x e h f t i =
+        elim (in-split (atoms a x λ n. e (inl n)) (atoms b x λ n. e (inr n)) t i) [
+          | inl j ↦ atoms-ok a x (λ n. e (inl n)) ((thy x).cl (a ⋏ b) a h ∧E1) (λ n. f (inl n)) t j
+          | inr j ↦ atoms-ok b x (λ n. e (inr n)) ((thy x).cl (a ⋏ b) b h ∧E2) (λ n. f (inr n)) t j
+        ]
+    atoms-ok (⟨ k ⟩ c) x e h f t i =
+        atoms-ok c (e (inl tt)) (λ n. e (inr n))
+          (subst (λ (U : Spf Λ → Type 0). U c) (sym (f (inl tt))) (⊤, tt, (thy x).top, ∧E1))
+          (λ n. f (inr n) ∙ ap (λ (U : Spf Λ → Type 0). SubTh c U n) (sym (f (inl tt)))) t i
+
+  abbrev pub tree-edges : (a : Spf Λ) → List (Node a × Λ × Node a)
+  tree-edges a = edges a (inl tt) inr
+
+  abbrev pub tree-atoms : (a : Spf Λ) → List (Node a × ℕ)
+  tree-atoms a = atoms a (inl tt) inr
+
+  pub th-edges :
+      (a : Spf Λ) (t : Node a × Λ × Node a) → t ∈ tree-edges a → Up-down (Th a t.0) (Th a t.2) t.1
+  th-edges a = edges-ok (Th a) (th-theory a) a (inl tt) inr Id λ n. refl
+
+  pub th-atoms : (a : Spf Λ) (t : Node a × ℕ) → t ∈ tree-atoms a → Th a t.0 (atom t.1)
+  th-atoms a = atoms-ok (Th a) (th-theory a) a (inl tt) inr Id λ n. refl

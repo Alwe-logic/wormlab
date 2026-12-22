@@ -1,0 +1,160 @@
+-- BWC の導出の検査器。枠は Cert、ここにあるのは 1 行の検査とその正しさだけ。
+from std.Bool use Bool, false, false≢true, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Nat use ℕ
+from std.Option use Option, none, some
+from std.Path use ap₂, refl, subst, subst₂, sym, ◌≡◌
+from wormlab.Bwc.Derivation use A1, A2, A3<, A3≤, Cut, Nec, R3, ◌⊢◌
+from wormlab.Bwc.Syntax use eqb, here, there, ⊤, ⟨◌⟩◌, 𝔅, ◌∈◌, ◌⋅◌
+from wormlab.Cert use Ok, Ok?, System, and-left, and-right, get, get-ok, guard, guard-ok
+
+pub data Line : Type 0 where
+  a1 : 𝔅 → Line                      -- a ⊢ ⊤
+  a2 : 𝔅 → 𝔅 → Line                  -- (x)(x)c ⊢ (x)c
+  a3lt : 𝔅 → 𝔅 → ℕ → Line            -- y c i:行 i が x ⊢ ()y なら (x)c ⊢ (y)c
+  a3le : 𝔅 → ℕ → Line                -- c i:行 i が x ⊢ y なら (x)c ⊢ (y)c
+  cut : ℕ → ℕ → Line
+  nec : 𝔅 → ℕ → Line
+  r3 : ℕ → ℕ → List ℕ → Line         -- 副条件は b の文字の順に 1 つずつ
+
+pub record Seq : Type 0 where
+  pub lhs : 𝔅
+  pub rhs : 𝔅
+
+abbrev pub seq : 𝔅 → 𝔅 → Seq
+seq a b = record { lhs = a; rhs = b }
+
+abbrev pub Der : Seq → Type 0
+Der s = s.lhs ⊢ s.rhs
+
+-- s が y ⊢ ()x か
+abbrev pub is-lt : 𝔅 → 𝔅 → Option Seq → Bool
+is-lt x y none = false
+is-lt x y (some s) = eqb s.lhs y && eqb s.rhs (⟨ ⊤ ⟩ x)
+
+-- b の文字 y ごとに、対応する行が y ⊢ ()x か
+abbrev pub sides : List Seq → 𝔅 → 𝔅 → List ℕ → Bool
+sides e x ⊤ [] = true
+sides e x ⊤ (k ∷ ks) = false
+sides e x (⟨ y ⟩ b) [] = false
+sides e x (⟨ y ⟩ b) (k ∷ ks) = is-lt x y (get e k) && sides e x b ks
+
+abbrev pub do-a3lt : 𝔅 → 𝔅 → Option Seq → Option Seq
+do-a3lt y c none = none
+do-a3lt y c (some s) = guard (eqb s.rhs (⟨ ⊤ ⟩ y)) (seq (⟨ s.lhs ⟩ c) (⟨ y ⟩ c))
+
+abbrev pub do-a3le : 𝔅 → Option Seq → Option Seq
+do-a3le c none = none
+do-a3le c (some s) = some (seq (⟨ s.lhs ⟩ c) (⟨ s.rhs ⟩ c))
+
+abbrev pub do-cut : Option Seq → Option Seq → Option Seq
+do-cut none t = none
+do-cut (some s) none = none
+do-cut (some s) (some t) = guard (eqb s.rhs t.lhs) (seq s.lhs t.rhs)
+
+abbrev pub do-nec : 𝔅 → Option Seq → Option Seq
+do-nec x none = none
+do-nec x (some s) = some (seq (⟨ x ⟩ s.lhs) (⟨ x ⟩ s.rhs))
+
+abbrev pub r3-at : List Seq → List ℕ → 𝔅 → 𝔅 → 𝔅 → 𝔅 → Option Seq
+r3-at e ks a b a' ⊤ = none
+r3-at e ks a b a' (⟨ x ⟩ c) = guard (eqb a a' && sides e x b ks) (seq a (b ⋅ ⟨ x ⟩ c))
+
+abbrev pub do-r3 : List Seq → List ℕ → Option Seq → Option Seq → Option Seq
+do-r3 e ks none t = none
+do-r3 e ks (some s) none = none
+do-r3 e ks (some s) (some t) = r3-at e ks s.lhs s.rhs t.lhs t.rhs
+
+abbrev pub step : List Seq → Line → Option Seq
+step e (a1 a) = some (seq a ⊤)
+step e (a2 x c) = some (seq (⟨ x ⟩ ⟨ x ⟩ c) (⟨ x ⟩ c))
+step e (a3lt y c i) = do-a3lt y c (get e i)
+step e (a3le c i) = do-a3le c (get e i)
+step e (cut i j) = do-cut (get e i) (get e j)
+step e (nec x i) = do-nec x (get e i)
+step e (r3 i j ks) = do-r3 e ks (get e i) (get e j)
+
+pub eqb-sound : (a b : 𝔅) → eqb a b ≡ true → a ≡ b
+eqb-sound ⊤ ⊤ p = refl
+eqb-sound ⊤ (⟨ y ⟩ d) p = absurd (false≢true p)
+eqb-sound (⟨ x ⟩ c) ⊤ p = absurd (false≢true p)
+eqb-sound (⟨ x ⟩ c) (⟨ y ⟩ d) p =
+    ap₂ ⟨◌⟩◌ (eqb-sound x y (and-left (eqb x y) (eqb c d) p))
+      (eqb-sound c d (and-right (eqb x y) (eqb c d) p))
+
+pub is-lt-ok : (x y : 𝔅) (o : Option Seq) → Ok? Der o → is-lt x y o ≡ true → y ⊢ ⟨ ⊤ ⟩ x
+is-lt-ok x y none h p = absurd (false≢true p)
+is-lt-ok x y (some s) h p =
+    subst₂ ◌⊢◌ (eqb-sound s.lhs y (and-left (eqb s.lhs y) (eqb s.rhs (⟨ ⊤ ⟩ x)) p))
+      (eqb-sound s.rhs (⟨ ⊤ ⟩ x) (and-right (eqb s.lhs y) (eqb s.rhs (⟨ ⊤ ⟩ x)) p)) h
+
+pub sides-ok : (e : List Seq) (x b : 𝔅) (ks : List ℕ)
+    → Ok Der e
+    → sides e x b ks ≡ true
+    → (y : 𝔅) → y ∈ b → y ⊢ ⟨ ⊤ ⟩ x
+sides-ok e x ⊤ ks h p y m = elim m [ ]
+sides-ok e x (⟨ z ⟩ b) [] h p y m = absurd (false≢true p)
+sides-ok e x (⟨ z ⟩ b) (k ∷ ks) h p y here =
+    is-lt-ok x z (get e k) (get-ok Der e k h) (and-left (is-lt x z (get e k)) (sides e x b ks) p)
+sides-ok e x (⟨ z ⟩ b) (k ∷ ks) h p y (there m) =
+    sides-ok e x b ks h (and-right (is-lt x z (get e k)) (sides e x b ks) p) y m
+
+pub a3lt-ok : (y c : 𝔅) (o : Option Seq) → Ok? Der o → Ok? Der (do-a3lt y c o)
+a3lt-ok y c none h = tt
+a3lt-ok y c (some s) h =
+    guard-ok Der (eqb s.rhs (⟨ ⊤ ⟩ y)) (seq (⟨ s.lhs ⟩ c) (⟨ y ⟩ c))
+      (λ p. A3< (subst (λ r. s.lhs ⊢ r) (eqb-sound s.rhs (⟨ ⊤ ⟩ y) p) h))
+
+pub a3le-ok : (c : 𝔅) (o : Option Seq) → Ok? Der o → Ok? Der (do-a3le c o)
+a3le-ok c none h = tt
+a3le-ok c (some s) h = A3≤ h
+
+pub cut-ok : (o o' : Option Seq) → Ok? Der o → Ok? Der o' → Ok? Der (do-cut o o')
+cut-ok none o' h h' = tt
+cut-ok (some s) none h h' = tt
+cut-ok (some s) (some t) h h' =
+    guard-ok Der (eqb s.rhs t.lhs) (seq s.lhs t.rhs)
+      (λ p. Cut (subst (λ r. s.lhs ⊢ r) (eqb-sound s.rhs t.lhs p) h) h')
+
+pub nec-ok : (x : 𝔅) (o : Option Seq) → Ok? Der o → Ok? Der (do-nec x o)
+nec-ok x none h = tt
+nec-ok x (some s) h = Nec h
+
+pub r3-at-ok : (e : List Seq) (ks : List ℕ) (a b a' r : 𝔅)
+    → Ok Der e → a ⊢ b → a' ⊢ r → Ok? Der (r3-at e ks a b a' r)
+r3-at-ok e ks a b a' ⊤ h d d' = tt
+r3-at-ok e ks a b a' (⟨ x ⟩ c) h d d' =
+    guard-ok Der (eqb a a' && sides e x b ks) (seq a (b ⋅ ⟨ x ⟩ c))
+      (λ p. R3 d
+        (subst (λ l. l ⊢ ⟨ x ⟩ c) (sym (eqb-sound a a' (and-left (eqb a a') (sides e x b ks) p))) d')
+        (sides-ok e x b ks h (and-right (eqb a a') (sides e x b ks) p)))
+
+pub r3-ok : (e : List Seq) (ks : List ℕ) (o o' : Option Seq)
+    → Ok Der e → Ok? Der o → Ok? Der o' → Ok? Der (do-r3 e ks o o')
+r3-ok e ks none o' h d d' = tt
+r3-ok e ks (some s) none h d d' = tt
+r3-ok e ks (some s) (some t) h d d' = r3-at-ok e ks s.lhs s.rhs t.lhs t.rhs h d d'
+
+pub step-ok : (e : List Seq) (l : Line) → Ok Der e → Ok? Der (step e l)
+step-ok e (a1 a) h = A1
+step-ok e (a2 x c) h = A2
+step-ok e (a3lt y c i) h = a3lt-ok y c (get e i) (get-ok Der e i h)
+step-ok e (a3le c i) h = a3le-ok c (get e i) (get-ok Der e i h)
+step-ok e (cut i j) h = cut-ok (get e i) (get e j) (get-ok Der e i h) (get-ok Der e j h)
+step-ok e (nec x i) h = nec-ok x (get e i) (get-ok Der e i h)
+step-ok e (r3 i j ks) h = r3-ok e ks (get e i) (get e j) h (get-ok Der e i h) (get-ok Der e j h)
+
+abbrev pub eqs : Seq → Seq → Bool
+eqs s t = eqb s.lhs t.lhs && eqb s.rhs t.rhs
+
+pub eqs-sound : (s t : Seq) → eqs s t ≡ true → s ≡ t
+eqs-sound s t p =
+    ap₂ seq (eqb-sound s.lhs t.lhs (and-left (eqb s.lhs t.lhs) (eqb s.rhs t.rhs) p))
+      (eqb-sound s.rhs t.rhs (and-right (eqb s.lhs t.lhs) (eqb s.rhs t.rhs) p))
+
+abbrev pub BWC : System
+BWC = record { Jud = Seq; Der = Der; Line = Line; eq = eqs; eq-sound = eqs-sound; step = step; step-ok = step-ok }
+
+-- 主定理:検査が通れば導出がある
+pub sound : (ls : List Line) (a b : 𝔅) → wormlab.Cert.check BWC ls (seq a b) ≡ true → a ⊢ b
+sound ls a b p = wormlab.Cert.sound BWC ls (seq a b) p

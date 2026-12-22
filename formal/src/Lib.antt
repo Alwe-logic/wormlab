@@ -1,0 +1,11 @@
+-- wormlab の形式検証。仕様(人が読む所)は各体系の Syntax と Derivation、Rc.Kripke、Order。
+pub mod Cert
+pub mod Bits
+pub mod Order
+pub mod Rc
+pub mod Bwc
+pub mod Wc
+pub mod Bc
+pub mod Bi
+pub mod Ord
+pub mod Battle

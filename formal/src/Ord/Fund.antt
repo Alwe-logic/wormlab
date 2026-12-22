@@ -1,0 +1,378 @@
+-- 標準の基本列 α[n](veblen.rs の fundamental と同じ計算)と、α[n] < α、n について狭義増加。
+--   ω^{b+1}[n] = ω^b·n、φ(a, λ)[n] = φ(a, λ[n])(a = 0 も)、
+--   φ(a+1, b)[n] = φ(a, ·)^n(s)、φ(λ, b)[n] = φ(λ[n], s)(b は 0 か後続。s は 0 か φ(a, b−1) + 1)
+-- 最後の項だけを下げる。後続なら直前の数。
+from std.Logic use inl, inr
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, subst, subst₂, sym, ◌≡◌, ◌∙◌
+from wormlab.Ord.Arith use Fix, add, fx, glue-keep, leh-refl, leh-trans, lt-leh, one, phi, phi-case, phi-mono, phi-nf, phi-shape, sub2
+from wormlab.Ord.Laws use add-nf
+from wormlab.Ord.Linear use no-hd-zero, no-zero
+from wormlab.Ord.Term use Hd, Le, LeH, Lt, NF, NoFix, T, V, h0, h1, h2, h3, h4, hd, tl
+
+-- ---------------------------------------------------------------- 定義
+
+-- 0・後続・極限
+pub data Kind : Type 0 where
+  nil succ limit : Kind
+
+abbrev pub kind : T → Kind
+kind T.zero = nil
+kind (V T.zero T.zero T.zero) = succ
+kind (V T.zero (V p q r) T.zero) = limit
+kind (V (V i j k) b T.zero) = limit
+kind (V a b (V x y z)) = kind (V x y z)
+
+-- 後続順序数の直前(最後の項 1 を取る)
+abbrev pub pred : T → T
+pred T.zero = T.zero
+pred (V a b T.zero) = T.zero
+pred (V a b (V x y z)) = V a b (pred (V x y z))
+
+-- 主項 × n
+abbrev pub times : ℕ → T → T
+times zero x = T.zero
+times (suc n) T.zero = T.zero
+times (suc n) (V p q r) = V p q (times n (V p q r))
+
+abbrev pub iter : ℕ → (T → T) → T → T
+iter zero f s = s
+iter (suc n) f s = f (iter n f s)
+
+-- φ(a, b) の基本列の出発点
+abbrev pub start : T → T → Kind → T
+start a b succ = add (phi a (pred b)) one
+start a b nil = T.zero
+start a b limit = T.zero
+
+-- 主項 φ(a, b)[n]。fa = a[n]、fb = b[n]
+abbrev pub main : ℕ → T → T → Kind → Kind → T → T → T
+main n T.zero b ka nil fa fb = T.zero
+main n T.zero b ka succ fa fb = times n (phi T.zero (pred b))
+main n T.zero b ka limit fa fb = phi T.zero fb
+main n (V i j k) b ka limit fa fb = phi (V i j k) fb
+main n (V i j k) b succ nil fa fb = iter n (phi (pred (V i j k))) (start (V i j k) b nil)
+main n (V i j k) b succ succ fa fb = iter n (phi (pred (V i j k))) (start (V i j k) b succ)
+main n (V i j k) b limit nil fa fb = phi fa (start (V i j k) b nil)
+main n (V i j k) b limit succ fa fb = phi fa (start (V i j k) b succ)
+main n (V i j k) b nil nil fa fb = T.zero
+main n (V i j k) b nil succ fa fb = T.zero
+
+unfoldable pub fund : T → ℕ → T
+unfolding phi add
+fund T.zero n = T.zero
+fund (V a b T.zero) n = main n a b (kind a) (kind b) (fund a n) (fund b n)
+fund (V a b (V x y z)) n = V a b (fund (V x y z) n)
+
+-- ---------------------------------------------------------------- 形による分類
+
+pub data Suc : T → Type 0 where
+  s1 : Suc one
+  st : {a b x y z : T} → Suc (V x y z) → Suc (V a b (V x y z))
+
+-- 0 か後続
+pub data Low : T → Type 0 where
+  low0 : Low T.zero
+  lows : {b : T} → Suc b → Low b
+
+pub data Lim : T → Type 0 where
+  l-tail : {a b x y z : T} → Lim (V x y z) → Lim (V a b (V x y z))
+  l-pow : {b : T} → Suc b → Lim (V T.zero b T.zero)
+  l-arg : {a b : T} → Lim b → Lim (V a b T.zero)
+  l-iter : {a b : T} → Suc a → Low b → Lim (V a b T.zero)
+  l-diag : {a b : T} → Lim a → Low b → Lim (V a b T.zero)
+
+pub data View : T → Type 0 where
+  v0 : View T.zero
+  vs : {x : T} → Suc x → View x
+  vl : {x : T} → Lim x → View x
+
+unfoldable pub view : (x : T) → View x
+view T.zero = v0
+view (V a b (V x y z)) = go (view (V x y z))
+  where
+    go : View (V x y z) → View (V a b (V x y z))
+    go (vs s) = vs (st s)
+    go (vl l) = vl (l-tail l)
+view (V a b T.zero) = go (view a) (view b)
+  where
+    go : {a b : T} → View a → View b → View (V a b T.zero)
+    go u (vl l) = vl (l-arg l)
+    go (vs s) v0 = vl (l-iter s low0)
+    go (vs s) (vs t) = vl (l-iter s (lows t))
+    go (vl l) v0 = vl (l-diag l low0)
+    go (vl l) (vs t) = vl (l-diag l (lows t))
+    go v0 v0 = vs s1
+    go v0 (vs t) = vl (l-pow t)
+
+pub kind-suc : {x : T} → Suc x → kind x ≡ succ
+kind-suc s1 = refl
+kind-suc (st s) = kind-suc s
+
+pub kind-lim : {x : T} → Lim x → kind x ≡ limit
+kind-lim (l-tail l) = kind-lim l
+kind-lim (l-pow s1) = refl
+kind-lim (l-pow (st s)) = refl
+kind-lim (l-arg {a = T.zero} {b = V p q r} l) = refl
+kind-lim (l-arg {a = V i j k} l) = refl
+kind-lim (l-arg {a = T.zero} {b = T.zero} l) = elim l [ ]
+kind-lim (l-iter s1 e) = refl
+kind-lim (l-iter (st s) e) = refl
+kind-lim (l-diag {a = V i j k} l e) = refl
+kind-lim (l-diag {a = T.zero} l e) = elim l [ ]
+
+-- ---------------------------------------------------------------- 計算規則
+
+pub fund-zero : (n : ℕ) → fund T.zero n ≡ T.zero
+unfolding fund
+fund-zero n = refl
+
+pub fund-suc : {x : T} (n : ℕ) → Suc x → fund x n ≡ pred x
+unfolding fund
+fund-suc n s1 = refl
+fund-suc n (st {a} {b} s) = ap (V a b) (fund-suc n s)
+
+pub fund-tail : (a b x y z : T) (n : ℕ) → fund (V a b (V x y z)) n ≡ V a b (fund (V x y z) n)
+unfolding fund
+fund-tail a b x y z n = refl
+
+pub fund-pow : {b : T} (n : ℕ) → Suc b → fund (V T.zero b T.zero) n ≡ times n (phi T.zero (pred b))
+unfolding fund
+fund-pow {b} n s = ap (λ k. main n T.zero b nil k T.zero (fund b n)) (kind-suc s)
+
+pub fund-arg : (a : T) {b : T} (n : ℕ) → Lim b → fund (V a b T.zero) n ≡ phi a (fund b n)
+unfolding fund
+fund-arg T.zero {b} n l = ap (λ k. main n T.zero b nil k T.zero (fund b n)) (kind-lim l)
+fund-arg (V i j k) {b} n l = ap (λ t. main n (V i j k) b (kind (V i j k)) t (fund (V i j k) n) (fund b n)) (kind-lim l)
+
+abbrev pub begin : T → T → T
+begin a b = start a b (kind b)
+
+pub fund-iter : {a b : T} (n : ℕ) → Suc a → Low b → fund (V a b T.zero) n ≡ iter n (phi (pred a)) (begin a b)
+unfolding fund
+fund-iter {a} n s low0 = go s
+  where
+    go : {a : T} → Suc a → fund (V a T.zero T.zero) n ≡ iter n (phi (pred a)) T.zero
+    go s1 = refl
+    go (st {a} {b} {x} {y} {z} s) =
+        ap (λ k. main n (V a b (V x y z)) T.zero k nil (fund (V a b (V x y z)) n) T.zero) (kind-suc s)
+fund-iter {a} {b} n s (lows t) = subst (λ k. main n a b (kind a) k (fund a n) (fund b n) ≡ iter n (phi (pred a)) (start a b k)) (sym (kind-suc t)) (go s)
+  where
+    go : {a : T} → Suc a
+        → main n a b (kind a) succ (fund a n) (fund b n) ≡ iter n (phi (pred a)) (start a b succ)
+    go s1 = refl
+    go (st {a} {b = d} {x} {y} {z} s) =
+        ap (λ k. main n (V a d (V x y z)) b k succ (fund (V a d (V x y z)) n) (fund b n)) (kind-suc s)
+
+pub fund-diag : {a b : T} (n : ℕ) → Lim a → Low b → fund (V a b T.zero) n ≡ phi (fund a n) (begin a b)
+unfolding fund
+fund-diag {a = T.zero} n l g = elim l [ ]
+fund-diag {a = V i j k} n l low0 =
+    ap (λ t. main n (V i j k) T.zero t nil (fund (V i j k) n) T.zero) (kind-lim l)
+fund-diag {a = V i j k} {b} n l (lows t) =
+    subst (λ h. main n (V i j k) b (kind (V i j k)) h (fund (V i j k) n) (fund b n) ≡ phi (fund (V i j k) n) (start (V i j k) b h))
+      (sym (kind-suc t))
+      (ap (λ t. main n (V i j k) b t succ (fund (V i j k) n) (fund b n)) (kind-lim l))
+
+-- ---------------------------------------------------------------- 補題:後続
+
+pub pred-lt : {x : T} → Suc x → Lt (pred x) x
+pred-lt s1 = hd h0
+pred-lt (st s) = tl refl refl (pred-lt s)
+
+pred-leh : (x : T) → LeH (pred x) x
+pred-leh T.zero = leh-refl T.zero
+pred-leh (V a b T.zero) = inl h0
+pred-leh (V a b (V x y z)) = inr (refl, refl)
+
+pub pred-nf : (x : T) → NF x → NF (pred x)
+pred-nf T.zero n = tt
+pred-nf (V a b T.zero) n = tt
+pred-nf (V a b (V x y z)) n =
+    (n.0, n.1, pred-nf (V x y z) n.2, leh-trans (pred (V x y z)) (V x y z) (V a b T.zero) (pred-leh (V x y z)) n.3, n.4)
+
+-- 1 より小さいのは 0 だけ
+under-one : {y : T} → Hd y one → y ≡ T.zero
+under-one h0 = refl
+under-one (h1 u v) = absurd (no-zero u)
+under-one (h2 e u) = absurd (no-zero u)
+under-one (h3 u v) = absurd (no-hd-zero v)
+under-one (h4 u s) = absurd s
+
+pub below-suc : {x y : T} → Suc x → Lt y x → Le y (pred x)
+below-suc s1 (hd h) = inr (under-one h)
+below-suc s1 (tl e f u) = absurd (no-zero u)
+below-suc (st {a} {b} {x} {y} {z} s) (hd h) = inl (hd (swap h))
+  where
+    swap : {u : T} → Hd u (V a b (V x y z)) → Hd u (V a b (pred (V x y z)))
+    swap h = wormlab.Ord.Linear.tail-r (pred (V x y z)) h
+below-suc (st {a} {b} {x} {y} {z} s) (tl {c = c} e f u) = elim (below-suc s u) [
+    | inl v ↦ inl (tl e f v)
+    | inr g ↦ inr (subst₂ (λ i j. V i j c ≡ V a b (pred (V x y z))) (sym e) (sym f) (ap (V a b) g)) ]
+
+-- ---------------------------------------------------------------- 補題:φ
+
+pub phi-keep : (a b : T) → NoFix a b → phi a b ≡ V a b T.zero
+phi-keep a b n = elim (phi-case a b) [
+    | inl p ↦ p.1
+    | inr p ↦ go p.0 n ]
+  where
+    go : {b : T} → Fix a b → NoFix a b → phi a b ≡ V a b T.zero
+    go (fx u) n = absurd (n u)
+
+-- 右辺が単独の主項なら、大小は先頭の大小
+pub to-hd : {y p q : T} → Lt y (V p q T.zero) → Hd y (V p q T.zero)
+to-hd (hd h) = h
+to-hd (tl e f u) = absurd (no-zero u)
+
+pub phi-hd : {a b p q r : T} → Lt a p → Hd b (V p q r) → Hd (phi a b) (V p q r)
+phi-hd {a} {b} {p} {q} {r} u h = elim (phi-case a b) [
+    | inl k ↦ subst (λ t. Hd t (V p q r)) (sym k.1) (h1 u h)
+    | inr k ↦ subst (λ t. Hd t (V p q r)) (sym k.1) h ]
+
+-- b の先頭 ≤ φ(a, b)
+pub phi-above : (a b : T) → LeH b (phi a b)
+phi-above a b = elim (phi-case a b) [
+    | inl k ↦ subst (LeH b) (sym k.1) (inl (sub2 b a T.zero))
+    | inr k ↦ subst (LeH b) (sym k.1) (leh-refl b) ]
+
+-- ---------------------------------------------------------------- 補題:出発点 s
+
+-- φ(a, b−1) + 1 の形
+pub data Begin (a b : T) : T → Type 0 where
+  b0 : b ≡ T.zero → Begin a b T.zero
+  b1 : {p q : T} → Suc b → phi a (pred b) ≡ V p q T.zero → Begin a b (V p q one)
+
+pub begins : (a : T) {b : T} → Low b → Begin a b (begin a b)
+unfolding add
+begins a low0 = b0 refl
+begins a {b} (lows s) =
+    let f = phi-shape a (pred b) in
+    subst (λ k. Begin a b (start a b k)) (sym (kind-suc s))
+      (subst (λ t. Begin a b (add t one)) (sym f.2)
+        (subst (Begin a b) (sym (glue-keep f.0 f.1 one (one-le f.0 f.1))) (b1 s f.2)))
+  where
+    one-le : (p q : T) → LeH one (V p q T.zero)
+    one-le T.zero T.zero = inr (refl, refl)
+    one-le T.zero (V i j k) = inl (h2 refl (hd h0))
+    one-le (V i j k) q = inl (h1 (hd h0) h0)
+
+begin-nofix : {a b s : T} → Begin a b s → (i : T) → NoFix i s
+begin-nofix (b0 e) i = tt
+begin-nofix (b1 s e) i = tt
+
+pub begin-phi : {a b s : T} → Begin a b s → (i : T) → phi i s ≡ V i s T.zero
+begin-phi {s} g i = phi-keep i s (begin-nofix g i)
+
+pub begin-lt : {a b s : T} → NoFix a b → Begin a b s → Hd s (V a b T.zero)
+begin-lt n (b0 e) = h0
+begin-lt {a} {b} n (b1 {p} {q} s e) =
+    wormlab.Ord.Linear.tail-l one
+      (to-hd (subst₂ Lt e (phi-keep a b n) (phi-mono a (pred b) b (pred-lt s))))
+
+pub begin-nf : (a b : T) → NF a → NF b → NF (begin a b)
+begin-nf a b na nb = go (kind b)
+  where
+    go : (k : Kind) → NF (start a b k)
+    go nil = tt
+    go limit = tt
+    go succ = add-nf (phi a (pred b)) one (phi-nf a (pred b) na (pred-nf b nb)) (tt, tt, tt, inl h0, tt)
+
+-- ---------------------------------------------------------------- α[n] < α
+
+times-hd : {p q u v : T} (n : ℕ) → Hd (V p q T.zero) (V u v T.zero) → Hd (times n (V p q T.zero)) (V u v T.zero)
+times-hd zero h = h0
+times-hd {p} {q} (suc n) h = wormlab.Ord.Linear.tail-l (times n (V p q T.zero)) h
+
+pub fund-lim : {x : T} (n : ℕ) → Lim x → NF x → Lt (fund x n) x
+fund-lim n (l-tail {a} {b} {x} {y} {z} l) k =
+    subst (λ t. Lt t (V a b (V x y z))) (sym (fund-tail a b x y z n)) (tl refl refl (fund-lim n l k.2))
+fund-lim n (l-pow {b} s) k =
+    let f = phi-shape T.zero (pred b) in
+    let u : Hd (V f.0 f.1 T.zero) (V T.zero b T.zero)
+        = to-hd (subst₂ Lt f.2 (phi-keep T.zero b k.4) (phi-mono T.zero (pred b) b (pred-lt s))) in
+    subst (λ t. Lt t (V T.zero b T.zero)) (sym (fund-pow n s ∙ ap (times n) f.2)) (hd (times-hd n u))
+fund-lim n (l-arg {a} {b} l) k =
+    subst₂ Lt (sym (fund-arg a n l)) (phi-keep a b k.4) (phi-mono a (fund b n) b (fund-lim n l k.1))
+fund-lim n (l-iter {a} {b} s g) k =
+    subst (λ t. Lt t (V a b T.zero)) (sym (fund-iter n s g)) (hd (go n))
+  where
+    go : (n : ℕ) → Hd (iter n (phi (pred a)) (begin a b)) (V a b T.zero)
+    go zero = begin-lt k.4 (begins a g)
+    go (suc n) = phi-hd (pred-lt s) (go n)
+fund-lim n (l-diag {a} {b} l g) k =
+    subst (λ t. Lt t (V a b T.zero)) (sym (fund-diag n l g))
+      (hd (phi-hd (fund-lim n l k.0) (begin-lt k.4 (begins a g))))
+
+-- 0 でない正規形 α では α[n] < α
+pub fund-lt : (x : T) (n : ℕ) → NF x → Lt T.zero x → Lt (fund x n) x
+fund-lt x n k p = go (view x) k p
+  where
+    go : {x : T} → View x → NF x → Lt T.zero x → Lt (fund x n) x
+    go v0 k p = absurd (no-zero p)
+    go {x} (vs s) k p = subst (λ t. Lt t x) (sym (fund-suc n s)) (pred-lt s)
+    go (vl l) k p = fund-lim n l k
+
+-- ---------------------------------------------------------------- α[n] は正規形
+
+pub times-nf : (n : ℕ) (p q : T) → NF (V p q T.zero) → NF (times n (V p q T.zero))
+times-nf zero p q k = tt
+times-nf (suc n) p q k = (k.0, k.1, times-nf n p q k, le n, k.4)
+  where
+    le : (n : ℕ) → LeH (times n (V p q T.zero)) (V p q T.zero)
+    le zero = inl h0
+    le (suc n) = inr (refl, refl)
+
+pub fund-nf : (x : T) (n : ℕ) → NF x → NF (fund x n)
+fund-nf x n k = all (view x) k
+  where
+    go : {x : T} → Lim x → NF x → NF (fund x n)
+    go (l-tail {a} {b} {x} {y} {z} l) k =
+        subst NF (sym (fund-tail a b x y z n))
+          (k.0, k.1, go l k.2,
+            leh-trans (fund (V x y z) n) (V x y z) (V a b T.zero) (lt-leh (fund-lim n l k.2)) k.3, k.4)
+    go (l-pow {b} s) k =
+        let f = phi-shape T.zero (pred b) in
+        subst NF (sym (fund-pow n s ∙ ap (times n) f.2))
+          (times-nf n f.0 f.1 (subst NF f.2 (phi-nf T.zero (pred b) tt (pred-nf b k.1))))
+    go (l-arg {a} {b} l) k = subst NF (sym (fund-arg a n l)) (phi-nf a (fund b n) k.0 (go l k.1))
+    go (l-iter {a} {b} s g) k = subst NF (sym (fund-iter n s g)) (it n)
+      where
+        it : (n : ℕ) → NF (iter n (phi (pred a)) (begin a b))
+        it zero = begin-nf a b k.0 k.1
+        it (suc n) = phi-nf (pred a) (iter n (phi (pred a)) (begin a b)) (pred-nf a k.0) (it n)
+    go (l-diag {a} {b} l g) k =
+        subst NF (sym (fund-diag n l g)) (phi-nf (fund a n) (begin a b) (go l k.0) (begin-nf a b k.0 k.1))
+    all : {x : T} → View x → NF x → NF (fund x n)
+    all v0 k = subst NF (sym (fund-zero n)) tt
+    all {x} (vs s) k = subst NF (sym (fund-suc n s)) (pred-nf x k)
+    all (vl l) k = go l k
+
+-- ---------------------------------------------------------------- n について狭義増加
+
+times-mono : (n : ℕ) (p q : T) → Lt (times n (V p q T.zero)) (times (suc n) (V p q T.zero))
+times-mono zero p q = hd h0
+times-mono (suc n) p q = tl refl refl (times-mono n p q)
+
+pub fund-mono : {x : T} (n : ℕ) → Lim x → NF x → Lt (fund x n) (fund x (suc n))
+fund-mono n (l-tail {a} {b} {x} {y} {z} l) k =
+    subst₂ Lt (sym (fund-tail a b x y z n)) (sym (fund-tail a b x y z (suc n))) (tl refl refl (fund-mono n l k.2))
+fund-mono n (l-pow {b} s) k =
+    let f = phi-shape T.zero (pred b) in
+    subst₂ Lt (sym (fund-pow n s ∙ ap (times n) f.2)) (sym (fund-pow (suc n) s ∙ ap (times (suc n)) f.2))
+      (times-mono n f.0 f.1)
+fund-mono n (l-arg {a} {b} l) k =
+    subst₂ Lt (sym (fund-arg a n l)) (sym (fund-arg a (suc n) l)) (phi-mono a _ _ (fund-mono n l k.1))
+fund-mono n (l-iter {a} {b} s g) k =
+    subst₂ Lt (sym (fund-iter n s g)) (sym (fund-iter (suc n) s g)) (go n)
+  where
+    S : T
+    S = begin a b
+    go : (n : ℕ) → Lt (iter n (phi (pred a)) S) (iter (suc n) (phi (pred a)) S)
+    go zero = subst (Lt S) (sym (begin-phi (begins a g) (pred a))) (hd (sub2 S (pred a) T.zero))
+    go (suc n) = phi-mono (pred a) _ _ (go n)
+fund-mono n (l-diag {a} {b} l g) k =
+    let S = begin a b in
+    let q = begins a g in
+    subst₂ Lt (sym (fund-diag n l g ∙ begin-phi q (fund a n))) (sym (fund-diag (suc n) l g ∙ begin-phi q (fund a (suc n))))
+      (hd (h1 (fund-mono n l k.0) (sub2 S (fund a (suc n)) T.zero)))

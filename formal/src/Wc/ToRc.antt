@@ -1,0 +1,22 @@
+-- WC の導出は RC の導出に移る([dABJ, Thm 3.7])。文字の順序には何も仮定しない。
+-- 仕事があるのは R3 だけ。やり方は complexity-note.tex §wc の「B ∧ αC ⊢ BαC を J と Nec を |B| 回使って出す」。
+from std.List use [], ◌++◌, ◌∷◌
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Syntax use ⟨◌⟩◌, ◌⋏◌
+from wormlab.Wc.Derivation use WDer
+from wormlab.Wc.Syntax use here, spf, there, Worm, ◌∈◌
+
+-- b の文字がすべて n より大きければ b ∧ ⟨n⟩c ⊢ b n c。b についての帰納法
+pub join : {Λ : Type 0} {lt : Λ → Λ → Type 0} (b : Worm Λ) (n : Λ) (c : Worm Λ)
+    → ((x : Λ) → x ∈ b → lt n x) → Der lt (spf b ⋏ ⟨ n ⟩ spf c) (spf (b ++ (n ∷ c)))
+join [] n c h = Der.∧E2
+join (x ∷ b) n c h = Der.Cut (Der.J (h x here)) (Der.Nec (join b n c (λ y m. h y (there m))))
+
+-- 主定理
+pub to-rc : {Λ : Type 0} {lt : Λ → Λ → Type 0} {a b : Worm Λ} → WDer lt a b → Der lt (spf a) (spf b)
+to-rc WDer.A1 = Der.Top
+to-rc WDer.A2 = Der.Four
+to-rc (WDer.A3 p) = Der.Mono p
+to-rc (WDer.Cut d e) = Der.Cut (to-rc d) (to-rc e)
+to-rc (WDer.Nec d) = Der.Nec (to-rc d)
+to-rc (WDer.R3 {n} {a} {b} {c} d e h) = Der.Cut (Der.∧I (to-rc d) (to-rc e)) (join b n c h)

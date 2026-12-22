@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# wormlab の答えを書き出して、AnTT で検査する。
+#   ANTT=<rattle/antt のフォルダ> formal/run.sh [件数] [壊す件数]
+# AnTT は commit 3237c1496bb7566637d2bacf51c67d8c984d4e56 で確認した。
+set -euo pipefail
+cd "$(dirname "$0")"
+: "${ANTT:?rattle の antt フォルダを ANTT に入れてください}"
+N=${1:-3000}; B=${2:-2000}
+export ANTT_CACHE_DIR; ANTT_CACHE_DIR=$(mktemp -d); trap 'rm -rf "$ANTT_CACHE_DIR"' EXIT
+mkdir -p std gen/src; rm -f gen/src/*.antt
+rm -rf std; ln -s "$ANTT/lib" std
+cargo run --release -q -p wormlab-core --example rc_antt  -- gen/src "$N" "$B"
+cargo run --release -q -p wormlab-core --example bwc_antt -- gen/src "$N" "$B"
+cargo run --release -q -p wormlab-core --example wc_antt  -- gen/src "$N" "$B"
+cargo run --release -q -p wormlab-core --example bc_antt  -- gen/src "$N" "$B" --final
+cargo run --release -q -p wormlab-core --example bi_antt  -- gen/src "$N" "$B"
+cargo run --release -q -p wormlab-core --example ord_antt -- gen/src "$N"
+cargo run --release -q -p wormlab-core --example decide_antt -- gen/src "$((2 * N))" "$N"
+(cd gen/src; for f in [A-Z]*.antt; do echo "pub mod ${f%.antt}"; done) > gen/Lib.tmp && mv gen/Lib.tmp gen/src/Lib.antt
+"$ANTT/target/release/antt" check src 2>&1 | grep "checked together"
+# 主定理が使う公理（none のはず）。遅いカーネルで検査される
+for t in Rc.Kripke.sound Rc.Check.sound Rc.Model.unprovable Rc.Complete.decide Rc.Complete.complete-finite Rc.Decide.holds-correct \
+  Rc.Irrefl.irreflexive Wc.Check.sound Wc.Theorems.trichotomy Wc.Theorems.wc-iff-rc Wc.Theorems.decide-worm Wc.Theorems.decb-correct \
+  Wc.Decide.head-body-lt Wc.Decide.head-body-le Bwc.Check.sound \
+  Bc.Final.A1-only Bc.Final.A1-fixed Bc.Final.A1-coinduction Bc.Final.A1-induction Bc.Final.A2 Bc.Final.A2-signature Bc.Final.A3 Bc.Final.A3-stage \
+  Bc.Final.A4 Bc.Final.A4-all Bc.Final.B-irreflexive Bc.Final.B-trichotomy Bc.Final.B-incomparable Bc.Final.B-order Bc.Final.B-equivalence \
+  Bc.Final.decidable Bc.Final.refuted Bc.Check.sound Bc.Canonical.direct Bc.Closure.Ψ₀-spec Bc.Autonomous.optimal-not Bc.Sharp.sharp Bc.Lambda.order \
+  Bwc.Final.theorem-a Bwc.Final.trichotomy Bwc.Final.decidable Bwc.Final.embeds Bwc.Final.not-right-monotone Bwc.Final.below-not-derivable \
+  Bwc.Final.refuted Bwc.CutFree.D11 Bwc.Theorems.local-bwc \
+  Bi.Kripke.sound Bi.Glue.glue-isBI Bi.Final.completeness Bi.Final.conservativity Bi.Final.completeness-BI Bi.Final.lemma-3-16 \
+  Bi.Final.proved-BI Bi.Final.refuted-BI \
+  Ord.Final.notation-linear Ord.Final.notation-wf Ord.Final.worm-lt Ord.Final.worm-eq Ord.Final.bracket-lt Ord.Final.bracket-eq \
+  Ord.Final.bracket-nf Ord.Final.bracket-onto Ord.Final.bracket-rc Ord.Final.bracket-wf Ord.Laws.hyp-add Ord.Laws.hyp-mono Ord.Laws.add-assoc \
+  Battle.Final.fundamental-below Battle.Final.fundamental-increasing Battle.Final.fundamental-cofinal Battle.Final.standard-battle-ends Battle.Final.hardy Battle.Final.hardy-sum Battle.Final.fast-growing Battle.Final.battle-step-wc Battle.Final.battle-step-rc Battle.Final.worm-battle-ends Battle.Final.bracket-step Battle.Final.bracket-ends Battle.Final.same-battle Battle.Final.normal-value Battle.Final.closed-form Battle.Final.length Battle.Final.length-total Battle.Final.length-of-omegas Battle.Final.length-of-square Battle.Final.length-bound \
+  Battle.Check.ends-correct Battle.Check.falls-correct Battle.Check.hardy-correct; do
+  echo "$t $("$ANTT/target/release/antt-core" --show wormlab.$t "$ANTT_CACHE_DIR" | grep -- '-- it rests')"
+done
+"$ANTT/target/release/antt" check gen/src > gen/log.txt 2>&1 || { grep -v ' 0 rejected' gen/log.txt | cut -c1-400 | head -40; exit 1; }
+grep "checked together" gen/log.txt
+# 全体を、検証済みの遅いカーネルと、ふだんのカーネルの両方でもう一度（件数が多いと数分）
+"$ANTT/target/release/antt-core" --kernel both "$ANTT_CACHE_DIR" | tail -3

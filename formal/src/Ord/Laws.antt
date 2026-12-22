@@ -1,0 +1,326 @@
+-- 和・引き算・超指数関数の法則。
+--   add-assoc、add x が狭義単調、add μ (sub μ x) = x、e^λ が狭義単調、e^{λ+δ} = e^λ ∘ e^δ
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌≡◌, ◌∙◌
+from wormlab.Ord.Arith use
+    Fix, add, esub, ex, fx, glue, glue-abs, glue-case, glue-keep, hd-leh, hyp, le-leh, leh-hd,
+    leh-trans, leh-zero, lt-leh, m1, m1-mono, m1-nf, no-both, one, phi-case, phi-fix, phi-mono, phi-nf,
+    phi-pos, phi-shape, sel, sel-lt, sub
+from wormlab.Ord.Linear use HTri, htri, irrefl, lt-trans, no-hd-zero, no-zero, tail-l, tail-r, tri
+from wormlab.Ord.Term use Hd, Le, LeH, Lt, NF, NoFix, Same, T, V, h0, h1, h2, h3, h4, hd, tl, zero
+
+-- ---------------------------------------------------------------- 和
+
+pub add-nf : (x y : T) → NF x → NF y → NF (add x y)
+unfolding add
+add-nf zero y n k = k
+add-nf (V a b c) y n k = elim (glue-case a b (add c y)) [
+    | inl p ↦ subst NF (sym p.1) (add-nf c y n.2 k)
+    | inr p ↦ subst NF (sym p.1) (n.0, n.1, add-nf c y n.2 k, p.0, n.4) ]
+
+glue-mono : (a b s s' : T) → Lt s s' → Lt (glue a b s) (glue a b s')
+glue-mono a b s s' u = elim (glue-case a b s) [
+    | inl p ↦ elim (glue-case a b s') [
+        | inl q ↦ subst₂ Lt (sym p.1) (sym q.1) u
+        | inr q ↦ absurd (no-both (V a b zero) s p.0 (leh-trans s s' (V a b zero) (lt-leh u) q.0)) ]
+    | inr p ↦ elim (glue-case a b s') [
+        | inl q ↦ subst₂ Lt (sym p.1) (sym q.1) (hd (tail-l s q.0))
+        | inr q ↦ subst₂ Lt (sym p.1) (sym q.1) (tl refl refl u) ] ]
+
+-- 右について狭義単調
+pub add-mono : (x y y' : T) → Lt y y' → Lt (add x y) (add x y')
+unfolding add
+add-mono zero y y' u = u
+add-mono (V a b c) y y' u = glue-mono a b (add c y) (add c y') (add-mono c y y' u)
+
+-- 右の比較から戻す
+pub add-reflect : (x y y' : T) → Lt (add x y) (add x y') → Lt y y'
+add-reflect x y y' u = elim (tri y y') [
+    | inl v ↦ v
+    | inr (inl e) ↦ absurd (irrefl (add x y') (subst (λ t. Lt (add x t) (add x y')) e u))
+    | inr (inr v) ↦ absurd (irrefl (add x y) (lt-trans u (add-mono x y' y v))) ]
+
+pub add-cancel : (x y y' : T) → add x y ≡ add x y' → y ≡ y'
+add-cancel x y y' e = elim (tri y y') [
+    | inl v ↦ absurd (irrefl (add x y') (subst (λ t. Lt t (add x y')) e (add-mono x y y' v)))
+    | inr (inl f) ↦ f
+    | inr (inr v) ↦ absurd (irrefl (add x y') (subst (Lt (add x y')) e (add-mono x y' y v))) ]
+
+-- 和の先頭は左の先頭以上
+pub add-ge : (s z : T) → LeH s (add s z)
+unfolding add
+add-ge zero z = leh-zero z
+add-ge (V i j k) z = elim (glue-case i j (add k z)) [
+    | inl p ↦ subst (LeH (V i j k)) (sym p.1) (inl (tail-l k p.0))
+    | inr p ↦ subst (LeH (V i j k)) (sym p.1) (inr (refl, refl)) ]
+
+glue-add : (a b s z : T) → add (glue a b s) z ≡ glue a b (add s z)
+unfolding add
+glue-add a b s z = elim (glue-case a b s) [
+    | inl p ↦ ap (λ t. add t z) p.1 ∙ sym (glue-abs a b (add s z) (hd-leh (V a b zero) s (add s z) p.0 (add-ge s z)))
+    | inr p ↦ ap (λ t. add t z) p.1 ]
+
+pub add-assoc : (x y z : T) → add (add x y) z ≡ add x (add y z)
+unfolding add
+add-assoc zero y z = refl
+add-assoc (V a b c) y z = glue-add a b (add c y) z ∙ ap (glue a b) (add-assoc c y z)
+
+pub add-zero : (x : T) → NF x → add x zero ≡ x
+unfolding add
+add-zero zero n = refl
+add-zero (V a b c) n = ap (glue a b) (add-zero c n.2) ∙ glue-keep a b c n.3
+
+-- 先頭が大きい右辺は、左辺をすべて吸収する
+pub swallow : (x y : T) → NF x → Hd x y → add x y ≡ y
+unfolding add
+swallow zero y n h = refl
+swallow (V a b c) y n h =
+    ap (glue a b) (swallow c y n.2 (leh-hd c (V a b zero) y n.3 (tail-l zero h))) ∙ glue-abs a b y (tail-l zero h)
+
+-- ---------------------------------------------------------------- 引き算
+
+sub-lt : (a b c p q r : T) → Hd (V a b zero) (V p q zero) → sub (V a b c) (V p q r) ≡ V p q r
+unfolding sub
+sub-lt a b c p q r h = sel-lt (htri (V a b zero) (V p q zero)) (V p q r) (sub c r) (V p q r) h
+
+sub-eq : (a b c p q r : T) → a ≡ p → b ≡ q → sub (V a b c) (V p q r) ≡ sub c r
+unfolding sub
+sub-eq a b c p q r e f = go (htri (V a b zero) (V p q zero))
+  where
+    self : Hd (V a b zero) (V p q zero) → ⊥
+    self h = no-both (V a b zero) (V p q zero) h (inr (sym e, sym f))
+    self' : Hd (V p q zero) (V a b zero) → ⊥
+    self' h = no-both (V p q zero) (V a b zero) h (inr (e, f))
+    go : (t : HTri (V a b zero) (V p q zero)) → sel t (V p q r) (sub c r) (V p q r) ≡ sub c r
+    go (inl h) = absurd (self h)
+    go (inr (inl s)) = refl
+    go (inr (inr h)) = absurd (self' h)
+
+pub sub-self : (x : T) → sub x x ≡ zero
+unfolding sub
+sub-self zero = refl
+sub-self (V a b c) = sub-eq a b c a b c refl refl ∙ sub-self c
+
+pub add-sub : (m x : T) → NF m → NF x → Le m x → add m (sub m x) ≡ x
+unfolding add sub
+add-sub zero x n k l = refl
+add-sub (V a b c) zero n k (inl u) = absurd (no-zero u)
+add-sub (V a b c) zero n k (inr e) = absurd (no-zero (subst (Lt zero) e (hd h0)))
+add-sub (V a b c) (V p q r) n k (inl (hd h)) =
+    ap (add (V a b c)) (sub-lt a b c p q r (tail-l zero (tail-r zero h))) ∙ swallow (V a b c) (V p q r) n h
+add-sub (V a b c) (V p q r) n k (inl (tl e f u)) =
+    ap (add (V a b c)) (sub-eq a b c p q r e f)
+      ∙ (ap (glue a b) (add-sub c r n.2 k.2 (inl u))
+        ∙ (glue-keep a b r (move (sym e) (sym f) k.3) ∙ ap₂ (λ i j. V i j r) e f))
+  where
+    move : p ≡ a → q ≡ b → LeH r (V p q zero) → LeH r (V a b zero)
+    move e f l = subst₂ (λ i j. LeH r (V i j zero)) e f l
+add-sub (V a b c) (V p q r) n k (inr e) =
+    subst (λ t. add (V a b c) (sub (V a b c) t) ≡ t) e
+      (ap (add (V a b c)) (sub-self (V a b c)) ∙ add-zero (V a b c) n)
+
+pub sub-nf : (m x : T) → NF x → NF (sub m x)
+unfolding sub
+sub-nf zero x k = k
+sub-nf (V a b c) zero k = tt
+sub-nf (V a b c) (V p q r) k = go (htri (V a b zero) (V p q zero)) (sub-nf c r k.2)
+  where
+    go : (t : HTri (V a b zero) (V p q zero)) → NF (sub c r) → NF (sel t (V p q r) (sub c r) (V p q r))
+    go (inl h) i = k
+    go (inr (inl s)) i = i
+    go (inr (inr h)) i = k
+
+-- λ 以上の数の大小は、λ を引いても同じ
+pub sub-mono : (m x y : T) → NF m → NF x → NF y → Le m x → Le m y → Lt x y → Lt (sub m x) (sub m y)
+sub-mono m x y n k k' l l' u =
+    add-reflect m (sub m x) (sub m y) (subst₂ Lt (sym (add-sub m x n k l)) (sym (add-sub m y n k' l')) u)
+
+pub sub-reflect : (m x y : T) → NF m → NF x → NF y → Le m x → Le m y → Lt (sub m x) (sub m y) → Lt x y
+sub-reflect m x y n k k' l l' u =
+    subst₂ Lt (add-sub m x n k l) (add-sub m y n k' l') (add-mono m (sub m x) (sub m y) u)
+
+pub le-add : (m x y : T) → NF m → NF x → Le m x → Le (add m y) x → Le y (sub m x)
+le-add m x y n k l (inl u) = inl (add-reflect m y (sub m x) (subst (Lt (add m y)) (sym (add-sub m x n k l)) u))
+le-add m x y n k l (inr e) = inr (add-cancel m y (sub m x) (e ∙ sym (add-sub m x n k l)))
+
+-- −δ + (−λ + x) = −(λ + δ) + x
+pub sub-sub : (m d x : T) → NF m → NF d → NF x → Le m x → Le (add m d) x → sub d (sub m x) ≡ sub (add m d) x
+sub-sub m d x n k j l l' =
+    add-cancel (add m d) (sub d (sub m x)) (sub (add m d) x)
+      (add-assoc m d (sub d (sub m x))
+        ∙ (ap (add m) (add-sub d (sub m x) k (sub-nf m x j) (le-add m x d n j l l'))
+          ∙ (add-sub m x n j l ∙ sym (add-sub (add m d) x (add-nf m d n k) j l'))))
+
+-- ---------------------------------------------------------------- 超指数関数
+
+pub ex-nf : (a b : T) → NF a → NF b → NoFix a b → NF (ex a b)
+ex-nf zero b na nb f = nb
+ex-nf (V i j k) b na nb f = (na, nb, tt, inl h0, f)
+
+-- φ(a, b) < φ(p, q) なら、ω の冪としての指数も小さい
+pub ex-mono : (a b p q : T) → NoFix p q → Hd (V a b zero) (V p q zero) → Lt (ex a b) (ex p q)
+ex-mono zero b zero q f (h1 u v) = absurd (no-zero u)
+ex-mono zero b zero q f (h2 e w) = w
+ex-mono zero b zero q f (h3 u w) = absurd (no-zero u)
+ex-mono zero b zero q f (h4 u s) = absurd (no-zero u)
+ex-mono zero b (V i j k) q f (h1 u v) = hd v
+ex-mono zero b (V i j k) q f (h2 e w) = absurd (no-zero (subst (Lt zero) (sym e) (hd h0)))
+ex-mono zero b (V i j k) q f (h3 u w) = absurd (no-zero u)
+ex-mono zero b (V i j k) q f (h4 u s) = absurd (no-zero u)
+ex-mono (V i j k) b zero q f (h1 u v) = absurd (no-zero u)
+ex-mono (V i j k) b zero q f (h2 e w) = absurd (no-zero (subst (Lt zero) e (hd h0)))
+ex-mono (V i j k) b zero q f (h3 u w) = hd w
+ex-mono (V i j k) b zero q f (h4 u s) = last q f s
+  where
+    last : (q : T) → NoFix zero q → Same (V (V i j k) b zero) q → Lt (V (V i j k) b zero) q
+    last zero f s = absurd s
+    last (V x y zero) f s = absurd (f (subst (Lt zero) s.0 (hd h0)))
+    last (V x y (V l m n)) f s = tl s.0 s.1 (hd h0)
+ex-mono (V i j k) b (V i' j' k') q f h = hd h
+
+pub esub-nf : (a x : T) → NF a → NF x → NF (esub a x)
+unfolding esub
+esub-nf a zero na n = tt
+esub-nf zero (V p q r) na n = phi-nf zero (V p q r) na n
+esub-nf (V i j k) (V p q r) na n = phi-nf (V i j k) (m1 (V p q r)) na (m1-nf (V p q r) n)
+
+pub esub-mono : (a x y : T) → NF x → Lt x y → Lt (esub a x) (esub a y)
+unfolding esub
+esub-mono a x zero n u = absurd (no-zero u)
+esub-mono zero zero (V p q r) n u = phi-pos zero (V p q r)
+esub-mono (V i j k) zero (V p q r) n u = phi-pos (V i j k) (m1 (V p q r))
+esub-mono zero (V a b c) (V p q r) n u = phi-mono zero (V a b c) (V p q r) u
+esub-mono (V i j k) (V a b c) (V p q r) n u =
+    phi-mono (V i j k) (m1 (V a b c)) (m1 (V p q r)) (m1-mono (V a b c) (V p q r) n (hd h0) u)
+
+-- e_β(z) は e_α(α < β)の不動点
+esub-fix : (a p q : T) → Lt a p → esub a (V p q zero) ≡ V p q zero
+unfolding esub m1
+esub-fix a zero q u = absurd (no-zero u)
+esub-fix zero (V x y z) q u = phi-fix zero (V x y z) q u
+esub-fix (V i j k) (V x y z) q u = phi-fix (V i j k) (V x y z) q u
+
+pub esub-esub : (a b z : T) → Lt a b → esub a (esub b z) ≡ esub b z
+unfolding esub
+esub-esub a b zero u = refl
+esub-esub a zero (V x y w) u = absurd (no-zero u)
+esub-esub a (V i j k) (V x y w) u =
+    let s = phi-shape (V i j k) (m1 (V x y w)) in
+    subst (λ t. esub a t ≡ t) (sym s.2) (esub-fix a s.0 s.1 (up s.3))
+  where
+    up : {p : T} → Le (V i j k) p → Lt a p
+    up (inl v) = lt-trans u v
+    up (inr e) = subst (Lt a) e u
+
+pub hyp-nf : (m x : T) → NF m → NF x → NF (hyp m x)
+unfolding hyp
+hyp-nf zero x n k = k
+hyp-nf (V a b c) x n k = esub-nf (ex a b) (hyp c x) (ex-nf a b n.0 n.1 n.4) (hyp-nf c x n.2 k)
+
+pub hyp-mono : (m x y : T) → NF m → NF x → Lt x y → Lt (hyp m x) (hyp m y)
+unfolding hyp
+hyp-mono zero x y n k u = u
+hyp-mono (V a b c) x y n k u = esub-mono (ex a b) (hyp c x) (hyp c y) (hyp-nf c x n.2 k) (hyp-mono c x y n.2 k u)
+
+-- 吸収される項は、超指数関数でも効かない
+hyp-swallow : (a b s x : T) → NF s → Hd (V a b zero) s → esub (ex a b) (hyp s x) ≡ hyp s x
+unfolding hyp
+hyp-swallow a b zero x n h = absurd (no-hd-zero h)
+hyp-swallow a b (V p q r) x n h =
+    esub-esub (ex a b) (ex p q) (hyp r x) (ex-mono a b p q n.4 (tail-r zero h))
+
+-- e^{λ+δ} = e^λ ∘ e^δ
+pub hyp-add : (l d x : T) → NF l → NF d → hyp (add l d) x ≡ hyp l (hyp d x)
+unfolding hyp add
+hyp-add zero d x n k = refl
+hyp-add (V a b c) d x n k = elim (glue-case a b (add c d)) [
+    | inl p ↦ ap (λ t. hyp t x) p.1
+        ∙ (sym (hyp-swallow a b (add c d) x (add-nf c d n.2 k) p.0) ∙ ap (esub (ex a b)) (hyp-add c d x n.2 k))
+    | inr p ↦ ap (λ t. hyp t x) p.1 ∙ ap (esub (ex a b)) (hyp-add c d x n.2 k) ]
+
+-- 1 + e^1(x) = ω^x。単独の主項になる
+pub one-exp : (x : T) → (p : T) × (q : T) × (add one (hyp one x) ≡ V p q zero)
+unfolding hyp esub add
+one-exp zero = (zero, zero, glue-keep zero zero zero (inl h0))
+one-exp (V a b c) = elim (phi-case zero (V a b c)) [
+    | inl s ↦ (zero, V a b c, ap (glue zero zero) s.1 ∙ glue-abs zero zero (V zero (V a b c) zero) (h2 refl (hd h0)))
+    | inr s ↦ go s.0 s.1 ]
+  where
+    go : {b : T} {y : T} → Fix zero b → y ≡ b → (p : T) × (q : T) × (glue zero zero y ≡ V p q zero)
+    go (fx {p} {q} u) e = (p, q, ap (glue zero zero) e ∙ glue-abs zero zero (V p q zero) (h1 u h0))
+
+-- ---------------------------------------------------------------- 最後の項が主項 p の数
+
+-- y のどの項も φ(i, j) 以上で、最後の項がちょうど φ(i, j)
+pub data Ends (i j : T) : T → Type 0 where
+  last : Ends i j (V i j zero)
+  more : {a b c : T} → LeH (V i j zero) (V a b zero) → Ends i j c → Ends i j (V a b c)
+
+ends-head : {i j y : T} → Ends i j y → LeH (V i j zero) y
+ends-head last = inr (refl, refl)
+ends-head (more {a} {b} {c} l e) = leh-trans _ (V a b zero) (V a b c) l (inr (refl, refl))
+
+ends-pos : {i j y : T} → Ends i j y → Lt zero y
+ends-pos last = hd h0
+ends-pos (more l e) = hd h0
+
+pub add-ends : (x i j : T) → NF x → Ends i j (add x (V i j zero))
+unfolding add
+add-ends zero i j n = last
+add-ends (V a b c) i j n =
+    let e = add-ends c i j n.2 in
+    elim (glue-case a b (add c (V i j zero))) [
+      | inl p ↦ subst (Ends i j) (sym p.1) e
+      | inr p ↦ subst (Ends i j) (sym p.1) (more (leh-trans _ (add c (V i j zero)) (V a b zero) (ends-head e) p.0) e) ]
+
+-- 先頭が y より小さい数どうしの和は、先頭が y より小さい
+hd-add : (x z y : T) → NF x → Hd x y → Hd z y → Hd (add x z) y
+unfolding add
+hd-add zero z y n h g = g
+hd-add (V a b c) z y n h g = elim (glue-case a b (add c z)) [
+    | inl p ↦ subst (λ t. Hd t y) (sym p.1) (hd-add c z y n.2 (leh-hd c (V a b zero) y n.3 (tail-l zero h)) g)
+    | inr p ↦ subst (λ t. Hd t y) (sym p.1) (tail-l (add c z) h) ]
+
+-- x < y、y の最後の項が p' で、p < p' なら x + p < y
+pub squeeze : (x y p q i j : T) → NF x → NF y → Ends i j y → Lt x y → Hd (V p q zero) (V i j zero)
+    → Lt (add x (V p q zero)) y
+unfolding add
+squeeze zero y p q i j n k e u h = hd (hd-leh _ (V i j zero) y h (ends-head e))
+squeeze (V a b c) y p q i j n k e (hd g) h =
+    hd (hd-add (V a b c) (V p q zero) y n g (hd-leh _ (V i j zero) y h (ends-head e)))
+squeeze (V a b c) (V a' b' c') p q i j n k last (tl f f' u) h = absurd (no-zero u)
+squeeze (V a b c) (V a' b' c') p q i j n k (more l e) (tl f f' u) h =
+    let r = squeeze c c' p q i j n.2 k.2 e u h in
+    let s : LeH (add c (V p q zero)) (V a b zero)
+        = leh-trans _ c' (V a b zero) (lt-leh r) (subst₂ (λ x y. LeH c' (V x y zero)) (sym f) (sym f') k.3) in
+    subst (λ t. Lt t (V a' b' c')) (sym (glue-keep a b (add c (V p q zero)) s)) (tl f f' r)
+
+-- p = p' のときは x + p ≤ y
+hd-add-le : (x p q y : T) → NF x → Hd x y → LeH (V p q zero) y → Hd (add x (V p q zero)) y ⊎ (add x (V p q zero) ≡ V p q zero)
+unfolding add
+hd-add-le zero p q y n h g = inr refl
+hd-add-le (V a b c) p q y n h g = elim (glue-case a b (add c (V p q zero))) [
+    | inl k ↦ elim (hd-add-le c p q y n.2 (leh-hd c (V a b zero) y n.3 (tail-l zero h)) g) [
+        | inl r ↦ inl (subst (λ t. Hd t y) (sym k.1) r)
+        | inr r ↦ inr (k.1 ∙ r) ]
+    | inr k ↦ inl (subst (λ t. Hd t y) (sym k.1) (tail-l (add c (V p q zero)) h)) ]
+
+single : (i j y : T) → LeH (V i j zero) y → Le (V i j zero) y
+single i j y (inl h) = inl (hd h)
+single i j zero (inr s) = absurd s
+single i j (V a b zero) (inr s) = inr (ap₂ (λ x y. V x y zero) s.0 s.1)
+single i j (V a b (V x y z)) (inr s) = inl (tl s.0 s.1 (hd h0))
+
+pub squeeze-le : (x y i j : T) → NF x → NF y → Ends i j y → Lt x y → Le (add x (V i j zero)) y
+unfolding add
+squeeze-le zero y i j n k e u = single i j y (ends-head e)
+squeeze-le (V a b c) y i j n k e (hd g) = elim (hd-add-le (V a b c) i j y n g (ends-head e)) [
+    | inl r ↦ inl (hd r)
+    | inr r ↦ subst (λ t. Le t y) (sym r) (single i j y (ends-head e)) ]
+squeeze-le (V a b c) (V a' b' c') i j n k last (tl f f' u) = absurd (no-zero u)
+squeeze-le (V a b c) (V a' b' c') i j n k (more l e) (tl f f' u) =
+    let r = squeeze-le c c' i j n.2 k.2 e u in
+    let s : LeH (add c (V i j zero)) (V a b zero)
+        = leh-trans _ c' (V a b zero) (le-leh r) (subst₂ (λ x y. LeH c' (V x y zero)) (sym f) (sym f') k.3) in
+    subst (λ t. Le t (V a' b' c')) (sym (glue-keep a b (add c (V i j zero)) s))
+      (elim r [ inl v ↦ inl (tl f f' v) | inr v ↦ inr (subst₂ (λ x y. V a b (add c (V i j zero)) ≡ V x y c') f f' (ap (V a b) v)) ])

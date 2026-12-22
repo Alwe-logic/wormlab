@@ -1,0 +1,60 @@
+-- 括弧語の訳 a^τ(論文 Def 6.7)を worm として見る。文字の写像 f : 𝔅 → Λ を 1 つ固定するたびに訳が決まる。
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst₂, ◌≡◌
+from wormlab.Bc.Syntax use word
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Order use IsLinear
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Irrefl use irreflexive, no-both
+from wormlab.Rc.Syntax use Spf, rename, ⟨◌⟩◌
+from wormlab.Wc.Compare use Below, Equiv
+from wormlab.Wc.Syntax use Worm, spf
+from wormlab.Wc.Theorems use trichotomy
+from wormlab.Wc.ToRc use to-rc
+
+abbrev pub letters : {Λ : Type 0} → (𝔅 → Λ) → 𝔅 → Worm Λ
+letters f 𝔅.⊤ = []
+letters f (𝔅.⟨◌⟩◌ x c) = f x ∷ letters f c
+
+-- a^τ
+abbrev pub tr : {Λ : Type 0} → (𝔅 → Λ) → 𝔅 → Spf Λ
+tr f a = rename f (word a)
+
+pub spf-letters : {Λ : Type 0} (f : 𝔅 → Λ) (a : 𝔅) → spf (letters f a) ≡ tr f a
+spf-letters f 𝔅.⊤ = refl
+spf-letters f (𝔅.⟨◌⟩◌ x c) = ap (λ (t : Spf _). ⟨ f x ⟩ t) (spf-letters f c)
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (lin : IsLinear lt) (f : 𝔅 → Λ) where
+  -- 論文 Fact 6.3・6.4 を、訳した形で
+  pub tr-irrefl : (a : 𝔅) (n : Λ) → ¬ (Der lt (tr f a) (⟨ n ⟩ tr f a))
+  tr-irrefl a n =
+      subst (λ (t : Spf Λ). ¬ (Der lt t (⟨ n ⟩ t))) (spf-letters f a) (irreflexive lin (letters f a) n)
+
+  -- a ⊢ ⟨n⟩b と b ⊢ a は両立しない
+  pub tr-no-both : (a b : 𝔅) (n : Λ) → Der lt (tr f a) (⟨ n ⟩ tr f b) → ¬ (Der lt (tr f b) (tr f a))
+  tr-no-both a b n =
+      subst₂ (λ (s t : Spf Λ). Der lt t (⟨ n ⟩ s) → ¬ (Der lt s t)) (spf-letters f b) (spf-letters f a)
+        (no-both lin (letters f b) (letters f a) n)
+
+  -- 三分律。μ は最小の文字
+  pub tr-tri : (μ : Λ) → ((x : Λ) → lt μ x ⊎ (μ ≡ x)) → (b a : 𝔅)
+      → Der lt (tr f a) (⟨ μ ⟩ tr f b)
+        ⊎ ((Der lt (tr f a) (tr f b) × Der lt (tr f b) (tr f a)) ⊎ Der lt (tr f b) (⟨ μ ⟩ tr f a))
+  tr-tri μ least b a =
+      subst₂ (λ (s t : Spf Λ). Der lt t (⟨ μ ⟩ s) ⊎ ((Der lt t s × Der lt s t) ⊎ Der lt s (⟨ μ ⟩ t)))
+        (spf-letters f b) (spf-letters f a)
+        (go (trichotomy lin μ (letters f b) (letters f a) (λ x m. least x) (λ x m. least x)))
+    where
+      w : Worm Λ
+      w = letters f b
+
+      v : Worm Λ
+      v = letters f a
+
+      go : Below lt μ w v ⊎ (Equiv lt w v ⊎ Below lt μ v w)
+          → Der lt (spf v) (⟨ μ ⟩ spf w)
+            ⊎ ((Der lt (spf v) (spf w) × Der lt (spf w) (spf v)) ⊎ Der lt (spf w) (⟨ μ ⟩ spf v))
+      go (inl d) = inl (to-rc d)
+      go (inr (inl e)) = inr (inl (to-rc e.0, to-rc e.1))
+      go (inr (inr d)) = inr (inr (to-rc d))

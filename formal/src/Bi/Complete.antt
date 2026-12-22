@@ -1,0 +1,93 @@
+-- RC_BIω の完全性。[PL, Thm 2.14]。定理の文は Bi.Final にまとめる。
+from std.Logic use inl, inr
+from std.Nat use suc, zero
+from std.Path use subst, sym
+from wormlab.Bi.Canonical use D, F, M, NoVar, St, VM, d-closed, ded, isBase, kid-step
+from wormlab.Bi.Derivation use BIω, Cut, Id, L1, L2, Md, R∧, ax3, ax5, ax7, ax9, ax10, ax15
+from wormlab.Bi.Glue use Dn, Nb, bot, top
+from wormlab.Bi.Kripke use Valid
+from wormlab.Bi.Syntax use Mod, dia, down, fin, nabla, one, two, ω
+from wormlab.Rc.Kripke use Forces
+from wormlab.Rc.Syntax use atom, ⊤, ⟨◌⟩◌, Spf, ◌⋏◌
+
+-- ⟨2⟩ の中身のいちばん外側に変数がない(L が成り立つときだけの条件)
+abbrev pub Fit : Type 0 → Spf Mod → Type 0
+Fit L ⊤ = Unit {0}
+Fit L (atom p) = Unit {0}
+Fit L (A ⋏ B) = Fit L A × Fit L B
+Fit L (⟨ dia (one r) ⟩ A) = Fit L A
+Fit L (⟨ dia (two n) ⟩ A) = (L → NoVar A) × Fit L A
+Fit L (⟨ down ⟩ A) = Fit L A
+Fit L (⟨ nabla ⟩ A) = Fit L A
+
+mod _ (L : Type 0) where
+  -- 点の理論。足した点 (x, y) の理論は {↓C : C ∈ x} ∪ y の閉包
+  abbrev T : (M L).World → Spf Mod → Type 0
+  T (inl z) A = D z A
+  T (inr p) A = (B : Spf Mod) × (C : Spf Mod) × D p.0 B × D p.1 C × BIω (⟨ down ⟩ B ⋏ C) A
+
+  from-bot : (u : (M L).World) (A : Spf Mod) → D (bot (F L) (isBase L) u) A → T u A
+  from-bot (inl z) A d = d
+  from-bot (inr p) A d = (⊤, A, (d-closed p.0).tp, d, L2 Id)
+
+  -- 足した点に入る辺が k1 をみたすこと(公理 15)
+  to-top : (u : (M L).World) (A : Spf Mod) → T u A → D (top (F L) (isBase L) u) (⟨ nabla ⟩ A)
+  to-top (inl z) A d = ded z d ax3
+  to-top (inr (x, y, h)) A d =
+      ded x ((d-closed x).cj d.0 (⟨ dia (two zero) ⟩ d.1) d.2 (h.k1 d.1 d.3)) (Cut ax15 (Md nabla d.4))
+
+  t-ax3 : (u : (M L).World) (A : Spf Mod) → T u A → T u (⟨ nabla ⟩ A)
+  t-ax3 (inl z) A d = ded z d ax3
+  t-ax3 (inr p) A d = (d.0, d.1, d.2, d.3, Cut d.4 ax3)
+
+  dn : (u : (M L).World) (w : St) (A : Spf Mod) → Dn (F L) (isBase L) u w → D w (⟨ nabla ⟩ A) → T u (⟨ down ⟩ A)
+  dn (inl z) w A h d = ded z (h (⟨ nabla ⟩ A) d) ax10
+  dn (inr p) w A (inl h) d = from-bot (inr p) (⟨ down ⟩ A) (ded p.1 (h (⟨ nabla ⟩ A) d) ax10)
+  dn (inr p) w A (inr h) d =
+      (⟨ nabla ⟩ A, ⊤, ded p.0 (h (⟨ nabla ⟩ A) d) ax7, (d-closed p.1).tp, L1 ax10)
+
+  nb : (u : (M L).World) (w : St) (A : Spf Mod) → Nb (F L) (isBase L) u w → D w (⟨ nabla ⟩ A) → T u (⟨ nabla ⟩ A)
+  nb (inl z) w A h d = ded z (h (⟨ nabla ⟩ A) d) ax7
+  nb (inr p) w A (inl h) d = from-bot (inr p) (⟨ nabla ⟩ A) (ded p.1 (h (⟨ nabla ⟩ A) d) ax7)
+  nb (inr p) w A (inr h) d =
+      (⟨ nabla ⟩ A, ⊤, ded p.0 (h (⟨ nabla ⟩ A) d) ax7, (d-closed p.1).tp, L1 (Cut ax5 ax7))
+
+  -- 真なら理論に入る(すべての点・すべての式)
+  pub true-in : (A : Spf Mod) (u : (M L).World) → Forces (M L) (VM L) u A → T u A
+  true-in ⊤ (inl z) s = (d-closed z).tp
+  true-in ⊤ (inr p) s = from-bot (inr p) ⊤ (d-closed p.1).tp
+  true-in (atom p) u s = from-bot u (atom p) s
+  true-in (A ⋏ B) (inl z) s = (d-closed z).cj A B (true-in A (inl z) s.0) (true-in B (inl z) s.1)
+  true-in (A ⋏ B) (inr p) s = both (true-in A (inr p) s.0) (true-in B (inr p) s.1)
+    where
+      both : T (inr p) A → T (inr p) B → T (inr p) (A ⋏ B)
+      both a b = (a.0 ⋏ b.0, a.1 ⋏ b.1, (d-closed p.0).cj a.0 b.0 a.2 b.2, (d-closed p.1).cj a.1 b.1 a.3 b.3,
+        R∧ (Cut (R∧ (L1 (Md down (L1 Id))) (L2 (L1 Id))) a.4) (Cut (R∧ (L1 (Md down (L2 Id))) (L2 (L2 Id))) b.4))
+  true-in (⟨ dia a ⟩ A) u (inl z, h, s) = from-bot u (⟨ dia a ⟩ A) (h.1.k1 A (true-in A (inl z) s))
+  true-in (⟨ dia (one (fin zero)) ⟩ A) u (inr p, h, s) =
+      from-bot u (⟨ dia (one (fin zero)) ⟩ A)
+        (ded (bot (F L) (isBase L) u) (h.1.k1 (⟨ nabla ⟩ A) (to-top (inr p) A (true-in A (inr p) s))) ax9)
+  true-in (⟨ dia (one (fin (suc n))) ⟩ A) u (inr p, h, s) = absurd h.0
+  true-in (⟨ dia (one ω) ⟩ A) u (inr p, h, s) = absurd h.0
+  true-in (⟨ dia (two n) ⟩ A) u (inr p, h, s) = absurd h.0
+  true-in (⟨ down ⟩ A) u (v, h, s) = dn u (top (F L) (isBase L) v) A h (to-top v A (true-in A v s))
+  true-in (⟨ nabla ⟩ A) u (v, inl h, s) = nb u (top (F L) (isBase L) v) A h (to-top v A (true-in A v s))
+  true-in (⟨ nabla ⟩ A) u (v, inr e, s) = subst (λ t. T t (⟨ nabla ⟩ A)) (sym e) (t-ax3 v A (true-in A v s))
+
+  -- 理論に入れば真(元からある点、Fit な式)
+  pub in-true : (A : Spf Mod) → Fit L A → (x : St) → D x A → Forces (M L) (VM L) (inl x) A
+  in-true ⊤ f x d = tt
+  in-true (atom p) f x d = d
+  in-true (A ⋏ B) f x d = (in-true A f.0 x (ded x d (L1 Id)), in-true B f.1 x (ded x d (L2 Id)))
+  in-true (⟨ dia (one r) ⟩ A) f x d =
+      let y : St = St.kid (dia (one r)) A x in
+      (inl y, (tt, kid-step L (one r) A x d (λ t l. absurd t)), in-true A f y (⊤, tt, L1 Id))
+  in-true (⟨ dia (two n) ⟩ A) f x d =
+      let y : St = St.kid (dia (two n)) A x in
+      (inl y, (tt, kid-step L (two n) A x d (λ t. f.0)), in-true A f.1 y (⊤, tt, L1 Id))
+  in-true (⟨ down ⟩ A) f x d = (inl (St.kid down A x), (λ B e. ded x d (Md down e)), in-true A f (St.kid down A x) Id)
+  in-true (⟨ nabla ⟩ A) f x d =
+      (inl (St.kid nabla A x), inl (λ B e. ded x d (Md nabla e)), in-true A f (St.kid nabla A x) Id)
+
+  pub complete : (A B : Spf Mod) → Fit L A → Valid (M L) (VM L) A B → BIω A B
+  complete A B f v = true-in B (inl (St.root A)) (v (inl (St.root A)) (in-true A f (St.root A) Id))

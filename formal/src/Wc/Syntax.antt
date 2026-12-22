@@ -1,0 +1,16 @@
+-- worm:文字の列。a1 a2 … ak は式 ⟨a1⟩⟨a2⟩…⟨ak⟩⊤ と読む(左端が外側)。
+from std.List use List, [], ◌∷◌
+from wormlab.Rc.Syntax use ⊤, ⟨◌⟩◌, Spf
+
+abbrev pub Worm : Type 0 → Type 0
+Worm Λ = List Λ
+
+abbrev pub spf : {Λ : Type 0} → Worm Λ → Spf Λ
+spf [] = ⊤
+spf (n ∷ a) = ⟨ n ⟩ spf a
+
+-- x は worm に現れる文字
+infix 50 ◌∈◌
+pub data ◌∈◌ {Λ : Type 0} (x : Λ) : Worm Λ → Type 0 where
+  here : {a : Worm Λ} → x ∈ x ∷ a
+  there : {y : Λ} {a : Worm Λ} → x ∈ a → x ∈ y ∷ a

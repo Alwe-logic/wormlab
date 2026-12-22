@@ -1,0 +1,19 @@
+-- BWC の導出(仕様)。bwc.md §1 の 6 規則をそのまま書いたもの。信頼して読むのはこのファイルと Syntax の 𝔅・⋅・∈ だけ。
+from wormlab.Bwc.Syntax use ⊤, ⟨◌⟩◌, 𝔅, ◌∈◌, ◌⋅◌
+
+infix 40 ◌⊢◌
+
+pub data ◌⊢◌ : 𝔅 → 𝔅 → Type 0 where
+  A1 : {a : 𝔅} → a ⊢ ⊤
+  A2 : {x c : 𝔅} → ⟨ x ⟩ ⟨ x ⟩ c ⊢ ⟨ x ⟩ c
+  -- A3 の副条件 y ≤ x は選言「x ⊢ ()y か x ⊢ y」。1 つずつ構成子にする
+  A3< : {x y c : 𝔅} → x ⊢ ⟨ ⊤ ⟩ y → ⟨ x ⟩ c ⊢ ⟨ y ⟩ c
+  A3≤ : {x y c : 𝔅} → x ⊢ y → ⟨ x ⟩ c ⊢ ⟨ y ⟩ c
+  Cut : {a b c : 𝔅} → a ⊢ b → b ⊢ c → a ⊢ c
+  Nec : {x a b : 𝔅} → a ⊢ b → ⟨ x ⟩ a ⊢ ⟨ x ⟩ b
+  -- 副条件:b の各文字 y について x ◁ y、つまり y ⊢ ()x
+  R3 : {a b x c : 𝔅} → a ⊢ b → a ⊢ ⟨ x ⟩ c → ((y : 𝔅) → y ∈ b → y ⊢ ⟨ ⊤ ⟩ x) → a ⊢ b ⋅ ⟨ x ⟩ c
+
+infix 40 ◌◁◌
+abbrev pub ◌◁◌ : 𝔅 → 𝔅 → Type 0
+y ◁ x = x ⊢ ⟨ ⊤ ⟩ y

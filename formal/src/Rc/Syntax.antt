@@ -1,0 +1,19 @@
+-- 強正値式 A ::= ⊤ | p | A ∧ B | ⟨n⟩A。モダリティの番号は型 Λ の元、変数は自然数。
+-- [Bek14] Beklemishev, Positive provability logic for uniform reflection principles, APAL 165 (2014), §2
+from std.Nat use ℕ
+
+infixr 60 ◌⋏◌
+infixr 70 ⟨◌⟩◌
+
+pub data Spf (Λ : Type 0) : Type 0 where
+  ⊤ : Spf Λ
+  atom : ℕ → Spf Λ
+  ◌⋏◌ : Spf Λ → Spf Λ → Spf Λ
+  ⟨◌⟩◌ : Λ → Spf Λ → Spf Λ
+
+-- 番号の付け替え
+abbrev pub rename : {Λ Λ' : Type 0} → (Λ → Λ') → Spf Λ → Spf Λ'
+rename f ⊤ = ⊤
+rename f (atom p) = atom p
+rename f (a ⋏ b) = rename f a ⋏ rename f b
+rename f (⟨ n ⟩ a) = ⟨ f n ⟩ rename f a

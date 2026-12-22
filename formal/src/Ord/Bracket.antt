@@ -1,0 +1,111 @@
+-- 括弧語の順序数 o*:文字をそれ自身の順序数に置き換えた worm の o(bracket.rs の Bracket::ordinal)。
+-- [FDHR22, Def 28・Thm 38・39](arXiv:2008.13445)に当たる内容を、段階 3 の BC の結果と Ord.Main から示す。
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Nat use max, suc, zero, ℕ
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌≡◌, ◌∙◌
+from std.WellFounded use Acc
+from wormlab.Bc.Derivation use BC
+from wormlab.Bc.Final use B-equivalence, B-order
+from wormlab.Bc.Lambda use Bnd, bnd-left, bnd-nest, bnd-right, letters-bnd, order
+from wormlab.Bc.Letters use letters, spf-letters
+from wormlab.Bc.Syntax use nest, word
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Ord.Linear use irrefl, linear, tri
+from wormlab.Ord.Main use lt-iff
+from wormlab.Ord.Term use Lt, NF, T
+from wormlab.Ord.Wf use Ac, accessible, nf-desc
+from wormlab.Ord.Worm use Good, o, o-nf, o-nil
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Syntax use Spf, rename, ⟨◌⟩◌
+from wormlab.Rc.Transport use Occurs, transport
+from wormlab.Wc.Basic use each
+from wormlab.Wc.Syntax use Worm, spf
+from wormlab.Wc.Theorems use wc-iff-rc
+
+-- a の文字を順序数に直した worm
+abbrev pub ow : 𝔅 → Worm T
+ow 𝔅.⊤ = []
+ow (𝔅.⟨◌⟩◌ x c) = o (ow x) ∷ ow c
+
+abbrev pub ostar : 𝔅 → T
+ostar a = o (ow a)
+
+pub ow-good : (a : 𝔅) → Good (ow a)
+ow-good 𝔅.⊤ = λ x k. elim k [ ]
+ow-good (𝔅.⟨◌⟩◌ x c) = each NF (o-nf (ow x) (ow-good x)) (ow-good c)
+
+pub ostar-nf : (a : 𝔅) → NF (ostar a)
+ostar-nf a = o-nf (ow a) (ow-good a)
+
+ow-letters : (a : 𝔅) → letters ostar a ≡ ow a
+ow-letters 𝔅.⊤ = refl
+ow-letters (𝔅.⟨◌⟩◌ x c) = ap (λ t. ostar x ∷ t) (ow-letters c)
+
+ow-spf : (a : 𝔅) → rename ostar (word a) ≡ spf (ow a)
+ow-spf a = sym (spf-letters ostar a) ∙ ap spf (ow-letters a)
+
+abbrev Ag : 𝔅 → 𝔅 → Type 0
+Ag x y = order.lt (order.cls x) (order.cls y) ↔ Lt (ostar x) (ostar y)
+
+-- 番号が 1 段浅いところで一致すれば、語の比較も一致する
+ag-step : (a b : 𝔅)
+    → ((x y : 𝔅) → Occurs x (word a) ⊎ Occurs x (⟨ 𝔅.⊤ ⟩ word b) → Occurs y (word a) ⊎ Occurs y (⟨ 𝔅.⊤ ⟩ word b) → Ag x y)
+    → Ag b a
+ag-step a b ag = (
+    λ h. (lt-iff (ow b) (ow a) (ow-good b) (ow-good a)).0
+      ((wc-iff-rc linear (ow a) (T.zero ∷ ow b)).1
+        (subst₂ (Der Lt) (ow-spf a) (ap₂ (λ (s : T) (t : Spf T). ⟨ s ⟩ t) o-nil (ow-spf b))
+          (transport order.linear linear order.cls ostar (word a) (⟨ 𝔅.⊤ ⟩ word b) ag ((order.star a b).0 h)))),
+    λ h. (order.star a b).1
+      (transport linear order.linear ostar order.cls (word a) (⟨ 𝔅.⊤ ⟩ word b) (λ x y i j. ((ag x y i j).1, (ag x y i j).0))
+        (subst₂ (Der Lt) (sym (ow-spf a)) (sym (ap₂ (λ (s : T) (t : Spf T). ⟨ s ⟩ t) o-nil (ow-spf b)))
+          ((wc-iff-rc linear (ow a) (T.zero ∷ ow b)).0
+            ((lt-iff (ow b) (ow a) (ow-good b) (ow-good a)).1 h)))))
+
+ag-all : (n : ℕ) (x y : 𝔅) → Bnd n x → Bnd n y → Ag x y
+ag-all zero 𝔅.⊤ 𝔅.⊤ h k =
+    (λ u. absurd (order.linear.irrefl (order.cls 𝔅.⊤) u), λ u. absurd (irrefl (ostar 𝔅.⊤) u))
+ag-all zero (𝔅.⟨◌⟩◌ x a) y h k = absurd h
+ag-all zero 𝔅.⊤ (𝔅.⟨◌⟩◌ y b) h k = absurd k
+ag-all (suc n) b a h k = ag-step a b (λ x y i j. ag-all n x y (at x i) (at y j))
+  where
+    at : (x : 𝔅) → Occurs x (word a) ⊎ Occurs x (⟨ 𝔅.⊤ ⟩ word b) → Bnd n x
+    at x (inl p) = letters-bnd n a k x p
+    at x (inr Occurs.here) = tt
+    at x (inr (Occurs.under p)) = letters-bnd n b h x p
+
+pub agree : (x y : 𝔅) → order.lt (order.cls x) (order.cls y) ↔ Lt (ostar x) (ostar y)
+agree x y = ag-all (max (nest x) (nest y)) x y (bnd-left (nest x) (nest y) x (bnd-nest x)) (bnd-right (nest x) (nest y) y (bnd-nest y))
+
+-- b ◁ a ⟺ o*(b) < o*(a)
+pub star-lt : (a b : 𝔅) → wormlab.Bc.Derivation.Lt b a ↔ Lt (ostar b) (ostar a)
+star-lt a b = (λ h. (agree b a).0 ((B-order a b).0.0 h), λ h. (B-order a b).0.1 ((agree b a).1 h))
+
+-- 相互に導出できる ⟺ 値が等しい
+pub star-eq : (a b : 𝔅) → (BC (word a) (word b) × BC (word b) (word a)) ↔ (ostar a ≡ ostar b)
+star-eq a b = (
+    λ h. let e = (B-order a b).1.0 h in
+      elim (tri (ostar a) (ostar b)) [
+        | inl u ↦ absurd (order.linear.irrefl (order.cls b) (subst (λ t. order.lt t (order.cls b)) e ((agree a b).1 u)))
+        | inr (inl q) ↦ q
+        | inr (inr u) ↦ absurd (order.linear.irrefl (order.cls b) (subst (order.lt (order.cls b)) e ((agree b a).1 u))) ],
+    λ q. (B-order a b).1.1 (elim (order.linear.tri (order.cls a) (order.cls b)) [
+        | inl u ↦ absurd (irrefl (ostar b) (subst (λ t. Lt t (ostar b)) q ((agree a b).0 u)))
+        | inr (inl e) ↦ e
+        | inr (inr u) ↦ absurd (irrefl (ostar b) (subst (Lt (ostar b)) q ((agree b a).0 u))) ]))
+
+-- BC は、番号を o* に直した RC と同じ
+pub star-rc : (φ ψ : Spf 𝔅) → BC φ ψ ↔ Der Lt (rename ostar φ) (rename ostar ψ)
+star-rc φ ψ = (
+    λ d. transport order.linear linear order.cls ostar φ ψ (λ x y i j. agree x y) ((B-equivalence φ ψ).0 d),
+    λ d. (B-equivalence φ ψ).1
+      (transport linear order.linear ostar order.cls φ ψ (λ x y i j. ((agree x y).1, (agree x y).0)) d))
+
+-- ◁ は整礎
+pub star-acc : (a : 𝔅) → Acc wormlab.Bc.Derivation.Lt a
+star-acc a = go (ostar a) (accessible (ostar a) (nf-desc (ostar a) (ostar-nf a))) a refl
+  where
+    go : (x : T) → Ac x → (a : 𝔅) → ostar a ≡ x → Acc wormlab.Bc.Derivation.Lt a
+    go x (Ac.ac f) a e = Acc.intro a (λ b h.
+        go (ostar b) (f (ostar b) (nf-desc (ostar b) (ostar-nf b)) (subst (Lt (ostar b)) e ((star-lt a b).0 h))) b refl)

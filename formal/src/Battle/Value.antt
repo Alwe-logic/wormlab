@@ -1,0 +1,97 @@
+-- 標準形の worm の順序数:o(W(α)) = α(ε₀ 未満)。
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+from wormlab.Battle.Closed use J, W, raise
+from wormlab.Battle.Nat use emb, embs, embs-app, embs-good, on, on-nf
+from wormlab.Ord.Arith use add, glue-keep, hyp, one, sub
+from wormlab.Ord.Cantor use Cn, cn-phi
+from wormlab.Ord.Laws use add-assoc, add-cancel, add-zero, swallow
+from wormlab.Ord.Linear use no-zero
+from wormlab.Ord.Term use Le, Lt, NF, T, V, h0, h2, hd
+from wormlab.Ord.Worm use NoZero, o, o-nil, o-zero, shift, shift-law
+from wormlab.Wc.Basic use each
+from wormlab.Wc.Syntax use Worm, ◌∈◌
+
+one-nf : NF one
+one-nf = (tt, tt, tt, inl h0, tt)
+
+sub-one : (n : ℕ) → sub one (emb (suc n)) ≡ emb n
+unfolding sub wormlab.Ord.Linear.both-in wormlab.Ord.Linear.head-tri
+sub-one n = refl
+
+shift-raise : (w : Worm ℕ) → shift one (embs (raise w)) ≡ embs w
+shift-raise [] = refl
+shift-raise (x ∷ w) = ap₂ ◌∷◌ (sub-one x) (shift-raise w)
+
+one-low : (w : Worm ℕ) → (x : T) → x ∈ embs (raise w) → Le one x
+one-low [] = λ x k. elim k [ ]
+one-low (y ∷ w) = each (Le one) (low y) (one-low w)
+  where
+    low : (y : ℕ) → Le one (emb (suc y))
+    low zero = inr refl
+    low (suc y) = inl (wormlab.Ord.Term.tl refl refl (hd h0))
+
+raise-nozero : (w : Worm ℕ) → NoZero (embs (raise w))
+raise-nozero [] = λ x k. elim k [ ]
+raise-nozero (y ∷ w) = each (Lt T.zero) (hd h0) (raise-nozero w)
+
+-- 1 + e¹(x) = ω^x
+one-hyp : (x : T) → Cn x → add one (hyp one x) ≡ V T.zero x T.zero
+unfolding hyp wormlab.Ord.Arith.esub add wormlab.Ord.Arith.glue wormlab.Ord.Linear.both-in
+one-hyp T.zero k = refl
+one-hyp (V T.zero b c) k = ap (add one) (cn-phi (V T.zero b c) k) ∙ swallow one (V T.zero (V T.zero b c) T.zero) one-nf (h2 refl (hd h0))
+one-hyp (V (V i j r) b c) k = absurd k
+
+-- 1 + o(↑w) = ω^{o(w)}
+one-raise : (w : Worm ℕ) → Cn (on w) → add one (on (raise w)) ≡ V T.zero (on w) T.zero
+one-raise w k =
+    ap (add one) (shift-law one (embs (raise w)) one-nf (embs-good (raise w)) (one-low w) ∙ ap (λ t. hyp one (o t)) (shift-raise w))
+      ∙ one-hyp (on w) k
+
+cut-zero : (w u : Worm ℕ) → on (raise w ++ (zero ∷ u)) ≡ add (on u) (add one (on (raise w)))
+cut-zero w u = ap o (embs-app (raise w) (zero ∷ u)) ∙ o-zero (embs (raise w)) (embs u) (raise-nozero w)
+
+put : (e c : T) → NF (V T.zero e c) → add (V T.zero e T.zero) c ≡ V T.zero e c
+unfolding add
+put e c n = glue-keep T.zero e c n.3
+
+block-value : (e : T) → Cn e → on (W e) ≡ e → add one (on (raise (W e))) ≡ V T.zero e T.zero
+block-value e k q = one-raise (W e) (subst Cn (sym q) k) ∙ ap (λ t. V T.zero t T.zero) q
+
+zero-add : (x : T) → add T.zero x ≡ x
+unfolding add
+zero-add x = refl
+
+single : on (zero ∷ []) ≡ one
+single =
+    o-zero [] [] (λ x k. elim k [ ])
+      ∙ (ap₂ (λ i j. add i (add one j)) o-nil o-nil ∙ (zero-add (add one T.zero) ∙ add-zero one one-nf))
+
+mutual
+  -- 1 + o(J β u) = (1 + o(u)) + β
+  j-value : (x : T) (u : Worm ℕ) → Cn x → NF x → add one (on (J x u)) ≡ add (add one (on u)) x
+  j-value T.zero u k n =
+      sym (add-zero (add one (on u)) (wormlab.Ord.Laws.add-nf one (on u) one-nf (on-nf u)))
+  j-value (V T.zero e c) u k n =
+      j-value c (raise (W e) ++ (zero ∷ u)) k.1 n.2
+        ∙ (ap (λ t. add (add one t) c) (cut-zero (W e) u)
+          ∙ (ap (λ t. add t c) (sym (add-assoc one (on u) (add one (on (raise (W e))))) ∙ ap (add (add one (on u))) (block-value e k.0 (value e k.0 n.1)))
+            ∙ (add-assoc (add one (on u)) (V T.zero e T.zero) c ∙ ap (add (add one (on u))) (put e c n))))
+  j-value (V (V i j r) e c) u k n = absurd k
+
+  pub value : (x : T) → Cn x → NF x → on (W x) ≡ x
+  value T.zero k n = o-nil
+  value (V T.zero T.zero c) k n =
+      add-cancel one (on (J c (zero ∷ []))) (V T.zero T.zero c)
+        (j-value c (zero ∷ []) k.1 n.2
+          ∙ (ap (λ t. add (add one t) c) single
+            ∙ (add-assoc one one c ∙ ap (add one) (put T.zero c n))))
+  value (V T.zero (V p q r) c) k n =
+      let e = V p q r in
+      add-cancel one (on (J c (raise (W e)))) (V T.zero e c)
+        (j-value c (raise (W e)) k.1 n.2
+          ∙ (ap (λ t. add t c) (block-value e k.0 (value (V p q r) k.0 n.1))
+            ∙ (put e c n ∙ sym (swallow one (V T.zero e c) one-nf (h2 refl (hd h0))))))
+  value (V (V i j r) e c) k n = absurd k

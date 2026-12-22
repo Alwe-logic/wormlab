@@ -1,0 +1,252 @@
+-- 条件 IV.3 の証人を後から貼り足す(論文にはない構成)。
+-- 条件 I–III・IV.1・IV.2 をみたすフレーム F に、x R²_2 y となる対ごとに点 c = (x, y) を足す。
+--   c から出る辺:y の後続(どの関係でも)と、R↓・R∇ で「x から R∇ で行ける点」
+--   c に入る辺:R∇・R↓・R¹_1 だけで、x に入る辺と同じ
+-- できたフレームは I–IV をすべてみたす。[PL, Lemma 2.19] の IV.3 の議論(Lemma 2.11・2.18)の代わり。
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use suc, suc-le-suc, zero, zero-le, ℕ, ◌<◌
+from std.Path use refl, subst, sym, ◌≡◌
+from wormlab.Bi.Kripke use IsBI, IsBase
+from wormlab.Bi.Syntax use Below, Dia, Mod, Push, Rank, dia, down, fin, nabla, one, rk, two, ω
+from wormlab.Rc.Kripke use Frame, Valuation
+
+mod _ (F : Frame Mod) (c : IsBase F) where
+  abbrev pub Pt : Type 0
+  Pt = F.World ⊎ ((x : F.World) × (y : F.World) × F.Rel (dia (two zero)) x y)
+
+  -- c = (x, y) は、入る側では x、出る側では y のようにふるまう
+  abbrev pub top : Pt → F.World
+  top (inl z) = z
+  top (inr p) = p.0
+
+  abbrev pub bot : Pt → F.World
+  bot (inl z) = z
+  bot (inr p) = p.1
+
+  -- 関係 ⟨a⟩ の辺が入れる点か:足した点には R¹_1 だけ
+  abbrev pub Hit : Dia → Pt → Type 0
+  Hit a (inl z) = Unit {0}
+  Hit (one (fin zero)) (inr p) = Unit {0}
+  Hit (one (fin (suc n))) (inr p) = ⊥
+  Hit (one ω) (inr p) = ⊥
+  Hit (two n) (inr p) = ⊥
+
+  abbrev pub Dn : Pt → F.World → Type 0
+  Dn (inl z) w = F.Rel down z w
+  Dn (inr p) w = F.Rel down p.1 w ⊎ F.Rel nabla p.0 w
+
+  abbrev pub Nb : Pt → F.World → Type 0
+  Nb (inl z) w = F.Rel nabla z w
+  Nb (inr p) w = F.Rel nabla p.1 w ⊎ F.Rel nabla p.0 w
+
+  abbrev pub R : Mod → Pt → Pt → Type 0
+  R (dia a) u v = Hit a v × F.Rel (dia a) (bot u) (top v)
+  R down u v = Dn u (top v)
+  R nabla u v = Nb u (top v) ⊎ (u ≡ v)
+
+  abbrev pub glue : Frame Mod
+  glue = record { World = Pt; Rel = R }
+
+  abbrev O : Mod
+  O = dia (one (fin zero))
+
+  -- どの R¹_r も R¹_1 に含まれる
+  low : (r : Rank) (x y : F.World) → F.Rel (dia (one r)) x y → F.Rel O x y
+  low (fin zero) x y h = h
+  low (fin (suc n)) x y h = c.i1a (fin (suc n)) (fin zero) x y (suc-le-suc zero-le) h
+  low ω x y h = c.i1a ω (fin zero) x y tt h
+
+  two-one : (x y : F.World) → F.Rel (dia (two zero)) x y → F.Rel O x y
+  two-one x y h = low (rk (two zero)) x y (c.i2 zero x y h)
+
+  -- 任意の点 v で top v R∇ bot v
+  across : (v : Pt) → F.Rel nabla (top v) (bot v)
+  across (inl z) = c.i3 z
+  across (inr (x, y, h)) = c.i4 (fin zero) x y (two-one x y h)
+
+  -- x の R¹_1 の後続は y の R¹_1 の後続
+  pass : (u : Pt) (w : F.World) → F.Rel O (top u) w → F.Rel O (bot u) w
+  pass (inl z) w h = h
+  pass (inr (x, y, k)) w h = c.iii1 (two zero) (one (fin zero)) x y w (suc-le-suc zero-le) k h
+
+  out : (v : Pt) (r : Rank) (w : F.World) → F.Rel (dia (one r)) (bot v) w → F.Rel O (top v) w
+  out v r w h = c.ii3 r (top v) (bot v) w (across v) h
+
+  nb-top : (v : Pt) (w : F.World) → Nb v w → F.Rel nabla (top v) w
+  nb-top (inl z) w h = h
+  nb-top (inr (x, y, k)) w (inl h) = c.ii2 x y w (across (inr (x, y, k))) h
+  nb-top (inr (x, y, k)) w (inr h) = h
+
+  nb-trans : (u : Pt) (v w : F.World) → Nb u v → F.Rel nabla v w → Nb u w
+  nb-trans (inl z) v w h g = c.ii2 z v w h g
+  nb-trans (inr p) v w (inl h) g = inl (c.ii2 p.1 v w h g)
+  nb-trans (inr p) v w (inr h) g = inr (c.ii2 p.0 v w h g)
+
+  dn-trans : (u : Pt) (v w : F.World) → Dn u v → F.Rel nabla v w → Dn u w
+  dn-trans (inl z) v w h g = c.ii5 z v w h g
+  dn-trans (inr p) v w (inl h) g = inl (c.ii5 p.1 v w h g)
+  dn-trans (inr p) v w (inr h) g = inr (c.ii2 p.0 v w h g)
+
+  nb-one : (u : Pt) (v w : F.World) → Nb u v → F.Rel O v w → F.Rel O (bot u) w
+  nb-one (inl z) v w h g = c.ii3 (fin zero) z v w h g
+  nb-one (inr p) v w (inl h) g = c.ii3 (fin zero) p.1 v w h g
+  nb-one (inr p) v w (inr h) g = pass (inr p) w (c.ii3 (fin zero) p.0 v w h g)
+
+  self : (x y : F.World) → F.Rel (dia (two zero)) x y → F.Rel down y y
+  self x y h = c.iii2 zero (two zero) x y y h h
+
+  g1a : (r s : Rank) (u v : Pt) → Below s r → R (dia (one r)) u v → R (dia (one s)) u v
+  g1a r s u (inl z) p h = (tt, c.i1a r s (bot u) z p h.1)
+  g1a (fin zero) (fin s) u (inr q) p h = elim p [ ]
+  g1a (fin zero) ω u (inr q) p h = absurd p
+  g1a (fin (suc n)) s u (inr q) p h = absurd h.0
+  g1a ω s u (inr q) p h = absurd h.0
+
+  g1b : (m n : ℕ) (u v : Pt) → m < n → R (dia (two n)) u v → R (dia (two m)) u v
+  g1b m n u (inl z) p h = (tt, c.i1b m n (bot u) z p h.1)
+  g1b m n u (inr q) p h = absurd h.0
+
+  g2 : (n : ℕ) (u v : Pt) → R (dia (two n)) u v → R (dia (one (rk (two n)))) u v
+  g2 n u (inl z) h = (tt, c.i2 n (bot u) z h.1)
+  g2 n u (inr q) h = absurd h.0
+
+  g4 : (r : Rank) (u v : Pt) → R (dia (one r)) u v → R nabla u v
+  g4 r (inl z) v h = inl (c.i4 r z (top v) h.1)
+  g4 r (inr p) v h = inl (inl (c.i4 r p.1 (top v) h.1))
+
+  g5 : (u v : Pt) → R down u v → R nabla u v
+  g5 (inl z) v h = inl (c.i5 z (top v) h)
+  g5 (inr p) v (inl h) = inl (inl (c.i5 p.1 (top v) h))
+  g5 (inr p) v (inr h) = inl (inr h)
+
+  -- 足した点を通る II.1:両方とも R¹_1
+  via : (b : Dia) (u : Pt) (p : Pt) (w : Pt) → fin zero ≡ rk b
+      → F.Rel O (bot u) (top p) → R (dia b) p w → R (dia b) u w
+  via (one (fin zero)) u p w e h g = (g.0, c.ii1 (one (fin zero)) (one (fin zero)) (bot u) (top p) (top w) refl h
+      (out p (fin zero) (top w) g.1))
+  via (one (fin (suc n))) u p w e h g = absurd (code e)
+    where
+      Is0 : Rank → Type 0
+      Is0 (fin zero) = Unit {0}
+      Is0 (fin (suc m)) = ⊥
+      Is0 ω = ⊥
+      code : fin zero ≡ fin (suc n) → ⊥
+      code q = subst Is0 q tt
+  via (one ω) u p w e h g = absurd (code e)
+    where
+      Is0 : Rank → Type 0
+      Is0 (fin m) = Unit {0}
+      Is0 ω = ⊥
+      code : fin zero ≡ ω → ⊥
+      code q = subst Is0 q tt
+  via (two n) u p w e h g = absurd (code e)
+    where
+      Is0 : Rank → Type 0
+      Is0 (fin zero) = Unit {0}
+      Is0 (fin (suc m)) = ⊥
+      Is0 ω = ⊥
+      code : fin zero ≡ fin (suc n) → ⊥
+      code q = subst Is0 q tt
+
+  gt1 : (a b : Dia) (u v w : Pt) → rk a ≡ rk b → R (dia a) u v → R (dia b) v w → R (dia b) u w
+  gt1 a b u (inl z) w e h g = (g.0, c.ii1 a b (bot u) z (top w) e h.1 g.1)
+  gt1 (one (fin zero)) b u (inr p) w e h g = via b u (inr p) w e h.1 g
+  gt1 (one (fin (suc n))) b u (inr p) w e h g = absurd h.0
+  gt1 (one ω) b u (inr p) w e h g = absurd h.0
+  gt1 (two n) b u (inr p) w e h g = absurd h.0
+
+  gt2 : (u v w : Pt) → R nabla u v → R nabla v w → R nabla u w
+  gt2 u v w (inr e) g = subst (λ t. R nabla t w) (sym e) g
+  gt2 u v w (inl h) (inl g) = inl (nb-trans u (top v) (top w) h (nb-top v (top w) g))
+  gt2 u v w (inl h) (inr e) = inl (subst (λ t. Nb u (top t)) e h)
+
+  hit0 : (w : Pt) → Hit (one (fin zero)) w
+  hit0 (inl z) = tt
+  hit0 (inr p) = tt
+
+  gt3 : (r : Rank) (u v w : Pt) → R nabla u v → R (dia (one r)) v w → R O u w
+  gt3 r u v w (inr e) g = (hit0 w, low r (bot u) (top w) (subst (λ t. F.Rel (dia (one r)) (bot t) (top w)) (sym e) g.1))
+  gt3 r u v w (inl h) g = (hit0 w, nb-one u (top v) (top w) h (out v r (top w) g.1))
+
+  gt4 : (r : Rank) (u v w : Pt) → R (dia (one r)) u v → R nabla v w → R O u w
+  gt4 r u v w h (inr e) = (hit0 w, low r (bot u) (top w) (subst (λ t. F.Rel (dia (one r)) (bot u) (top t)) e h.1))
+  gt4 r u v w h (inl g) = (hit0 w, c.ii4 r (bot u) (top v) (top w) h.1 (nb-top v (top w) g))
+
+  gt5 : (u v w : Pt) → R down u v → R nabla v w → R down u w
+  gt5 u v w h (inr e) = subst (λ t. Dn u (top t)) e h
+  gt5 u v w h (inl g) = dn-trans u (top v) (top w) h (nb-top v (top w) g)
+
+  push0 : (r : Rank) → Push r (fin zero) → ⊥
+  push0 (fin n) p = elim p [ ]
+  push0 ω p = p
+
+  gc1 : (a b : Dia) (u v w : Pt) → Push (rk b) (rk a) → R (dia a) u v → R (dia b) u w → R (dia b) v w
+  gc1 a b u (inl z) w p h g = (g.0, c.iii1 a b (bot u) z (top w) p h.1 g.1)
+  gc1 (one (fin zero)) b u (inr q) w p h g = absurd (push0 (rk b) p)
+  gc1 (one (fin (suc n))) b u (inr q) w p h g = absurd h.0
+  gc1 (one ω) b u (inr q) w p h g = absurd h.0
+  gc1 (two n) b u (inr q) w p h g = absurd h.0
+
+  gc2 : (n : ℕ) (b : Dia) (u v w : Pt) → R (dia (two n)) u v → R (dia b) u w → R down v w
+  gc2 n b u (inl z) w h g = c.iii2 n b (bot u) z (top w) h.1 g.1
+  gc2 n b u (inr q) w h g = absurd h.0
+
+  gv1 : (u v : Pt) → R down u v → (z : Pt) × R (dia (one ω)) u z
+  gv1 (inl z) v h = let k = c.iv1 z (top v) h in (inl k.0, (tt, k.1))
+  gv1 (inr (x, y, e)) v h = let k = c.iv1 y y (self x y e) in (inl k.0, (tt, k.1))
+
+  gv2 : (r : Rank) (u v w : Pt) → R down u v → R (dia (one r)) v w
+      → (d : Pt) × R (dia (one ω)) u d × R down d w
+  gv2 r (inl z) v w h g =
+      let k = c.iv2 (fin zero) z (top v) (top w) h (out v r (top w) g.1) in (inl k.0, (tt, k.1), k.2)
+  gv2 r (inr (x, y, e)) v w (inl h) g =
+      let k = c.iv2 (fin zero) y (top v) (top w) h (out v r (top w) g.1) in (inl k.0, (tt, k.1), k.2)
+  gv2 r (inr (x, y, e)) v w (inr h) g =
+      let s = pass (inr (x, y, e)) (top w) (c.ii3 (fin zero) x (top v) (top w) h (out v r (top w) g.1)) in
+      let k = c.iv2 (fin zero) y y (top w) (self x y e) s in (inl k.0, (tt, k.1), k.2)
+
+  pub glue-base : IsBase glue
+  glue-base = record {
+    i1a = g1a; i1b = g1b; i2 = g2; i3 = λ u. inr refl; i4 = g4; i5 = g5;
+    ii1 = gt1; ii2 = gt2; ii3 = gt3; ii4 = gt4; ii5 = gt5;
+    iii1 = gc1; iii2 = gc2; iv1 = gv1; iv2 = gv2 }
+
+  -- 付値:c では y と同じ
+  abbrev pub glue-val : Valuation F → Valuation glue
+  glue-val V u p = V (bot u) p
+
+  low2 : (n : ℕ) (x y : F.World) → F.Rel (dia (two n)) x y → F.Rel (dia (two zero)) x y
+  low2 zero x y h = h
+  low2 (suc n) x y h = c.i1b zero (suc n) x y (suc-le-suc zero-le) h
+
+  -- 点 u と y の対。u 自身が足した点 (x, y') のときは x を使う(論文の anchor)
+  pair : (u : Pt) (y : F.World) → F.Rel (dia (two zero)) (bot u) y → F.Rel (dia (two zero)) (top u) y
+  pair (inl z) y h = h
+  pair (inr (x, w, e)) y h = c.ii1 (two zero) (two zero) x w y refl e h
+
+  nb-self : (u : Pt) → Nb u (top u)
+  nb-self (inl z) = c.i3 z
+  nb-self (inr p) = inr (c.i3 p.0)
+
+  gv3 : (V : Valuation F) (n : ℕ) (u v : Pt) → R (dia (two n)) u v
+      → (d : Pt) × R nabla u d × R down d u
+        × ((m : Mod) (w : Pt) → R m v w → R m d w) × ((p : ℕ) → V (bot v) p → V (bot d) p)
+  gv3 V n u (inr q) h = absurd h.0
+  gv3 V n u (inl y) h =
+      let e = pair u y (low2 n (bot u) y h.1) in
+      (inr (top u, y, e), inl (nb-self u), inr (c.i3 (top u)), succ e, λ p s. s)
+    where
+      succ : (e : F.Rel (dia (two zero)) (top u) y) (m : Mod) (w : Pt) → R m (inl y) w → R m (inr (top u, y, e)) w
+      succ e (dia a) w g = g
+      succ e down w g = inl g
+      succ e nabla w (inl g) = inl (inl g)
+      succ e nabla w (inr g) = inl (inl (subst (λ t. F.Rel nabla y (top t)) g (c.i3 y)))
+
+  pub glue-isBI : (V : Valuation F) → IsBI glue (glue-val V)
+  glue-isBI V = record { base = glue-base; iv3 = gv3 V }
+
+  -- F で R² の行き先に R¹_ω のループがあれば、貼り足したあとでもそう
+  pub glue-loop : ((n : ℕ) (x y : F.World) → F.Rel (dia (two n)) x y → F.Rel (dia (one ω)) y y)
+      → (n : ℕ) (u v : Pt) → R (dia (two n)) u v → R (dia (one ω)) v v
+  glue-loop l n u (inl y) h = (tt, l n (bot u) y h.1)
+  glue-loop l n u (inr q) h = absurd h.0

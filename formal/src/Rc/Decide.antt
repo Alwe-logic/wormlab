@@ -1,0 +1,34 @@
+-- 証明した決定手続き dec を真偽として計算する(番号は自然数)。
+from std.Bool use Bool, false, false≢true, true
+from std.HLevel use ×_discrete
+from std.Logic use ◌↔◌
+from std.Nat use ℕ, ℕ_discrete
+from std.Path use refl, ◌≡◌
+from std.Sum use discrete
+from wormlab.Order use nat-linear, nat-tri
+from wormlab.Rc.Complete use dec, dec3, decide, eq?, fact?, lt?, move?, rule?, sat, spf-discrete
+from wormlab.Rc.Derivation use ◌⊢◌
+from wormlab.Rc.Finite use all-dec, any-dec, dec-imp, dec-pair, dec-sum, in-dec, pick, run, saturate
+from wormlab.Rc.Syntax use Spf
+from wormlab.Rc.Tree use node-discrete, sub-discrete, unit-discrete
+
+abbrev pub is-yes : {P : Type 0} → Dec P → Bool
+is-yes (yes p) = true
+is-yes (no n) = false
+
+yes-iff : {P : Type 0} (d : Dec P) → (is-yes d ≡ true) ↔ P
+yes-iff (yes p) = (λ e. p, λ q. refl)
+yes-iff (no n) = (λ e. absurd (false≢true e), λ q. absurd (n q))
+
+abbrev pub holds : Spf ℕ → Spf ℕ → Bool
+holds a b = is-yes (dec nat-linear a b)
+
+pub holds-correct : (a b : Spf ℕ) → (holds a b ≡ true) ↔ (a ⊢ b)
+holds-correct a b = yes-iff (dec nat-linear a b)
+
+-- holds を計算するときに開く定義。証明の unfolding の行に書く
+pub unfolding computes = (
+    nat-linear, nat-tri, dec, decide, sat, saturate, run, pick, rule?, move?, dec3, fact?, eq?, lt?,
+    spf-discrete, dec-pair, dec-sum, dec-imp, in-dec, any-dec, all-dec,
+    node-discrete, sub-discrete, unit-discrete,
+    ×_discrete, discrete, ℕ_discrete)

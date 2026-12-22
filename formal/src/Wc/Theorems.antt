@@ -1,0 +1,40 @@
+-- worm についての主定理(段階 2 のまとめ)。lt は任意の線形順序。
+-- [dABJ] arXiv:1803.10543、[FD] Fernández-Duque, Worms and spiders, arXiv:1605.08867
+--   x <_n y  は  RC ⊢ y ⊢ ⟨n⟩x(WC では y ⊢ n x)
+from std.Bool use false, true
+from std.Logic use ◌↔◌, ◌⊎◌
+from std.Nat use ℕ
+from std.Path use ◌≡◌
+from wormlab.Order use IsLinear, nat-linear
+from wormlab.Rc.Derivation use Der, ◌⊢◌
+from wormlab.Rc.Irrefl use irreflexive
+from wormlab.Wc.Basic use Above
+from wormlab.Wc.Compare use Below, Equiv, compare
+from wormlab.Wc.Decb use decb, decb-false, decb-iff-rc
+from wormlab.Wc.Decide use conservative, decide
+from wormlab.Wc.Derivation use WDer
+from wormlab.Wc.Syntax use Worm, spf
+from wormlab.Wc.ToRc use to-rc
+
+-- 三分律 [FD, Lemma 3.14][dABJ, Lemma 5.3]:どれか 1 つが成り立つ。同時に成り立たないことは Rc.Irrefl の no-both・asym
+pub trichotomy : {Λ : Type 0} {lt : Λ → Λ → Type 0} → IsLinear lt
+    → (μ : Λ) (w v : Worm Λ) → Above lt μ w → Above lt μ v
+    → Below lt μ w v ⊎ (Equiv lt w v ⊎ Below lt μ v w)
+trichotomy = compare
+
+-- WC は、worm について RC と同じものを導く(RC は WC の上で保存的)[dABJ, Thm 6.2]
+pub wc-iff-rc : {Λ : Type 0} {lt : Λ → Λ → Type 0} → IsLinear lt
+    → (a b : Worm Λ) → WDer lt a b ↔ Der lt (spf a) (spf b)
+wc-iff-rc L a b = (to-rc, conservative L (λ x y d. to-rc d) (irreflexive L) a b)
+
+-- WC の導出か、RC でも導出できないことの証明か、どちらかが必ず出る
+pub decide-worm : {Λ : Type 0} {lt : Λ → Λ → Type 0} → IsLinear lt
+    → (a b : Worm Λ) → WDer lt a b ⊎ ¬ (Der lt (spf a) (spf b))
+decide-worm L = decide L (λ x y d. to-rc d) (irreflexive L)
+
+-- 真偽を計算する判定 decb は正しい(文字は自然数)
+pub decb-correct : (a b : Worm ℕ) → (decb a b ≡ true) ↔ (spf a ⊢ spf b)
+decb-correct = decb-iff-rc (λ x y d. to-rc d) (irreflexive nat-linear)
+
+pub decb-refutes : (a b : Worm ℕ) → decb a b ≡ false → ¬ (spf a ⊢ spf b)
+decb-refutes = decb-false (λ x y d. to-rc d) (irreflexive nat-linear)

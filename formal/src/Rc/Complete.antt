@@ -1,0 +1,355 @@
+-- RC の Kripke 完全性・有限モデル性・決定可能性。[Bek14, Cor 4.8](Beklemishev, APAL 165 (2014))を、任意の線形順序の番号で。
+-- 証明の筋:
+--   点は a の木の点(Rc.Tree)。事実 (点 x, β)(β は b の部分式)の有限集合 D を、局所規則で飽和させる(Rc.Finite)。
+--   規則は理論 Th x の中で正しいから、(根, b) ∈ D なら a ⊢ b。
+--   (根, b) ∉ D なら、D の「b の部分式の ⟨l⟩β についての情報」で関係 S_m を定めた有限フレームが反例になる。
+--   S が RC-フレームの条件をみたすことには D の性質は要らない。飽和は、木の辺が S に入ることと
+--   「x ⊩ β ⇒ (x, β) ∈ D」(β は b の部分式)に使う。
+use std.HLevel
+from std.HLevel use Discrete
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use ℕ, ℕ_discrete
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Finite use
+    all-dec, any-dec, dec-imp, dec-pair, dec-sum, in-dec, in-left, in-pairs, in-right, pairs,
+    saturate, ◌∈◌
+from wormlab.Rc.Kripke use Forces, Frame, IsRC, Validates, Valuation, sound
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Rc.Tree use
+    Le, Node, Sub, Th, Up-down, atoms, edges, node-discrete, nodes, nodes-all, th-atoms, th-edges,
+    th-theory, tree-atoms, tree-edges
+
+-- 有限の反例モデル:a が真で b が偽の点 pt をもつ、有限の RC-フレーム。
+-- 点の全体は列 worlds にあり、関係と付値は決定可能
+pub record Counter {Λ : Type 0} (lt : Λ → Λ → Type 0) (a b : Spf Λ) : Type 1 where
+  pub frame : Frame Λ
+  pub isRC : IsRC lt frame
+  pub worlds : List frame.World
+  pub all : (x : frame.World) → x ∈ worlds
+  pub rel? : (n : Λ) (x y : frame.World) → Dec (frame.Rel n x y)
+  pub val : Valuation frame
+  pub val? : (x : frame.World) (p : ℕ) → Dec (val x p)
+  pub pt : frame.World
+  pub forces : Forces frame val pt a
+  pub refutes : ¬ Forces frame val pt b
+
+-- 順序と式の相等の判定
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (lin : IsLinear lt) where
+  unfoldable pub eq? : Discrete Λ
+  eq? m n = go (lin.tri m n)
+    where
+      go : (lt m n ⊎ ((m ≡ n) ⊎ lt n m)) → Dec (m ≡ n)
+      go (inl h) = no λ p. lin.irrefl n (subst (λ k. lt k n) p h)
+      go (inr (inl p)) = yes p
+      go (inr (inr h)) = no λ p. lin.irrefl n (subst (λ k. lt n k) p h)
+
+  unfoldable pub lt? : (m n : Λ) → Dec (lt m n)
+  lt? m n = go (lin.tri m n)
+    where
+      go : (lt m n ⊎ ((m ≡ n) ⊎ lt n m)) → Dec (lt m n)
+      go (inl h) = yes h
+      go (inr (inl p)) = no λ h. lin.irrefl n (subst (λ k. lt k n) p h)
+      go (inr (inr g)) = no λ h. lin.irrefl n (lin.trans n m n g h)
+
+-- l ≤ m < n なら l < n
+below : {Λ : Type 0} {lt : Λ → Λ → Type 0} → IsLinear lt → (l m n : Λ) → Le lt l m → lt m n → lt l n
+below {lt} lin l m n (inl p) h = subst (λ k. lt k n) (sym p) h
+below lin l m n (inr g) h = lin.trans l m n g h
+
+abbrev pub left : {Λ : Type 0} → Spf Λ → Spf Λ
+left ⊤ = ⊤
+left (atom p) = ⊤
+left (a ⋏ b) = a
+left (⟨ n ⟩ a) = a
+
+abbrev pub right : {Λ : Type 0} → Spf Λ → Spf Λ
+right ⊤ = ⊤
+right (atom p) = ⊤
+right (a ⋏ b) = b
+right (⟨ n ⟩ a) = a
+
+unfoldable pub spf-discrete : {Λ : Type 0} → Discrete Λ → Discrete (Spf Λ)
+spf-discrete d ⊤ ⊤ = yes refl
+spf-discrete {Λ} d (atom p) (atom q) = go (ℕ_discrete p q)
+  where
+    go : Dec (p ≡ q) → Dec (Path (Spf Λ) (atom p) (atom q))
+    go (yes e) = yes (ap atom e)
+    go (no n) = no λ e. n cc
+spf-discrete d (a ⋏ b) (a' ⋏ b') = go (spf-discrete d a a') (spf-discrete d b b')
+  where
+    go : Dec (a ≡ a') → Dec (b ≡ b') → Dec ((a ⋏ b) ≡ (a' ⋏ b'))
+    go (yes p) (yes q) = yes (ap₂ ◌⋏◌ p q)
+    go (yes p) (no n) = no λ e. n (ap right e)
+    go (no n) s = no λ e. n (ap left e)
+spf-discrete d (⟨ m ⟩ a) (⟨ n ⟩ b) = go (d m n) (spf-discrete d a b)
+  where
+    go : Dec (m ≡ n) → Dec (a ≡ b) → Dec ((⟨ m ⟩ a) ≡ (⟨ n ⟩ b))
+    go (yes p) (yes q) = yes (ap₂ ⟨◌⟩◌ p q)
+    go (yes p) (no n) = no λ e. n cc
+    go (no n) s = no λ e. n cc
+spf-discrete d _ _ = no λ e. cc
+
+-- 部分式
+abbrev pub parts : {Λ : Type 0} → Spf Λ → List (Spf Λ)
+parts ⊤ = [ ⊤ ]
+parts (atom p) = [ atom p ]
+parts (β ⋏ γ) = (β ⋏ γ) ∷ (parts β ++ parts γ)
+parts (⟨ l ⟩ β) = (⟨ l ⟩ β) ∷ parts β
+
+pub self : {Λ : Type 0} (β : Spf Λ) → β ∈ parts β
+self ⊤ = inl refl
+self (atom p) = inl refl
+self (β ⋏ γ) = inl refl
+self (⟨ l ⟩ β) = inl refl
+
+-- 反例の側。W は点、D は事実(任意の述語)、S は見る式の列
+mod _ {Λ : Type 0} (lt : Λ → Λ → Type 0) {W : Type 0} (D : W → Spf Λ → Type 0)
+    (S : List (Spf Λ)) where
+  -- x S_m y の、⟨l⟩β についての条件:l ≤ m なら y の β か ⟨l⟩β から x の ⟨l⟩β、l < m なら x の ⟨l⟩β から y の ⟨l⟩β
+  abbrev pub Cond : Λ → W → W → Spf Λ → Type 0
+  Cond m x y ⊤ = Unit {0}
+  Cond m x y (atom p) = Unit {0}
+  Cond m x y (β ⋏ γ) = Unit {0}
+  Cond m x y (⟨ l ⟩ β) =
+      (Le lt l m → (D y β ⊎ D y (⟨ l ⟩ β)) → D x (⟨ l ⟩ β))
+      × (lt l m → D x (⟨ l ⟩ β) → D y (⟨ l ⟩ β))
+
+  abbrev pub model : Frame Λ
+  model = record { World = W; Rel = λ m x y. (φ : Spf Λ) → φ ∈ S → Cond m x y φ }
+
+  c-trans : (n : Λ) (x y z : W) (φ : Spf Λ) → Cond n x y φ → Cond n y z φ → Cond n x z φ
+  c-trans n x y z ⊤ g h = tt
+  c-trans n x y z (atom p) g h = tt
+  c-trans n x y z (β ⋏ γ) g h = tt
+  c-trans n x y z (⟨ l ⟩ β) g h = (λ q s. g.0 q (inr (h.0 q s)), λ q s. h.1 q (g.1 q s))
+
+  c-mono : IsLinear lt → (m n : Λ) (x y : W) → lt m n → (φ : Spf Λ) → Cond n x y φ → Cond m x y φ
+  c-mono lin m n x y p ⊤ g = tt
+  c-mono lin m n x y p (atom q) g = tt
+  c-mono lin m n x y p (β ⋏ γ) g = tt
+  c-mono lin m n x y p (⟨ l ⟩ β) g =
+      (λ q s. g.0 (inr (below lin l m n q p)) s, λ q s. g.1 (lin.trans l m n q p) s)
+
+  c-j :
+      IsLinear lt
+      → (m n : Λ) (x y z : W) → lt m n
+      → (φ : Spf Λ) → Cond n x y φ
+      → Cond m x z φ
+      → Cond m y z φ
+  c-j lin m n x y z p ⊤ g h = tt
+  c-j lin m n x y z p (atom q) g h = tt
+  c-j lin m n x y z p (β ⋏ γ) g h = tt
+  c-j lin m n x y z p (⟨ l ⟩ β) g h = (λ q s. g.1 (below lin l m n q p) (h.0 q s),
+      λ q s. h.1 q (g.0 (inr (lin.trans l m n q p)) (inr s)))
+
+  -- D によらず RC-フレームになる
+  pub model-isRC : IsLinear lt → IsRC lt model
+  model-isRC lin = record {
+    trans = λ n x y z g h φ i. c-trans n x y z φ (g φ i) (h φ i);
+    mono = λ m n x y p g φ i. c-mono lin m n x y p φ (g φ i);
+    j = λ m n x y z p g h φ i. c-j lin m n x y z p φ (g φ i) (h φ i);
+  }
+
+  mod _ (lt? : (m n : Λ) → Dec (lt m n)) (eq? : Discrete Λ)
+      (D? : (x : W) (φ : Spf Λ) → Dec (D x φ)) where
+    pub cond? : (m : Λ) (x y : W) (φ : Spf Λ) → Dec (Cond m x y φ)
+    cond? m x y ⊤ = yes tt
+    cond? m x y (atom p) = yes tt
+    cond? m x y (β ⋏ γ) = yes tt
+    cond? m x y (⟨ l ⟩ β) =
+        dec-pair
+          (dec-imp (dec-sum (eq? l m) (lt? l m))
+            (dec-imp (dec-sum (D? y β) (D? y (⟨ l ⟩ β))) (D? x (⟨ l ⟩ β))))
+          (dec-imp (lt? l m) (dec-imp (D? x (⟨ l ⟩ β)) (D? y (⟨ l ⟩ β))))
+
+    pub model? : (m : Λ) (x y : W) → Dec ((model).Rel m x y)
+    model? m x y = all-dec (Cond m x y) (cond? m x y) S
+
+  -- 局所規則で閉じた D
+  mod _ (V : W → ℕ → Type 0) where
+    -- x ⊩ β なら β ∈ D x
+    pub truth :
+        ((x : W) → ⊤ ∈ S → D x ⊤)
+        → ((x : W) (p : ℕ) → atom p ∈ S → V x p → D x (atom p))
+        → ((x : W) (β γ : Spf Λ) → (β ⋏ γ) ∈ S → D x β → D x γ → D x (β ⋏ γ))
+        → (β : Spf Λ) → ((φ : Spf Λ) → φ ∈ parts β → φ ∈ S)
+        → (x : W) → Forces model V x β
+        → D x β
+    truth t v c ⊤ s x h = t x (s ⊤ (inl refl))
+    truth t v c (atom p) s x h = v x p (s (atom p) (inl refl)) h
+    truth t v c (β ⋏ γ) s x h =
+        c x β γ (s (β ⋏ γ) (inl refl))
+          (truth t v c β (λ φ i. s φ (inr (in-left φ (parts β) (parts γ) i))) x h.0)
+          (truth t v c γ (λ φ i. s φ (inr (in-right φ (parts β) (parts γ) i))) x h.1)
+    truth t v c (⟨ l ⟩ β) s x h =
+        (h.1 (⟨ l ⟩ β) (s (⟨ l ⟩ β) (inl refl))).0 (inl refl)
+          (inl (truth t v c β (λ φ i. s φ (inr i)) h.0 h.2))
+
+    -- 木の辺が関係に入るなら、点 x は自分の式 a をみたす
+    pub tree-forces : (a : Spf Λ) (x : W) (e : Sub a → W)
+        → ((t : W × Λ × W) → t ∈ edges a x e → (model).Rel t.1 t.0 t.2)
+        → ((t : W × ℕ) → t ∈ atoms a x e → V t.0 t.1)
+        → Forces model V x a
+    tree-forces ⊤ x e r v = tt
+    tree-forces (atom p) x e r v = v (x, p) (inl refl)
+    tree-forces (a ⋏ b) x e r v =
+        (tree-forces a x (λ n. e (inl n))
+            (λ t i. r t (in-left t (edges a x λ n. e (inl n)) (edges b x λ n. e (inr n)) i))
+            λ t i. v t (in-left t (atoms a x λ n. e (inl n)) (atoms b x λ n. e (inr n)) i),
+          tree-forces b x (λ n. e (inr n))
+            (λ t i. r t (in-right t (edges a x λ n. e (inl n)) (edges b x λ n. e (inr n)) i))
+            λ t i. v t (in-right t (atoms a x λ n. e (inl n)) (atoms b x λ n. e (inr n)) i))
+    tree-forces (⟨ k ⟩ c) x e r v = (e (inl tt), r (x, k, e (inl tt)) (inl refl),
+        tree-forces c (e (inl tt)) (λ n. e (inr n)) (λ t i. r t (inr i)) v)
+
+-- 判定の側。a の木の上の事実の有限集合と一段の規則
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (lin : IsLinear lt) (a : Spf Λ) where
+  abbrev pub Fact : Type 0
+  Fact = Node a × Spf Λ
+
+  unfoldable pub fact? : Discrete Fact
+  fact? = std.HLevel.×_discrete (node-discrete a) (spf-discrete (eq? lin))
+
+  -- 辺 t による ⟨l⟩β の規則:UP(t が x から出る)と DOWN(t が x に入る)
+  abbrev pub Move : List Fact → Node a → Λ → Spf Λ → Node a × Λ × Node a → Type 0
+  Move D x l β t =
+      ((t.0 ≡ x) × Le lt l t.1 × ((t.2, β) ∈ D ⊎ (t.2, ⟨ l ⟩ β) ∈ D))
+      ⊎ ((t.2 ≡ x) × lt l t.1 × (t.0, ⟨ l ⟩ β) ∈ D)
+
+  abbrev pub Rule : List Fact → Node a → Spf Λ → Type 0
+  Rule D x ⊤ = Unit {0}
+  Rule D x (atom p) = (x, p) ∈ tree-atoms lt a
+  Rule D x (β ⋏ γ) = (x, β) ∈ D × (x, γ) ∈ D
+  Rule D x (⟨ l ⟩ β) = (t : Node a × Λ × Node a) × t ∈ tree-edges lt a × Move D x l β t
+
+  abbrev pub One : List Fact → Fact → Type 0
+  One D t = Rule D t.0 t.1
+
+  unfoldable pub dec3 : {P Q R : Type 0} → Dec P → Dec Q → Dec R → Dec (P × Q × R)
+  dec3 (yes p) (yes q) (yes r) = yes (p, q, r)
+  dec3 (yes p) (yes q) (no n) = no λ h. n h.2
+  dec3 (yes p) (no n) r = no λ h. n h.1
+  dec3 (no n) q r = no λ h. n h.0
+
+  unfoldable pub move? : (D : List Fact) (x : Node a) (l : Λ) (β : Spf Λ) (t : Node a × Λ × Node a)
+      → Dec (Move D x l β t)
+  move? D x l β t =
+      dec-sum
+        (dec3 (node-discrete a t.0 x) (dec-sum (eq? lin l t.1) (lt? lin l t.1))
+          (dec-sum (in-dec fact? (t.2, β) D) (in-dec fact? (t.2, ⟨ l ⟩ β) D)))
+        (dec3 (node-discrete a t.2 x) (lt? lin l t.1) (in-dec fact? (t.0, ⟨ l ⟩ β) D))
+
+  unfoldable pub rule? : (D : List Fact) (x : Node a) (φ : Spf Λ) → Dec (Rule D x φ)
+  rule? D x ⊤ = yes tt
+  rule? D x (atom p) =
+      in-dec (std.HLevel.×_discrete (node-discrete a) ℕ_discrete) (x, p) (tree-atoms lt a)
+  rule? D x (β ⋏ γ) = dec-pair (in-dec fact? (x, β) D) (in-dec fact? (x, γ) D)
+  rule? D x (⟨ l ⟩ β) = any-dec (Move D x l β) (move? D x l β) (tree-edges lt a)
+
+  -- 規則は理論の中で正しい
+  pub rule-ok : (D : List Fact)
+      → ((t : Fact) → t ∈ D → Th lt a t.0 t.1)
+      → (x : Node a) (φ : Spf Λ) → Rule D x φ
+      → Th lt a x φ
+  rule-ok D h x ⊤ r = (th-theory lt a x).top
+  rule-ok D h x (atom p) r = th-atoms lt a (x, p) r
+  rule-ok D h x (β ⋏ γ) r = (th-theory lt a x).conj β γ (h (x, β) r.0) (h (x, γ) r.1)
+  rule-ok D h x (⟨ l ⟩ β) r = go r.2
+    where
+      u : Up-down lt (Th lt a r.0.0) (Th lt a r.0.2) r.0.1
+      u = th-edges lt a r.0 r.1
+
+      go : Move D x l β r.0 → Th lt a x (⟨ l ⟩ β)
+      go (inl m) =
+          subst (λ y. Th lt a y (⟨ l ⟩ β)) m.0
+            (u.up l β m.1
+              (elim m.2 [ inl i ↦ inl (h (r.0.2, β) i) | inr i ↦ inr (h (r.0.2, ⟨ l ⟩ β) i) ]))
+      go (inr m) = subst (λ y. Th lt a y (⟨ l ⟩ β)) m.0 (u.down l β m.1 (h (r.0.0, ⟨ l ⟩ β) m.2))
+
+  mod _ (b : Spf Λ) where
+    unfoldable pub sat :
+        (D : List Fact) × ((t : Fact) → t ∈ D → Th lt a t.0 t.1)
+        × ((t : Fact) → t ∈ pairs (nodes a) (parts b) → One D t → t ∈ D)
+    sat =
+        saturate One (λ D t. rule? D t.0 t.1) (λ t. Th lt a t.0 t.1)
+          (λ D h t r. rule-ok D h t.0 t.1 r) (pairs (nodes a) (parts b))
+
+    -- 飽和した D に (根, b) がなければ反例
+    pub counter : (D : List Fact)
+        → ((t : Fact) → t ∈ pairs (nodes a) (parts b) → One D t → t ∈ D)
+        → ¬ ((inl tt, b) ∈ D)
+        → Counter lt a b
+    counter D c n =
+        let E : Node a → Spf Λ → Type 0 = λ x φ. (x, φ) ∈ D in
+        let V : Node a → ℕ → Type 0 = λ x p. (x, p) ∈ tree-atoms lt a in
+        let k : (x : Node a) (φ : Spf Λ) → φ ∈ parts b → Rule D x φ → (x, φ) ∈ D =
+          λ x φ i r. c (x, φ) (in-pairs x φ (nodes a) (parts b) (nodes-all a x) i) r in
+        let edge : (t : Node a × Λ × Node a)
+            → t ∈ tree-edges lt a
+            → (φ : Spf Λ) → φ ∈ parts b
+            → Cond lt E (parts b) t.1 t.0 t.2 φ =
+          λ t i. elim [
+            | ⊤ ↦ λ j. tt
+            | atom p ↦ λ j. tt
+            | β ⋏ γ ↦ λ j. tt
+            | ⟨ l ⟩ β ↦ λ j. (λ q s. k t.0 (⟨ l ⟩ β) j (t, i, inl (refl, q, s)),
+                λ q s. k t.2 (⟨ l ⟩ β) j (t, i, inr (refl, q, s)))
+          ] in
+        record {
+          frame = model lt E (parts b);
+          isRC = model-isRC lt E (parts b) lin;
+          worlds = nodes a;
+          all = nodes-all a;
+          rel? = model? lt E (parts b) (lt? lin) (eq? lin) λ x φ. in-dec fact? (x, φ) D;
+          val = V;
+          val? = λ x p.
+              in-dec (std.HLevel.×_discrete (node-discrete a) ℕ_discrete) (x, p) (tree-atoms lt a);
+          pt = inl tt;
+          forces = tree-forces lt E (parts b) V a (inl tt) inr edge λ t i. i;
+          refutes = λ h. n (
+              truth lt E (parts b) V (λ x i. k x ⊤ i tt) (λ x p i v. k x (atom p) i v)
+                (λ x β γ i g g'. k x (β ⋏ γ) i (g, g')) b (λ φ i. i) (inl tt) h);
+        }
+
+-- 決定手続き:導出か、有限の反例モデル [Bek14, Cor 4.8]
+unfoldable pub decide :
+    {Λ : Type 0} {lt : Λ → Λ → Type 0} → IsLinear lt → (a b : Spf Λ) → Der lt a b ⊎ Counter lt a b
+decide {lt} lin a b = go (in-dec (fact? lin a) (inl tt, b) (sat lin a b).0)
+  where
+    go : Dec ((inl tt, b) ∈ (sat lin a b).0) → Der lt a b ⊎ Counter lt a b
+    go (yes i) = inl ((sat lin a b).1 (inl tt, b) i)
+    go (no n) = inr (counter lin a b (sat lin a b).0 (sat lin a b).2 n)
+
+-- 反例があれば導出はない(健全性)
+pub counter-sound : {Λ : Type 0} {lt : Λ → Λ → Type 0} (a b : Spf Λ) → Counter lt a b → ¬ Der lt a b
+counter-sound a b c d = c.refutes (sound c.frame c.isRC d c.val c.pt c.forces)
+
+-- 有限フレームについての完全性。仮定は点が列で尽くされる RC-フレームでの妥当性だけ
+pub complete-finite : {Λ : Type 0} {lt : Λ → Λ → Type 0}
+    → IsLinear lt
+    → (a b : Spf Λ)
+    → ((F : Frame Λ) → IsRC lt F → (l : List F.World) → ((x : F.World) → x ∈ l) → Validates F a b)
+    → Der lt a b
+complete-finite {lt} lin a b v = go (decide lin a b)
+  where
+    go : Der lt a b ⊎ Counter lt a b → Der lt a b
+    go (inl d) = d
+    go (inr c) = absurd (c.refutes (v c.frame c.isRC c.worlds c.all c.val c.pt c.forces))
+
+-- Kripke 完全性
+pub complete : {Λ : Type 0} {lt : Λ → Λ → Type 0}
+    → IsLinear lt
+    → (a b : Spf Λ) → ((F : Frame Λ) → IsRC lt F → Validates F a b)
+    → Der lt a b
+complete lin a b v = complete-finite lin a b λ F c l h. v F c
+
+-- 決定可能性
+unfoldable pub dec : {Λ : Type 0} {lt : Λ → Λ → Type 0} → IsLinear lt → (a b : Spf Λ) → Dec (Der lt a b)
+dec {lt} lin a b = go (decide lin a b)
+  where
+    go : Der lt a b ⊎ Counter lt a b → Dec (Der lt a b)
+    go (inl d) = yes d
+    go (inr c) = no (counter-sound a b c)

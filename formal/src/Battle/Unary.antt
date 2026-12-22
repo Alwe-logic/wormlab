@@ -1,0 +1,126 @@
+-- 自然数の worm を括弧語で書いたもの(文字 n は ()ⁿ。bracket.rs の from_nat_worm)。battle も順序数も一致する。
+-- 括弧語の battle が有限の文字だけになったら、自然数の worm の battle(と、標準形なら閉じた形)に切り替えてよい。
+from std.Bool use Bool, false, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌, ◌∙◌
+from wormlab.Battle.Bracket use BRuns, bback, bfront, breps, cut, fall
+from wormlab.Battle.Expand use reps
+from wormlab.Battle.Nat use Runs, back, emb, emb-mono, embs, front, ge, if, next, on
+from wormlab.Bwc.Syntax use 𝔅, ◌⋅◌
+from wormlab.Ord.Arith use add, glue-keep, one
+from wormlab.Ord.Bracket use ostar, ow
+from wormlab.Ord.Laws use add-zero
+from wormlab.Ord.Linear use Tri, irrefl, lt-trans, tri
+from wormlab.Ord.Term use Lt, T, h0
+from wormlab.Ord.Worm use o, o-nil, o-zero
+from wormlab.Wc.Syntax use Worm
+
+abbrev pub unary : ℕ → 𝔅
+unary zero = 𝔅.⊤
+unary (suc n) = 𝔅.⟨◌⟩◌ 𝔅.⊤ (unary n)
+
+abbrev pub from-nat : Worm ℕ → 𝔅
+from-nat [] = 𝔅.⊤
+from-nat (x ∷ w) = 𝔅.⟨◌⟩◌ (unary x) (from-nat w)
+
+plus-one : (n : ℕ) → add (emb n) one ≡ emb (suc n)
+unfolding add
+plus-one zero = refl
+plus-one (suc n) =
+    ap (wormlab.Ord.Arith.glue T.zero T.zero) (plus-one n) ∙ glue-keep T.zero T.zero (emb (suc n)) (inr (refl, refl))
+
+pub unary-value : (n : ℕ) → ostar (unary n) ≡ emb n
+unary-value zero = o-nil
+unary-value (suc n) =
+    ap (λ t. o (t ∷ ow (unary n))) o-nil
+      ∙ (o-zero [] (ow (unary n)) (λ x k. elim k [ ])
+        ∙ (ap₂ (λ i j. add i (add one j)) (unary-value n) o-nil
+          ∙ (ap (add (emb n)) (add-zero one (tt, tt, tt, inl h0, tt)) ∙ plus-one n)))
+
+pub from-nat-letters : (w : Worm ℕ) → ow (from-nat w) ≡ embs w
+from-nat-letters [] = refl
+from-nat-letters (x ∷ w) = ap₂ (λ i j. i ∷ j) (unary-value x) (from-nat-letters w)
+
+-- o*(括弧語) = o(worm)
+pub from-nat-value : (w : Worm ℕ) → ostar (from-nat w) ≡ on w
+from-nat-value w = ap o (from-nat-letters w)
+
+-- ---------------------------------------------------------------- 1 ステップ
+
+ge-split : (h y : ℕ) → ((ge h y ≡ true) × (h ≤ y)) ⊎ ((ge h y ≡ false) × (y < h))
+ge-split zero y = inl (refl, std.Nat.zero-le)
+ge-split (suc h) zero = inr (refl, std.Nat.suc-le-suc std.Nat.zero-le)
+ge-split (suc h) (suc y) = elim (ge-split h y) [
+    | inl r ↦ inl (r.0, std.Nat.suc-le-suc r.1)
+    | inr r ↦ inr (r.0, std.Nat.suc-le-suc r.1) ]
+
+-- 文字の比べ方が一致する
+agree : {A : Type 0} (h y : ℕ) (t : Tri (ostar (unary y)) (ostar (unary h))) (p q : A) → cut t p q ≡ if (ge h y) q p
+agree h y (inl u) p q = go (ge-split h y)
+  where
+    v : Lt (emb y) (emb h)
+    v = subst (λ s. Lt s (emb h)) (unary-value y) (subst (Lt (ostar (unary y))) (unary-value h) u)
+    go : ((ge h y ≡ true) × (h ≤ y)) ⊎ ((ge h y ≡ false) × (y < h)) → p ≡ if (ge h y) q p
+    go (inl r) = absurd (bad (std.Nat.eq-or-lt_of_le r.1))
+      where
+        bad : (h ≡ y) ⊎ (h < y) → ⊥
+        bad (inl e) = irrefl (emb h) (subst (λ s. Lt (emb s) (emb h)) (sym e) v)
+        bad (inr l) = irrefl (emb h) (lt-trans (emb-mono h y l) v)
+    go (inr r) = ap (λ b. if b q p) (sym r.0)
+agree h y (inr s) p q = go (ge-split h y)
+  where
+    no : y < h → ⊥
+    no l = elim s [
+        | inl e ↦ irrefl (emb h) (subst (λ t. Lt t (emb h)) (sym (unary-value y) ∙ (e ∙ unary-value h)) (emb-mono y h l))
+        | inr u ↦ irrefl (emb h) (lt-trans (subst (λ t. Lt t (emb y)) (unary-value h) (subst (Lt (ostar (unary h))) (unary-value y) u)) (emb-mono y h l)) ]
+    go : ((ge h y ≡ true) × (h ≤ y)) ⊎ ((ge h y ≡ false) × (y < h)) → q ≡ if (ge h y) q p
+    go (inl r) = ap (λ b. if b q p) (sym r.0)
+    go (inr r) = absurd (no r.1)
+
+push : (b : Bool) (v w : Worm ℕ) → from-nat (if b v w) ≡ if b (from-nat v) (from-nat w)
+push true v w = refl
+push false v w = refl
+
+front-agrees : (h : ℕ) (w : Worm ℕ) → bfront (ostar (unary h)) (from-nat w) ≡ from-nat (front h w)
+unfolding bfront
+front-agrees h [] = refl
+front-agrees h (y ∷ w) =
+    agree h y (tri (ostar (unary y)) (ostar (unary h))) 𝔅.⊤ (𝔅.⟨◌⟩◌ (unary y) (bfront (ostar (unary h)) (from-nat w)))
+      ∙ (ap (λ t. if (ge h y) (𝔅.⟨◌⟩◌ (unary y) t) 𝔅.⊤) (front-agrees h w)
+        ∙ sym (push (ge h y) (y ∷ front h w) []))
+
+back-agrees : (h : ℕ) (w : Worm ℕ) → bback (ostar (unary h)) (from-nat w) ≡ from-nat (back h w)
+unfolding bback
+back-agrees h [] = refl
+back-agrees h (y ∷ w) =
+    agree h y (tri (ostar (unary y)) (ostar (unary h))) (from-nat (y ∷ w)) (bback (ostar (unary h)) (from-nat w))
+      ∙ (ap (λ t. if (ge h y) t (from-nat (y ∷ w))) (back-agrees h w)
+        ∙ sym (push (ge h y) (back h w) (y ∷ w)))
+
+from-app : (a b : Worm ℕ) → from-nat (std.List.◌++◌ a b) ≡ from-nat a ⋅ from-nat b
+from-app [] b = refl
+from-app (x ∷ a) b = ap (𝔅.⟨◌⟩◌ (unary x)) (from-app a b)
+
+from-reps : (n : ℕ) (v u : Worm ℕ) → from-nat (reps n v u) ≡ breps n (from-nat v) (from-nat u)
+from-reps zero v u = refl
+from-reps (suc n) v u = from-app v (reps n v u) ∙ ap (λ t. from-nat v ⋅ t) (from-reps n v u)
+
+unary-fall : (h n : ℕ) → fall (unary (suc h)) n ≡ unary h
+unfolding fall
+unary-fall h n = refl
+
+pub fall-agrees : (w : Worm ℕ) (n : ℕ) → fall (from-nat w) n ≡ from-nat (next w n)
+unfolding fall
+fall-agrees [] n = refl
+fall-agrees (zero ∷ w) n = refl
+fall-agrees (suc h ∷ w) n =
+    ap₂ (λ f b. breps (suc n) (𝔅.⟨◌⟩◌ (unary h) f) b) (front-agrees (suc h) w) (back-agrees (suc h) w)
+      ∙ sym (from-reps (suc n) (h ∷ front (suc h) w) (back (suc h) w))
+
+-- battle の長さも同じ
+pub runs-agree : {w : Worm ℕ} {j k : ℕ} → Runs w j k → BRuns (from-nat w) j k
+runs-agree Runs.dead = BRuns.dead
+runs-agree (Runs.step {x} {w} {j} {k} r) =
+    BRuns.step (subst (λ t. BRuns t (suc j) k) (sym (fall-agrees (x ∷ w) (suc j))) (runs-agree r))

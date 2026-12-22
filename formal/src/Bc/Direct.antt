@@ -1,0 +1,23 @@
+-- 論文 §3 の結果のうち、§4・§5(Bc.Nesting・Autonomous・FiniteWords)が使うものをまとめたもの。
+-- 証明は Bc.Basic と Bc.Canonical。ここでは仮定として受け取る。
+from wormlab.Bc.Canon use Canon
+from wormlab.Bc.Derivation use BC, Le, Lt, Main, TBC, Theory
+from wormlab.Bc.Frame use IsBC, IsT
+from wormlab.Bwc.Syntax use ⊤, ⟨◌⟩◌, 𝔅, ◌∈◌, ◌⋅◌
+from wormlab.Rc.Kripke use Frame, Validates
+from wormlab.Rc.Syntax use Spf
+
+pub record Direct : Type 1 where
+  pub rel-sound : (T : Theory) (φ ψ : Spf 𝔅) → Main T φ ψ → (F : Frame 𝔅) → IsT T F → Validates F φ ψ
+  pub bc-to-tbc : (F : Frame 𝔅) → IsBC F → IsT TBC F
+  pub sound : (φ ψ : Spf 𝔅) → BC φ ψ → (F : Frame 𝔅) → IsBC F → Validates F φ ψ
+  pub le-refl : (a : 𝔅) → Le a a
+  pub top-le : (a : 𝔅) → Le ⊤ a
+  pub lt-to-le : (a b : 𝔅) → Lt b a → Le b a
+  pub le-trans : (a b c : 𝔅) → Le c b → Le b a → Le c a
+  pub lt-le : (a b c : 𝔅) → Lt c b → Le b a → Lt c a
+  pub le-lt : (a b c : 𝔅) → Le c b → Lt b a → Lt c a
+  pub top-lt : (x c : 𝔅) → Lt ⊤ (⟨ x ⟩ c)
+  pub letters : (a v : 𝔅) → ((x : 𝔅) → x ∈ v → Lt x a) → Lt v (⟨ a ⟩ ⊤)
+  pub prefix-lt : (x π c : 𝔅) → Lt c ((⟨ x ⟩ π) ⋅ c)
+  pub canon : (φ ψ : Spf 𝔅) → Canon φ ψ

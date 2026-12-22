@@ -1,0 +1,117 @@
+-- 閉包モデル M_T(a):語 a の道の上の最小の T-フレーム。論文 Prop 5.2。
+-- Ψ は宇宙を 1 つ上げるので Ψ^n をそのままは書けない。ここで Ψ と同値な Type 0 の作用素 Ψ₀ を作り、反復 iter を定める。
+from std.Bool use Bool, true
+from std.Logic use ◌↔◌
+from std.Nat use suc, zero, ℕ
+from wormlab.Bc.Derivation use Theory
+from wormlab.Bc.Frame use IsT, Ψ
+from wormlab.Bc.Syntax use Cmp, cmp, right, word
+from wormlab.Bwc.Syntax use ⊤, ⟨◌⟩◌, 𝔅
+from wormlab.Rc.Kripke use Forces, Frame, Valuation
+
+-- 語 a = (x1)…(xk) の道の点 0, …, k
+pub data At : 𝔅 → Type 0 where
+  root : {a : 𝔅} → At a
+  next : {x c : 𝔅} → At c → At (⟨ x ⟩ c)
+
+-- 道の辺:i-1 から i へ番号 xi の辺
+pub data Edge : (a : 𝔅) → 𝔅 → At a → At a → Type 0 where
+  first : {x c : 𝔅} → Edge (⟨ x ⟩ c) x root (next root)
+  later : {x c l : 𝔅} {i j : At c} → Edge c l i j → Edge (⟨ x ⟩ c) l (next i) (next j)
+
+-- 道の辺を含み、(C1)・(C2) で閉じた最小の関係
+pub data Cl (T : Theory) (a : 𝔅) : 𝔅 → At a → At a → Type 0 where
+  edge : {l : 𝔅} {x y : At a} → Edge a l x y → Cl T a l x y
+  incl : {c d : 𝔅} {x y : At a} (i : Bool) → T (cmp c d i) → Cl T a c x y → Cl T a d x y
+  comp : {c d : 𝔅} {x y z : At a} (i : Bool) → T (cmp c d i) → Cl T a c x y → Cl T a d y z → Cl T a d x z
+  c2 : {c d : 𝔅} {x y z : At a} → T (cmp c d true) → Cl T a c x y → Cl T a d x z → Cl T a d y z
+
+abbrev pub closure : Theory → 𝔅 → Frame 𝔅
+closure T a = record { World = At a; Rel = Cl T a }
+
+pub closure-isT : (T : Theory) (a : 𝔅) → IsT T (closure T a)
+closure-isT T a = record {
+  incl = λ c d i t x y p. Cl.incl i t p;
+  comp = λ c d i t x y z p q. Cl.comp i t p q;
+  c2 = λ c d t x y z p q. Cl.c2 t p q }
+
+abbrev pub blank : (F : Frame 𝔅) → Valuation F
+blank F x p = ⊥
+
+-- 辺を保つ写像で、語の真理は移る
+pub word-hom : (F G : Frame 𝔅) (V : Valuation F) (W : Valuation G) (f : F.World → G.World)
+    → ((l : 𝔅) (x y : F.World) → F.Rel l x y → G.Rel l (f x) (f y))
+    → (b : 𝔅) (x : F.World) → Forces F V x (word b) → Forces G W (f x) (word b)
+word-hom F G V W f h ⊤ x s = tt
+word-hom F G V W f h (⟨ l ⟩ b) x s = (f s.0, h l x s.0 s.1, word-hom F G V W f h b s.0 s.2)
+
+path-forces : (F : Frame 𝔅) (V : Valuation F) (a : 𝔅) (f : At a → F.World)
+    → ((l : 𝔅) (x y : At a) → Edge a l x y → F.Rel l (f x) (f y)) → Forces F V (f root) (word a)
+path-forces F V ⊤ f h = tt
+path-forces F V (⟨ x ⟩ c) f h = (f (next root), h x root (next root) first,
+    path-forces F V c (λ i. f (next i)) λ l i j e. h l (next i) (next j) (later e))
+
+-- 根では a が真
+pub root-forces : (T : Theory) (a : 𝔅) (V : Valuation (closure T a)) → Forces (closure T a) V root (word a)
+root-forces T a V = path-forces (closure T a) V a (λ i. i) λ l i j e. edge e
+
+mod _ (F : Frame 𝔅) (V : Valuation F) where
+  -- x ⊩ a なら、a の道は x から始まる F の道に写る
+  abbrev pt : (a : 𝔅) (x : F.World) → Forces F V x (word a) → At a → F.World
+  pt ⊤ x s i = x
+  pt (⟨ l ⟩ c) x s root = x
+  pt (⟨ l ⟩ c) x s (next i) = pt c s.0 s.2 i
+
+  pt-root : (P : F.World → Type 0) (a : 𝔅) (x : F.World) (s : Forces F V x (word a)) → P x → P (pt a x s root)
+  pt-root P ⊤ x s p = p
+  pt-root P (⟨ l ⟩ c) x s p = p
+
+  pt-back : (P : F.World → Type 0) (a : 𝔅) (x : F.World) (s : Forces F V x (word a)) → P (pt a x s root) → P x
+  pt-back P ⊤ x s p = p
+  pt-back P (⟨ l ⟩ c) x s p = p
+
+  pt-edge : (a : 𝔅) (x : F.World) (s : Forces F V x (word a)) (l : 𝔅) (i j : At a)
+      → Edge a l i j → F.Rel l (pt a x s i) (pt a x s j)
+  pt-edge ⊤ x s l i j e = elim e [ ]
+  pt-edge (⟨ y ⟩ c) x s l root root e = elim e [ ]
+  pt-edge (⟨ y ⟩ c) x s l root (next (next j)) e = elim e [ ]
+  pt-edge (⟨ y ⟩ c) x s l (next i) root e = elim e [ ]
+  pt-edge (⟨ y ⟩ c) x s l root (next root) first = pt-root (λ z. F.Rel y x z) c s.0 s.2 s.1
+  pt-edge (⟨ y ⟩ c) x s l (next i) (next j) (later e) = pt-edge c s.0 s.2 l i j e
+
+  -- M_T(a) の最小性
+  pt-cl : (T : Theory) → IsT T F → (a : 𝔅) (x : F.World) (s : Forces F V x (word a)) (l : 𝔅) (i j : At a)
+      → Cl T a l i j → F.Rel l (pt a x s i) (pt a x s j)
+  pt-cl T t a x s l i j (edge e) = pt-edge a x s l i j e
+  pt-cl T t a x s l i j (Cl.incl {c} k p q) =
+      t.incl c l k p (pt a x s i) (pt a x s j) (pt-cl T t a x s c i j q)
+  pt-cl T t a x s l i j (Cl.comp {c} {y} k p q r) =
+      t.comp c l k p (pt a x s i) (pt a x s y) (pt a x s j) (pt-cl T t a x s c i y q) (pt-cl T t a x s l y j r)
+  pt-cl T t a x s l i j (Cl.c2 {c} {x = y} p q r) =
+      t.c2 c l p (pt a x s y) (pt a x s i) (pt a x s j) (pt-cl T t a x s c y i q) (pt-cl T t a x s l y j r)
+
+-- Ψ の Type 0 版:閉包モデルの根で右辺が真
+abbrev pub Ψ₀ : Theory → Theory
+Ψ₀ T σ = Forces (closure T σ.src) (blank (closure T σ.src)) root (word (right σ.tgt σ.strict))
+
+-- 論文 Prop 5.2:右辺が根で真 ⟺ すべての T-フレームで妥当
+pub Ψ₀-spec : (T : Theory) (σ : Cmp) → Ψ₀ T σ ↔ Ψ T σ
+Ψ₀-spec T σ = (to, λ h. h (closure T σ.src) (closure-isT T σ.src) (blank (closure T σ.src)) root
+    (root-forces T σ.src (blank (closure T σ.src))))
+  where
+    to : Ψ₀ T σ → Ψ T σ
+    to h F t V x s = pt-back F V (λ y. Forces F V y (word (right σ.tgt σ.strict))) σ.src x s
+        (word-hom (closure T σ.src) F (blank (closure T σ.src)) V (pt F V σ.src x s)
+          (pt-cl F V T t σ.src x s) (right σ.tgt σ.strict) root h)
+
+-- 反復 Ψ^n(T)
+abbrev pub iter : ℕ → Theory → Theory
+iter zero T = T
+iter (suc n) T = Ψ₀ (iter n T)
+
+-- 空の理論と、すべてのシーケントの理論
+abbrev pub Empty : Theory
+Empty σ = ⊥
+
+abbrev pub All : Theory
+All σ = Unit {0}

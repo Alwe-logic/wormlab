@@ -1,0 +1,203 @@
+-- 標準形の worm の battle の閉じた形(ε₀ 未満)。α の標準形の worm を W(α) と書くと
+--   next(W(α), m) = W(D(α, m + 1))   (語として等しい)
+-- D は hierarchy.rs の d_step(極限)と、直前の数(後続)。とくに 1 ステップは標準形を保つ。
+-- D は 1 + α の上の素直な規則 E から D(α, n) = −1 + E(1 + α, n) と書ける:
+--   E(R + 1, n) = R、E(R + ω^{b+1}, n) = R + ω^b·n + 1、E(R + ω^λ, n) = R + ω^{D(λ, n)}
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, subst, sym, ◌≡◌
+from wormlab.Ord.Arith use leh-trans, lt-leh, m1, m1-mono, m1-nf, one
+from wormlab.Ord.Cantor use Cn, cn-nofix, cn-pred
+from wormlab.Ord.Fund use Kind, Lim, Suc, View, kind, kind-lim, kind-suc, l-arg, l-diag, l-iter, l-pow, l-tail, limit, nil, pred, pred-lt, pred-nf, succ, v0, view, vl, vs
+from wormlab.Ord.Linear use no-zero
+from wormlab.Ord.Term use Hd, LeH, Lt, NF, T, V, h0, h1, h2, h3, h4, hd, tl
+from wormlab.Wc.Syntax use Worm
+
+-- ---------------------------------------------------------------- 定義
+
+abbrev pub raise : Worm ℕ → Worm ℕ
+raise [] = []
+raise (x ∷ w) = suc x ∷ raise w
+
+abbrev mutual
+  -- J β u:β = ω^{e_1} + … + ω^{e_k} のとき、↑W(e_k) 0 … 0 ↑W(e_1) 0 u
+  pub J : T → Worm ℕ → Worm ℕ
+  J T.zero u = u
+  J (V a e c) u = J c (raise (W e) ++ (zero ∷ u))
+
+  -- α の標準形の worm(worm.rs の from_ordinal):1 + α = ω^{e_1} + … + ω^{e_k} のとき ↑W(e_k) 0 … 0 ↑W(e_1)
+  pub W : T → Worm ℕ
+  W T.zero = []
+  W (V T.zero T.zero c) = J c (zero ∷ [])
+  W (V T.zero (V p q r) c) = J c (raise (W (V p q r)))
+  W (V (V i j k) e c) = []
+
+-- ω^b·n + r
+abbrev pub copies : ℕ → T → T → T
+copies zero b r = r
+copies (suc n) b r = V T.zero b (copies n b r)
+
+abbrev pub last : T → Kind → ℕ → T → T
+last e nil n d = T.zero
+last e succ n d = copies n (pred e) one
+last e limit n d = V T.zero d T.zero
+
+unfoldable pub E : T → ℕ → T
+unfolding m1
+E T.zero n = T.zero
+E (V a e T.zero) n = last e (kind e) n (m1 (E e n))
+E (V a e (V x y z)) n = V a e (E (V x y z) n)
+
+-- 1 + α
+abbrev pub up : T → T
+up T.zero = one
+up (V T.zero T.zero c) = V T.zero T.zero (V T.zero T.zero c)
+up (V T.zero (V p q r) c) = V T.zero (V p q r) c
+up (V (V i j k) b c) = V (V i j k) b c
+
+unfoldable pub D : T → ℕ → T
+unfolding m1 E
+D x n = m1 (E (up x) n)
+
+-- ---------------------------------------------------------------- E の計算規則
+
+pub e-suc : {e : T} (n : ℕ) → Suc e → E (V T.zero e T.zero) n ≡ copies n (pred e) one
+unfolding E
+e-suc {e} n s = ap (λ k. last e k n (m1 (E e n))) (kind-suc s)
+
+pub e-lim : {e : T} (n : ℕ) → Lim e → E (V T.zero e T.zero) n ≡ V T.zero (m1 (E e n)) T.zero
+unfolding E
+e-lim {e} n l = ap (λ k. last e k n (m1 (E e n))) (kind-lim l)
+
+pub e-one : (n : ℕ) → E one n ≡ T.zero
+unfolding E
+e-one n = refl
+
+pub e-tail : (a e x y z : T) (n : ℕ) → E (V a e (V x y z)) n ≡ V a e (E (V x y z) n)
+unfolding E
+e-tail a e x y z n = refl
+
+-- ---------------------------------------------------------------- 無限の数
+
+-- ω 以上:先頭の指数が 0 でない
+pub data Inf : T → Type 0 where
+  inf : {p q r c : T} → Inf (V T.zero (V p q r) c)
+
+abbrev IsV : T → Type 0
+IsV T.zero = ⊥
+IsV (V a b c) = Unit {0}
+
+pub not-v : {a b c : T} → V a b c ≡ T.zero → ⊥
+not-v e = subst IsV e tt
+
+no-lim0 : Lim T.zero → ⊥
+no-lim0 l = elim l [ ]
+
+no-lim1 : Lim one → ⊥
+no-lim1 (l-pow s) = elim s [ ]
+no-lim1 (l-arg l) = elim l [ ]
+no-lim1 (l-iter s g) = elim s [ ]
+no-lim1 (l-diag l g) = elim l [ ]
+
+finite-tail : (c : T) → Cn c → NF c → LeH c one → Lim c → ⊥
+finite-tail T.zero k n h l = no-lim0 l
+finite-tail (V T.zero (V i j r) c) k n (inl (h1 u v)) l = no-zero u
+finite-tail (V T.zero (V i j r) c) k n (inl (h2 e u)) l = no-zero u
+finite-tail (V T.zero (V i j r) c) k n (inl (h3 u v)) l = no-zero u
+finite-tail (V T.zero (V i j r) c) k n (inl (h4 u s)) l = no-zero u
+finite-tail (V T.zero (V i j r) c) k n (inr s) l = not-v s.1
+finite-tail (V T.zero T.zero T.zero) k n h l = no-lim1 l
+finite-tail (V T.zero T.zero (V x y z)) k n h (l-tail l) = finite-tail (V x y z) k.1 n.2 n.3 l
+finite-tail (V (V i j r) b c) k n h l = absurd k
+
+pub lim-inf : (x : T) → Cn x → NF x → Lim x → Inf x
+lim-inf (V T.zero (V p q r) c) k n l = inf
+lim-inf (V T.zero T.zero c) k n l = absurd (finite-tail (V T.zero T.zero c) k n (inr (refl, refl)) l)
+lim-inf (V (V i j r) b c) k n l = absurd k
+lim-inf T.zero k n l = absurd (no-lim0 l)
+
+-- 無限の数では −1 + x = x、1 + x = x
+pub inf-m1 : {x : T} → Inf x → m1 x ≡ x
+unfolding m1
+inf-m1 inf = refl
+
+inf-up : {x : T} → Inf x → up x ≡ x
+inf-up inf = refl
+
+-- ---------------------------------------------------------------- E は下がり、正規形と ε₀ 未満を保つ
+
+copies-hd : (n : ℕ) {b e : T} → Lt b e → Hd (copies n b one) (V T.zero e T.zero)
+copies-hd zero u = h2 refl (lt-first u)
+  where
+    lt-first : {b e : T} → Lt b e → Lt T.zero e
+    lt-first {e = T.zero} u = absurd (no-zero u)
+    lt-first {e = V i j k} u = hd h0
+copies-hd (suc n) u = h2 refl u
+
+copies-ok : (n : ℕ) (b : T) → Cn b → NF b → NF (copies n b one) × Cn (copies n b one)
+copies-ok zero b k n = ((tt, tt, tt, inl h0, tt), (tt, tt))
+copies-ok (suc m) b k n =
+    let r = copies-ok m b k n in ((tt, n, r.0, le m, cn-nofix b k), (k, r.1))
+  where
+    le : (m : ℕ) → LeH (copies m b one) (V T.zero b T.zero)
+    le zero = one-le b
+      where
+        one-le : (b : T) → LeH one (V T.zero b T.zero)
+        one-le T.zero = inr (refl, refl)
+        one-le (V i j k) = inl (h2 refl (hd h0))
+    le (suc m) = inr (refl, refl)
+
+pub lim-pos : {e : T} → Lim e → Lt T.zero e
+lim-pos {e = T.zero} l = absurd (no-lim0 l)
+lim-pos {e = V i j k} l = hd h0
+
+abbrev pub Down : T → ℕ → Type 0
+Down x n = NF (E x n) × Cn (E x n) × Lt (E x n) x
+
+pos : (e : T) → Lim e → (n : ℕ) → Cn e → NF e → Lt T.zero (E e n)
+pos (V a f (V x y z)) l n k m = subst (Lt T.zero) (sym (e-tail a f x y z n)) (hd h0)
+pos (V T.zero f T.zero) (l-pow s) n k m = subst (Lt T.zero) (sym (e-suc n s)) (go n)
+  where
+    go : (n : ℕ) → Lt T.zero (copies n (pred f) one)
+    go zero = hd h0
+    go (suc n) = hd h0
+pos (V T.zero f T.zero) (l-arg l) n k m = subst (Lt T.zero) (sym (e-lim n l)) (hd h0)
+pos (V T.zero f T.zero) (l-iter s g) n k m = elim s [ ]
+pos (V T.zero f T.zero) (l-diag l g) n k m = elim l [ ]
+pos (V (V i j r) f T.zero) l n k m = absurd k
+pos T.zero l n k m = absurd (no-lim0 l)
+
+m1-cn : (x : T) → Cn x → Cn (m1 x)
+unfolding m1
+m1-cn T.zero k = tt
+m1-cn (V T.zero T.zero c) k = k.1
+m1-cn (V T.zero (V p q r) c) k = k
+m1-cn (V (V i j r) b c) k = absurd k
+
+-- D(λ, n) < λ
+pub low-lim : (e : T) (n : ℕ) → Lim e → Cn e → NF e → Down e n
+    → NF (m1 (E e n)) × Cn (m1 (E e n)) × Lt (m1 (E e n)) e
+low-lim e n l k m d =
+    (m1-nf (E e n) d.0, m1-cn (E e n) d.1,
+      subst (Lt (m1 (E e n))) (inf-m1 (lim-inf e k m l)) (m1-mono (E e n) e d.0 (pos e l n k m) d.2))
+
+pub down : (x : T) (n : ℕ) → Cn x → NF x → Lt T.zero x → Down x n
+down T.zero n k m p = absurd (no-zero p)
+down (V (V i j r) e c) n k m p = absurd k
+down (V T.zero e (V x y z)) n k m p =
+    let d = down (V x y z) n k.1 m.2 (hd h0) in
+    subst (λ t. NF t × Cn t × Lt t (V T.zero e (V x y z))) (sym (e-tail T.zero e x y z n))
+      ((m.0, m.1, d.0, leh-trans (E (V x y z) n) (V x y z) (V T.zero e T.zero) (lt-leh d.2) m.3, m.4),
+        (k.0, d.1), tl refl refl d.2)
+down (V T.zero e T.zero) n k m p = go (view e) k.0 m.1 (λ q. down e n k.0 m.1 q)
+  where
+    go : {e : T} → View e → Cn e → NF e → (Lt T.zero e → Down e n) → Down (V T.zero e T.zero) n
+    go v0 k m f = subst (λ t. NF t × Cn t × Lt t one) (sym (e-one n)) (tt, tt, hd h0)
+    go {e} (vs s) k m f =
+        let r = copies-ok n (pred e) (cn-pred e k) (pred-nf e m) in
+        subst (λ t. NF t × Cn t × Lt t (V T.zero e T.zero)) (sym (e-suc n s)) (r.0, r.1, hd (copies-hd n (pred-lt s)))
+    go {e} (vl l) k m f =
+        let r = low-lim e n l k m (f (lim-pos l)) in
+        subst (λ t. NF t × Cn t × Lt t (V T.zero e T.zero)) (sym (e-lim n l))
+          ((tt, r.0, tt, inl h0, cn-nofix (m1 (E e n)) r.1), (r.1, tt), hd (h2 refl r.2))

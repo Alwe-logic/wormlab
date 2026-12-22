@@ -1,0 +1,34 @@
+-- BC の式と比較のシーケント。式は番号が括弧語の強正値式 Spf 𝔅。論文 §2.1。
+from std.Bool use Bool, false, true
+from std.Nat use suc, zero, ℕ
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Rc.Syntax use Spf
+
+-- 括弧語を式 (a1)…(ak)⊤ と読む
+abbrev pub word : 𝔅 → Spf 𝔅
+word 𝔅.⊤ = Spf.⊤
+word (𝔅.⟨◌⟩◌ x c) = Spf.⟨◌⟩◌ x (word c)
+
+-- 比較のシーケント (a, b, i):i = false なら a ⊢ b、true なら a ⊢ ()b
+pub record Cmp : Type 0 where
+  pub src : 𝔅
+  pub tgt : 𝔅
+  pub strict : Bool
+
+abbrev pub cmp : 𝔅 → 𝔅 → Bool → Cmp
+cmp a b i = record { src = a; tgt = b; strict = i }
+
+-- 右辺の語
+abbrev pub right : 𝔅 → Bool → 𝔅
+right b false = b
+right b true = 𝔅.⟨◌⟩◌ 𝔅.⊤ b
+
+abbrev pub max : ℕ → ℕ → ℕ
+max zero n = n
+max (suc m) zero = suc m
+max (suc m) (suc n) = suc (max m n)
+
+-- 入れ子の深さ N(a)
+abbrev pub nest : 𝔅 → ℕ
+nest 𝔅.⊤ = zero
+nest (𝔅.⟨◌⟩◌ x c) = max (suc (nest x)) (nest c)

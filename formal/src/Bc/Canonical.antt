@@ -1,0 +1,264 @@
+-- 論文 §3:正準モデルと完全性(Thm 3.6 (thm:direct))。順序の線形性も判定可能性も RC も使わない。
+-- 論文の正準モデルの点は Φ-理論だが、ここでは式 φ の木の点(Rc.Tree の Node φ)を点とし、
+-- 各点 x に理論 Th x(述語)を上から下へ割り当てる:
+--   根の理論は { β | φ ⊢ β }、辺 k(部分式 ⟨k⟩c)の先の理論は { β | c ∧ γ ⊢ β, γ ∈ Th x は ⟨m⟩δ (m ◁ k) の連言 }。
+-- ⊢ は副条件が Sig φ ψ に入る導出。有限の飽和はいらず、D := Th をそのまま使う。
+from std.Bool use Bool, false, true
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌, ◌↔◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bc.Basic use bc-to-tbc, le-lt, le-trans, lt-le, lt-to-le, rel-sound, sound, t-anti
+from wormlab.Bc.Canon use Canon, Sig
+from wormlab.Bc.Derivation use
+    BC, Cut, Id, J, Le, Lt, Main, Mon, TBC, Theory, Top, Trans, from-main, ∧E1, ∧E2, ∧I
+from wormlab.Bc.Frame use IsBC, IsT
+from wormlab.Bc.Syntax use Cmp, cmp
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Rc.Finite use ◌∈◌
+from wormlab.Rc.Kripke use Forces, Frame, Validates
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Rc.Transport use Occurs, Part
+from wormlab.Rc.Tree use Node, Sub, nodes, nodes-all
+
+-- 副条件の集合は大きくしてよい
+pub main-mono : (T T' : Theory) → ((σ : Cmp) → T σ → T' σ) → {φ ψ : Spf 𝔅} → Main T φ ψ → Main T' φ ψ
+main-mono T T' h Id = Id
+main-mono T T' h Top = Top
+main-mono T T' h ∧E1 = ∧E1
+main-mono T T' h ∧E2 = ∧E2
+main-mono T T' h (∧I d e) = ∧I (main-mono T T' h d) (main-mono T T' h e)
+main-mono T T' h (Cut d e) = Cut (main-mono T T' h d) (main-mono T T' h e)
+main-mono T T' h (Mon {a} {b} i d s) = Mon i (main-mono T T' h d) (h (cmp a b i) s)
+main-mono T T' h (Trans {a} {b} i d s) = Trans i (main-mono T T' h d) (h (cmp a b i) s)
+main-mono T T' h (J {a} {b} s) = J (h (cmp a b true) s)
+
+-- 論文の (K1)・(K2) を ψ の部分式 ⟨c⟩χ に限ったもの。D は点ごとの式の集まりで、何でもよい。
+-- 関係はすべての語 a について一度に定まる(a が φ, ψ に現れなくてもよい)
+mod _ {W : Type 0} (D : W → Spf 𝔅 → Type 0) (ψ : Spf 𝔅) where
+  pub record Rel (a : 𝔅) (x y : W) : Type 0 where
+    pub k1 : (c : 𝔅) (χ : Spf 𝔅) → Part c χ ψ → Le c a → D y χ ⊎ D y (⟨ c ⟩ χ) → D x (⟨ c ⟩ χ)
+    pub k2 : (c : 𝔅) (χ : Spf 𝔅) → Part c χ ψ → Lt c a → D x (⟨ c ⟩ χ) → D y (⟨ c ⟩ χ)
+
+  abbrev pub model : Frame 𝔅
+  model = record { World = W; Rel = Rel }
+
+  -- D によらず BC-フレーム(Prop 3.1 だけを使う)
+  pub model-bc : IsBC model
+  model-bc = record {
+    b1 = λ a x y z r s. record {
+      k1 = λ c χ p h d. r.k1 c χ p h (inr (s.k1 c χ p h d));
+      k2 = λ c χ p h d. s.k2 c χ p h (r.k2 c χ p h d) };
+    b2 = λ a b x y h r. record {
+      k1 = λ c χ p g d. r.k1 c χ p (le-trans a b c g h) d;
+      k2 = λ c χ p g d. r.k2 c χ p (lt-le a b c g h) d };
+    b3 = λ a b x y z h r s. record {
+      k1 = λ c χ p g d. r.k2 c χ p (le-lt a b c g h) (s.k1 c χ p g d);
+      k2 = λ c χ p g d. s.k2 c χ p g
+          (r.k1 c χ p (lt-to-le a c (lt-le a b c g (lt-to-le a b h))) (inr d)) };
+  }
+
+  -- x ⊩ β なら β ∈ D x(β は ψ の部分式)。付値は V x p :⟺ p ∈ D x
+  pub truth : ((x : W) → D x ⊤)
+      → ((x : W) (β γ : Spf 𝔅) → D x β → D x γ → D x (β ⋏ γ))
+      → (β : Spf 𝔅) → ((c : 𝔅) (χ : Spf 𝔅) → Part c χ β → Part c χ ψ)
+      → (x : W) → Forces model (λ y p. D y (atom p)) x β → D x β
+  truth t c ⊤ i x s = t x
+  truth t c (atom p) i x s = s
+  truth t c (β ⋏ γ) i x s =
+      c x β γ (truth t c β (λ l χ p. i l χ (Part.left p)) x s.0)
+        (truth t c γ (λ l χ p. i l χ (Part.right p)) x s.1)
+  truth t c (⟨ l ⟩ β) i x s =
+      s.1.k1 l β (i l β Part.here) (false, BC.Id)
+        (inl (truth t c β (λ m χ p. i m χ (Part.under p)) s.0 s.2))
+
+-- 木の側。副条件の集合 T の中での導出
+mod _ (T : Theory) where
+  -- 導出で閉じた式の集まり
+  pub record Closed (U : Spf 𝔅 → Type 0) : Type 0 where
+    pub cl : (β γ : Spf 𝔅) → U β → Main T β γ → U γ
+    pub top : U ⊤
+    pub conj : (β γ : Spf 𝔅) → U β → U γ → U (β ⋏ γ)
+
+  -- γ は ⟨m⟩δ((k, m) の比較 m ◁ k が T にある)の連言
+  abbrev pub Low : 𝔅 → Spf 𝔅 → Type 0
+  Low k ⊤ = Unit {0}
+  Low k (atom p) = ⊥
+  Low k (γ ⋏ δ) = Low k γ × Low k δ
+  Low k (⟨ m ⟩ δ) = T (cmp k m true)
+
+  -- ⟨k⟩ の中だけの導出。Mon に k ⊢ k が要るので、T に反射律があるときだけ使える
+  mod _ (r : 𝔅 → Type 0) (rfl : (k : 𝔅) → r k → T (cmp k k false)) where
+    -- J のくり返し
+    pub j-low : (k : 𝔅) → r k → (c γ : Spf 𝔅) → Low k γ → Main T (⟨ k ⟩ c ⋏ γ) (⟨ k ⟩ (c ⋏ γ))
+    j-low k o c ⊤ h = Cut ∧E1 (Mon false (∧I Id Top) (rfl k o))
+    j-low k o c (atom p) h = absurd h
+    j-low k o c (γ ⋏ δ) h =
+        Cut (∧I (Cut (∧I ∧E1 (Cut ∧E2 ∧E1)) (j-low k o c γ h.0)) (Cut ∧E2 ∧E2))
+          (Cut (j-low k o (c ⋏ γ) δ h.1)
+            (Mon false (∧I (Cut ∧E1 ∧E1) (∧I (Cut ∧E1 ∧E2) ∧E2)) (rfl k o)))
+    j-low k o c (⟨ m ⟩ δ) h = J h
+
+  -- 理論 U の点から辺 k で出た、c の点の理論
+  abbrev pub Kid : 𝔅 → Spf 𝔅 → (Spf 𝔅 → Type 0) → Spf 𝔅 → Type 0
+  Kid k c U β = (γ : Spf 𝔅) × Low k γ × U γ × Main T (c ⋏ γ) β
+
+  pub kid-closed : (k : 𝔅) (c : Spf 𝔅) (U : Spf 𝔅 → Type 0) → Closed U → Closed (Kid k c U)
+  kid-closed k c U t = record {
+    cl = λ β γ h d. (h.0, h.1, h.2, Cut h.3 d);
+    top = (⊤, tt, t.top, Top);
+    conj = λ β γ g h. (g.0 ⋏ h.0, (g.1, h.1), t.conj g.0 h.0 g.2 h.2,
+        ∧I (Cut (∧I ∧E1 (Cut ∧E2 ∧E1)) g.3) (Cut (∧I ∧E1 (Cut ∧E2 ∧E2)) h.3));
+  }
+
+  -- a を因子とする点の理論が U のときの、a の中の点の理論
+  abbrev pub SubTh : (a : Spf 𝔅) → (Spf 𝔅 → Type 0) → Sub a → Spf 𝔅 → Type 0
+  SubTh ⊤ U n = absurd n
+  SubTh (atom p) U n = absurd n
+  SubTh (a ⋏ b) U (inl n) = SubTh a U n
+  SubTh (a ⋏ b) U (inr n) = SubTh b U n
+  SubTh (⟨ k ⟩ c) U (inl u) = Kid k c U
+  SubTh (⟨ k ⟩ c) U (inr n) = SubTh c (Kid k c U) n
+
+  sub-closed : (a : Spf 𝔅) (U : Spf 𝔅 → Type 0) → Closed U → (n : Sub a) → Closed (SubTh a U n)
+  sub-closed ⊤ U t n = absurd n
+  sub-closed (atom p) U t n = absurd n
+  sub-closed (a ⋏ b) U t (inl n) = sub-closed a U t n
+  sub-closed (a ⋏ b) U t (inr n) = sub-closed b U t n
+  sub-closed (⟨ k ⟩ c) U t (inl u) = kid-closed k c U t
+  sub-closed (⟨ k ⟩ c) U t (inr n) = sub-closed c (Kid k c U) (kid-closed k c U t) n
+
+  root-closed : (a : Spf 𝔅) → Closed (Main T a)
+  root-closed a = record { cl = λ β γ d e. Cut d e; top = Top; conj = λ β γ d e. ∧I d e }
+
+  abbrev pub Th : (a : Spf 𝔅) → Node a → Spf 𝔅 → Type 0
+  Th a (inl u) = Main T a
+  Th a (inr n) = SubTh a (Main T a) n
+
+  pub th-closed : (a : Spf 𝔅) (x : Node a) → Closed (Th a x)
+  th-closed a (inl u) = root-closed a
+  th-closed a (inr n) = sub-closed a (Main T a) (root-closed a) n
+
+  -- 辺が関係に入ること。φ の番号 k と ψ の番号 l の比較(と k ⊢ k、つまり l = k の場合)が T にあればよい
+  mod _ (φ ψ : Spf 𝔅)
+      (refl-t : (k : 𝔅) → Occurs k φ → T (cmp k k false))
+      (enough : (k l : 𝔅) (i : Bool) → Occurs k φ → Occurs l ψ → TBC (cmp k l i) → T (cmp k l i)) where
+    kid-rel : {W : Type 0} (D : W → Spf 𝔅 → Type 0) (k : 𝔅) → Occurs k φ
+        → (c : Spf 𝔅) (x y : W) → Closed (D x) → D x (⟨ k ⟩ c) → D y ≡ Kid k c (D x)
+        → Rel D ψ k x y
+    kid-rel {W} D k o c x y t h q = record {
+      k1 = λ l β p g s. up l β (occ p) g.0 g.1 s;
+      k2 = λ l β p g d. subst (λ (U : Spf 𝔅 → Type 0). U (⟨ l ⟩ β)) (sym q)
+          (⟨ l ⟩ β, enough k l true o (occ p) g, d, ∧E2) }
+      where
+        occ : {l : 𝔅} {β a : Spf 𝔅} → Part l β a → Occurs l a
+        occ Part.here = Occurs.here
+        occ (Part.under p) = Occurs.under (occ p)
+        occ (Part.left p) = Occurs.left (occ p)
+        occ (Part.right p) = Occurs.right (occ p)
+
+        lift : (β : Spf 𝔅) → D y β → D x (⟨ k ⟩ β)
+        lift β d = go (subst (λ (U : Spf 𝔅 → Type 0). U β) q d)
+          where
+            go : Kid k c (D x) β → D x (⟨ k ⟩ β)
+            go g = t.cl (⟨ k ⟩ c ⋏ g.0) (⟨ k ⟩ β) (t.conj (⟨ k ⟩ c) g.0 h g.2)
+                (Cut (j-low (λ m. Occurs m φ) refl-t k o c g.0 g.1) (Mon false g.3 (refl-t k o)))
+
+        up : (l : 𝔅) (β : Spf 𝔅) → Occurs l ψ → (i : Bool) → TBC (cmp k l i)
+            → D y β ⊎ D y (⟨ l ⟩ β) → D x (⟨ l ⟩ β)
+        up l β m i s (inl d) = t.cl (⟨ k ⟩ β) (⟨ l ⟩ β) (lift β d) (Mon i Id (enough k l i o m s))
+        up l β m i s (inr d) =
+            t.cl (⟨ k ⟩ ⟨ l ⟩ β) (⟨ l ⟩ β) (lift (⟨ l ⟩ β) d) (Trans i Id (enough k l i o m s))
+
+    -- D が木の理論の割り当てと合っていれば、点 x は自分の因子 a をみたす
+    tree-forces : {W : Type 0} (D : W → Spf 𝔅 → Type 0) → ((x : W) → Closed (D x))
+        → (a : Spf 𝔅) → ((k : 𝔅) → Occurs k a → Occurs k φ)
+        → (x : W) (e : Sub a → W) → D x a → ((n : Sub a) → D (e n) ≡ SubTh a (D x) n)
+        → Forces (model D ψ) (λ y p. D y (atom p)) x a
+    tree-forces D t ⊤ i x e h f = tt
+    tree-forces D t (atom p) i x e h f = h
+    tree-forces D t (a ⋏ b) i x e h f =
+        (tree-forces D t a (λ k o. i k (Occurs.left o)) x (λ n. e (inl n))
+            ((t x).cl (a ⋏ b) a h ∧E1) (λ n. f (inl n)),
+          tree-forces D t b (λ k o. i k (Occurs.right o)) x (λ n. e (inr n))
+            ((t x).cl (a ⋏ b) b h ∧E2) (λ n. f (inr n)))
+    tree-forces D t (⟨ k ⟩ c) i x e h f =
+        (e (inl tt), kid-rel D k (i k Occurs.here) c x (e (inl tt)) (t x) h (f (inl tt)),
+          tree-forces D t c (λ l o. i l (Occurs.under o)) (e (inl tt)) (λ n. e (inr n))
+            (subst (λ (U : Spf 𝔅 → Type 0). U c) (sym (f (inl tt))) (⊤, tt, (t x).top, ∧E1))
+            (λ n. f (inr n) ∙ ap (λ (U : Spf 𝔅 → Type 0). SubTh c U n) (sym (f (inl tt)))))
+
+    pub root-forces : Forces (model (Th φ) ψ) (λ y p. Th φ y (atom p)) (inl tt) φ
+    root-forces =
+        tree-forces (Th φ) (th-closed φ) φ (λ k o. o) (inl tt) inr Id (λ n. refl)
+
+    -- 根で ψ が真なら、副条件が T に入る導出がある
+    pub root-back : Forces (model (Th φ) ψ) (λ y p. Th φ y (atom p)) (inl tt) ψ → Main T φ ψ
+    root-back s =
+        truth (Th φ) ψ (λ x. (th-closed φ x).top) (λ x. (th-closed φ x).conj) ψ (λ c χ p. p) (inl tt) s
+
+-- 論文 Thm 3.6 (iv) ⇒ (ii) の中身:1 つの有限の BC-フレーム
+unfoldable pub canon : (φ ψ : Spf 𝔅) → Canon φ ψ
+canon φ ψ = record {
+  frame = model (Th (Sig φ ψ) φ) ψ;
+  isBC = model-bc (Th (Sig φ ψ) φ) ψ;
+  worlds = nodes φ;
+  all = nodes-all φ;
+  val = λ x p. Th (Sig φ ψ) φ x (atom p);
+  root = inl tt;
+  forces = root-forces (Sig φ ψ) φ ψ (λ k o. (BC.Id, inl o, inl o)) (λ k l i o m s. (s, inl o, inr m));
+  back = root-back (Sig φ ψ) φ ψ (λ k o. (BC.Id, inl o, inl o)) (λ k l i o m s. (s, inl o, inr m));
+}
+
+-- 論文 Thm 3.6 (thm:direct) の 5 つの条件。(i) BC φ ψ、(ii) Main (Sig φ ψ) φ ψ
+abbrev pub ValidBC : Spf 𝔅 → Spf 𝔅 → Type 1            -- (iii)
+ValidBC φ ψ = (F : Frame 𝔅) → IsBC F → Validates F φ ψ
+
+abbrev pub ValidFin : Spf 𝔅 → Spf 𝔅 → Type 1           -- (iv)
+ValidFin φ ψ = (F : Frame 𝔅) → IsBC F → (l : List F.World) → ((x : F.World) → x ∈ l) → Validates F φ ψ
+
+abbrev pub ValidSig : Spf 𝔅 → Spf 𝔅 → Type 1           -- (v)
+ValidSig φ ψ = (F : Frame 𝔅) → IsT (Sig φ ψ) F → Validates F φ ψ
+
+-- (iv) ⇒ (ii)
+pub complete : (φ ψ : Spf 𝔅)
+    → ((F : Frame 𝔅) → IsBC F → (l : List F.World) → ((x : F.World) → x ∈ l) → Validates F φ ψ)
+    → Main (Sig φ ψ) φ ψ
+complete φ ψ v = go (canon φ ψ)
+  where
+    go : Canon φ ψ → Main (Sig φ ψ) φ ψ
+    go c = c.back (v c.frame c.isBC c.worlds c.all c.val c.root c.forces)
+
+-- (ii) ⇒ (i)
+pub sig-to-bc : (φ ψ : Spf 𝔅) → Main (Sig φ ψ) φ ψ → BC φ ψ
+sig-to-bc φ ψ d = from-main (main-mono (Sig φ ψ) TBC (λ σ s. s.0) d)
+
+-- (i) ⇒ (iii)
+pub bc-to-valid : (φ ψ : Spf 𝔅) → BC φ ψ → ValidBC φ ψ
+bc-to-valid = sound
+
+-- (iii) ⇒ (iv)
+pub valid-to-fin : (φ ψ : Spf 𝔅) → ValidBC φ ψ → ValidFin φ ψ
+valid-to-fin φ ψ v F c l h = v F c
+
+-- (ii) ⇒ (v)
+pub sig-to-valid : (φ ψ : Spf 𝔅) → Main (Sig φ ψ) φ ψ → ValidSig φ ψ
+sig-to-valid φ ψ d F t = rel-sound (Sig φ ψ) φ ψ d F t
+
+-- (v) ⇒ (iii):BC-フレームは Sig φ ψ-フレーム
+pub valid-sig-to-bc : (φ ψ : Spf 𝔅) → ValidSig φ ψ → ValidBC φ ψ
+valid-sig-to-bc φ ψ v F c = v F (t-anti (Sig φ ψ) TBC (λ σ s. s.0) F (bc-to-tbc F c))
+
+-- (iii) ⇒ (i)
+pub complete-bc : (φ ψ : Spf 𝔅) → ValidBC φ ψ → BC φ ψ
+complete-bc φ ψ v = sig-to-bc φ ψ (complete φ ψ (valid-to-fin φ ψ v))
+
+-- 論文 Thm 3.6:(i) と (ii)–(v) のそれぞれの同値
+pub direct : (φ ψ : Spf 𝔅)
+    → (BC φ ψ ↔ Main (Sig φ ψ) φ ψ) × (BC φ ψ ↔ ValidBC φ ψ)
+      × (BC φ ψ ↔ ValidFin φ ψ) × (BC φ ψ ↔ ValidSig φ ψ)
+direct φ ψ =
+    let bc-sig : BC φ ψ → Main (Sig φ ψ) φ ψ = λ d. complete φ ψ (valid-to-fin φ ψ (sound φ ψ d)) in
+    ((bc-sig, sig-to-bc φ ψ),
+      (sound φ ψ, complete-bc φ ψ),
+      (λ d. valid-to-fin φ ψ (sound φ ψ d), λ v. sig-to-bc φ ψ (complete φ ψ v)),
+      (λ d. sig-to-valid φ ψ (bc-sig d), λ v. complete-bc φ ψ (valid-sig-to-bc φ ψ v)))

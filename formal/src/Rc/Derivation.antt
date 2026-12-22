@@ -1,0 +1,37 @@
+-- RC の導出(仕様)。[Bek14, §2]。順序数の番号は [FH, Def 2](Fernández-Duque–Hermo Reyes, arXiv:2008.13445)の RC_Λ。
+-- 規則の名前は wormlab の rcproof.rs の RcRule と同じ 10 個。
+-- Der lt A B が「RC_Λ ⊢ A ⊢ B」。lt は番号の順序で、この定義は順序の性質を何も仮定しない。
+from std.Nat use ℕ, ◌<◌
+from wormlab.Rc.Syntax use rename, ⊤, ⟨◌⟩◌, Spf, ◌⋏◌
+
+pub data Der {Λ : Type 0} (lt : Λ → Λ → Type 0) : Spf Λ → Spf Λ → Type 0 where
+  Id : {a : Spf Λ} → Der lt a a
+  Top : {a : Spf Λ} → Der lt a ⊤
+  ∧E1 : {a b : Spf Λ} → Der lt (a ⋏ b) a
+  ∧E2 : {a b : Spf Λ} → Der lt (a ⋏ b) b
+  ∧I : {a b c : Spf Λ} → Der lt a b → Der lt a c → Der lt a (b ⋏ c)
+  Cut : {a b c : Spf Λ} → Der lt a b → Der lt b c → Der lt a c
+  Nec : {n : Λ} {a b : Spf Λ} → Der lt a b → Der lt (⟨ n ⟩ a) (⟨ n ⟩ b)
+  Four : {n : Λ} {a : Spf Λ} → Der lt (⟨ n ⟩ ⟨ n ⟩ a) (⟨ n ⟩ a)
+  Mono : {m n : Λ} {a : Spf Λ} → lt m n → Der lt (⟨ n ⟩ a) (⟨ m ⟩ a)
+  J : {m n : Λ} {a b : Spf Λ} → lt m n → Der lt (⟨ n ⟩ a ⋏ ⟨ m ⟩ b) (⟨ n ⟩ (a ⋏ ⟨ m ⟩ b))
+
+-- 番号が自然数の RC
+infix 40 ◌⊢◌
+abbrev pub ◌⊢◌ : Spf ℕ → Spf ℕ → Type 0
+a ⊢ b = Der ◌<◌ a b
+
+-- 順序を保つ付け替えで導出は移る(番号を順位に直して検査してよい理由)
+pub transfer : {Λ Λ' : Type 0} {lt : Λ → Λ → Type 0} {lt' : Λ' → Λ' → Type 0} (f : Λ → Λ')
+    → ((m n : Λ) → lt m n → lt' (f m) (f n))
+    → {a b : Spf Λ} → Der lt a b → Der lt' (rename f a) (rename f b)
+transfer f h Id = Id
+transfer f h Top = Top
+transfer f h ∧E1 = ∧E1
+transfer f h ∧E2 = ∧E2
+transfer f h (∧I d e) = ∧I (transfer f h d) (transfer f h e)
+transfer f h (Cut d e) = Cut (transfer f h d) (transfer f h e)
+transfer f h (Nec d) = Nec (transfer f h d)
+transfer f h Four = Four
+transfer f h (Mono {m} {n} p) = Mono (h m n p)
+transfer f h (J {m} {n} p) = J (h m n p)

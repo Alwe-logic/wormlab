@@ -1,0 +1,127 @@
+-- 保存性:RC の導出可能性は、式に現れる番号の大小だけで決まる。論文 Prop 6.5 (lem:cons) に当たる。
+-- 番号の型 X の式 φ, ψ と、線形順序への 2 つの写像 f : X → Λ、g : X → Λ' があり、
+-- φ, ψ に現れる番号の上で大小が一致するなら、f で写したシーケントの導出可能性と g で写したものは同じ。
+-- 証明:g の側の反例フレーム F' で「x ⊩ β」(β は ψ の部分式)を事実 D とし、
+--   Rc.Complete の model と同じ関係を f の側の番号で定めると、f の側の反例になる。
+from std.Logic use inl, inr, ◌⊎◌, ◌↔◌
+from std.Path use refl, subst, sym, ◌≡◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Complete use Counter, decide
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Kripke use Forces, Frame, IsRC, Valuation, sound
+from wormlab.Rc.Syntax use Spf, atom, rename, ⊤, ◌⋏◌, ⟨◌⟩◌
+
+-- 番号 x が式に現れる
+pub data Occurs {X : Type 0} (x : X) : Spf X → Type 0 where
+  here : {a : Spf X} → Occurs x (⟨ x ⟩ a)
+  under : {y : X} {a : Spf X} → Occurs x a → Occurs x (⟨ y ⟩ a)
+  left : {a b : Spf X} → Occurs x a → Occurs x (a ⋏ b)
+  right : {a b : Spf X} → Occurs x b → Occurs x (a ⋏ b)
+
+-- ⟨l⟩β が ψ の部分式
+pub data Part {X : Type 0} (l : X) (β : Spf X) : Spf X → Type 0 where
+  here : Part l β (⟨ l ⟩ β)
+  under : {y : X} {a : Spf X} → Part l β a → Part l β (⟨ y ⟩ a)
+  left : {a b : Spf X} → Part l β a → Part l β (a ⋏ b)
+  right : {a b : Spf X} → Part l β b → Part l β (a ⋏ b)
+
+occ : {X : Type 0} {l : X} {β ψ : Spf X} → Part l β ψ → Occurs l ψ
+occ here = here
+occ (under p) = under (occ p)
+occ (left p) = left (occ p)
+occ (right p) = right (occ p)
+
+abbrev Leq : {Λ : Type 0} → (Λ → Λ → Type 0) → Λ → Λ → Type 0
+Leq lt m n = (m ≡ n) ⊎ lt m n
+
+mod _ {X Λ Λ' : Type 0} {lt : Λ → Λ → Type 0} {lt' : Λ' → Λ' → Type 0}
+    (L : IsLinear lt) (L' : IsLinear lt') (f : X → Λ) (g : X → Λ') where
+  leq-lt : (l m n : Λ) → Leq lt l m → lt m n → lt l n
+  leq-lt l m n (inl p) h = subst (λ k. lt k n) (sym p) h
+  leq-lt l m n (inr q) h = L.trans l m n q h
+
+  -- 大小の一致から、≤ も一致する
+  leq-to : (x y : X) → (lt (f x) (f y) → lt' (g x) (g y)) → (lt' (g y) (g x) → lt (f y) (f x))
+      → Leq lt (f x) (f y) → Leq lt' (g x) (g y)
+  leq-to x y a b (inr h) = inr (a h)
+  leq-to x y a b (inl p) = go (L'.tri (g x) (g y))
+    where
+      go : (lt' (g x) (g y) ⊎ ((g x ≡ g y) ⊎ lt' (g y) (g x))) → Leq lt' (g x) (g y)
+      go (inl h) = inr h
+      go (inr (inl q)) = inl q
+      go (inr (inr h)) = absurd (L.irrefl (f y) (subst (λ k. lt (f y) k) p (b h)))
+
+  mod _ (F : Frame Λ') (c : IsRC lt' F) (V : Valuation F) (φ ψ : Spf X)
+      (agree : (x y : X) → Occurs x φ ⊎ Occurs x ψ → Occurs y φ ⊎ Occurs y ψ
+        → lt (f x) (f y) ↔ lt' (g x) (g y)) where
+    abbrev T : F.World → Spf X → Type 0
+    T x β = Forces F V x (rename g β)
+
+    abbrev frame : Frame Λ
+    frame = record {
+      World = F.World;
+      Rel = λ m x y. (l : X) (β : Spf X) → Part l β ψ
+        → (Leq lt (f l) m → T y β ⊎ T y (⟨ l ⟩ β) → T x (⟨ l ⟩ β))
+          × (lt (f l) m → T x (⟨ l ⟩ β) → T y (⟨ l ⟩ β)) }
+
+    frame-rc : IsRC lt frame
+    frame-rc = record {
+      trans = λ n x y z h k l β p.
+        (λ q s. (h l β p).0 q (inr ((k l β p).0 q s)), λ q s. (k l β p).1 q ((h l β p).1 q s));
+      mono = λ m n x y r h l β p.
+        (λ q s. (h l β p).0 (inr (leq-lt (f l) m n q r)) s, λ q s. (h l β p).1 (L.trans (f l) m n q r) s);
+      j = λ m n x y z r h k l β p.
+        (λ q s. (h l β p).1 (leq-lt (f l) m n q r) ((k l β p).0 q s),
+          λ q s. (k l β p).1 q ((h l β p).0 (inr (L.trans (f l) m n q r)) (inr s))) }
+
+    -- F' の番号 g k の辺は、新しいフレームの番号 f k の辺
+    edge : (k : X) → Occurs k φ → (x y : F.World) → F.Rel (g k) x y → frame.Rel (f k) x y
+    edge k o x y r l β p = (up, down)
+      where
+        o' : Occurs l ψ
+        o' = occ p
+
+        up : Leq lt (f l) (f k) → T y β ⊎ T y (⟨ l ⟩ β) → T x (⟨ l ⟩ β)
+        up q s = go (leq-to l k (agree l k (inr o') (inl o)).0 (agree k l (inl o) (inr o')).1 q) s
+          where
+            r' : Leq lt' (g l) (g k) → F.Rel (g l) x y
+            r' (inl e) = subst (λ n. F.Rel n x y) (sym e) r
+            r' (inr h) = c.mono (g l) (g k) x y h r
+
+            go : Leq lt' (g l) (g k) → T y β ⊎ T y (⟨ l ⟩ β) → T x (⟨ l ⟩ β)
+            go e (inl t) = (y, r' e, t)
+            go e (inr t) = (t.0, c.trans (g l) x y t.0 (r' e) t.1, t.2)
+
+        down : lt (f l) (f k) → T x (⟨ l ⟩ β) → T y (⟨ l ⟩ β)
+        down q t = (t.0, c.j (g l) (g k) x y t.0 ((agree l k (inr o') (inl o)).0 q) r t.1, t.2)
+
+    -- φ の部分式は、F' で真なら新しいフレームでも真
+    lift : (a : Spf X) → ((k : X) → Occurs k a → Occurs k φ) → (x : F.World)
+        → Forces F V x (rename g a) → Forces frame V x (rename f a)
+    lift ⊤ i x s = tt
+    lift (atom p) i x s = s
+    lift (a ⋏ b) i x s = (lift a (λ k o. i k (left o)) x s.0, lift b (λ k o. i k (right o)) x s.1)
+    lift (⟨ k ⟩ a) i x s = (s.0, edge k (i k here) x s.0 s.1, lift a (λ l o. i l (under o)) s.0 s.2)
+
+    -- ψ の部分式は、新しいフレームで真なら F' でも真
+    drop : (a : Spf X) → ((l : X) (β : Spf X) → Part l β a → Part l β ψ) → (x : F.World)
+        → Forces frame V x (rename f a) → Forces F V x (rename g a)
+    drop ⊤ i x s = tt
+    drop (atom p) i x s = s
+    drop (a ⋏ b) i x s = (drop a (λ l β p. i l β (left p)) x s.0, drop b (λ l β p. i l β (right p)) x s.1)
+    drop (⟨ k ⟩ a) i x s =
+        (s.1 k a (i k a here)).0 (inl refl) (inl (drop a (λ l β p. i l β (under p)) s.0 s.2))
+
+  pub transport : (φ ψ : Spf X)
+      → ((x y : X) → Occurs x φ ⊎ Occurs x ψ → Occurs y φ ⊎ Occurs y ψ
+        → lt (f x) (f y) ↔ lt' (g x) (g y))
+      → Der lt (rename f φ) (rename f ψ) → Der lt' (rename g φ) (rename g ψ)
+  transport φ ψ agree d = go (decide L' (rename g φ) (rename g ψ))
+    where
+      go : Der lt' (rename g φ) (rename g ψ) ⊎ Counter lt' (rename g φ) (rename g ψ)
+          → Der lt' (rename g φ) (rename g ψ)
+      go (inl e) = e
+      go (inr k) = absurd (k.refutes
+        (drop k.frame k.isRC k.val φ ψ agree ψ (λ l β p. p) k.pt
+          (sound (frame k.frame k.isRC k.val φ ψ agree) (frame-rc k.frame k.isRC k.val φ ψ agree) d k.val k.pt
+            (lift k.frame k.isRC k.val φ ψ agree φ (λ l o. o) k.pt k.forces))))

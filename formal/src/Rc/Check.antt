@@ -1,0 +1,143 @@
+-- RC の導出の検査器(番号は自然数)
+from std.Bool use Bool, false, false≢true, true, ◌&&◌
+from std.List use List
+from std.Nat use suc, suc-le-suc, zero, zero-le, ℕ, ◌<◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌
+from wormlab.Cert use Ok, Ok?, System, and-left, and-right, get, get-ok, guard, guard-ok
+from wormlab.Rc.Derivation use Cut, Four, Id, J, Mono, Nec, Top, ∧E1, ∧E2, ∧I, ◌⊢◌
+from wormlab.Rc.Syntax use atom, ⊤, ⟨◌⟩◌, Spf, ◌⋏◌
+
+abbrev pub eqn : ℕ → ℕ → Bool
+eqn zero zero = true
+eqn zero (suc n) = false
+eqn (suc m) zero = false
+eqn (suc m) (suc n) = eqn m n
+
+pub eqn-sound : (m n : ℕ) → eqn m n ≡ true → m ≡ n
+eqn-sound zero zero p = refl
+eqn-sound zero (suc n) p = absurd (false≢true p)
+eqn-sound (suc m) zero p = absurd (false≢true p)
+eqn-sound (suc m) (suc n) p = ap suc (eqn-sound m n p)
+
+abbrev pub ltn : ℕ → ℕ → Bool
+ltn m zero = false
+ltn zero (suc n) = true
+ltn (suc m) (suc n) = ltn m n
+
+pub ltn-sound : (m n : ℕ) → ltn m n ≡ true → m < n
+ltn-sound zero zero p = absurd (false≢true p)
+ltn-sound (suc m) zero p = absurd (false≢true p)
+ltn-sound zero (suc n) p = suc-le-suc zero-le
+ltn-sound (suc m) (suc n) p = suc-le-suc (ltn-sound m n p)
+
+abbrev pub eqb : Spf ℕ → Spf ℕ → Bool
+eqb ⊤ ⊤ = true
+eqb (atom p) (atom q) = eqn p q
+eqb (a ⋏ b) (c ⋏ d) = eqb a c && eqb b d
+eqb (⟨ m ⟩ a) (⟨ n ⟩ b) = eqn m n && eqb a b
+eqb _ _ = false
+
+pub eqb-sound : (a b : Spf ℕ) → eqb a b ≡ true → a ≡ b
+eqb-sound ⊤ ⊤ p = refl
+eqb-sound (atom p) (atom q) e = ap atom (eqn-sound p q e)
+eqb-sound (a ⋏ b) (c ⋏ d) p =
+    ap₂ ◌⋏◌ (eqb-sound a c (and-left (eqb a c) (eqb b d) p))
+      (eqb-sound b d (and-right (eqb a c) (eqb b d) p))
+eqb-sound (⟨ m ⟩ a) (⟨ n ⟩ b) p =
+    ap₂ ⟨◌⟩◌ (eqn-sound m n (and-left (eqn m n) (eqb a b) p))
+      (eqb-sound a b (and-right (eqn m n) (eqb a b) p))
+eqb-sound _ _ p = absurd (false≢true p)
+
+pub record Seq : Type 0 where
+  pub lhs : Spf ℕ
+  pub rhs : Spf ℕ
+
+abbrev pub seq : Spf ℕ → Spf ℕ → Seq
+seq a b = record { lhs = a; rhs = b }
+
+abbrev pub D : Seq → Type 0
+D s = s.lhs ⊢ s.rhs
+
+pub data Line : Type 0 where
+  id top : Spf ℕ → Line
+  e1 e2 : Spf ℕ → Spf ℕ → Line
+  andi cut : ℕ → ℕ → Line
+  nec : ℕ → ℕ → Line                       -- n i:行 i が a ⊢ b なら ⟨n⟩a ⊢ ⟨n⟩b
+  four : ℕ → Spf ℕ → Line
+  mono : ℕ → ℕ → Spf ℕ → Line              -- m n a:⟨n⟩a ⊢ ⟨m⟩a(m < n)
+  jj : ℕ → ℕ → Spf ℕ → Spf ℕ → Line        -- m n a b:⟨n⟩a ∧ ⟨m⟩b ⊢ ⟨n⟩(a ∧ ⟨m⟩b)(m < n)
+
+abbrev pub do-andi : Option Seq → Option Seq → Option Seq
+do-andi none t = none
+do-andi (some s) none = none
+do-andi (some s) (some t) = guard (eqb s.lhs t.lhs) (seq s.lhs (s.rhs ⋏ t.rhs))
+
+abbrev pub do-cut : Option Seq → Option Seq → Option Seq
+do-cut none t = none
+do-cut (some s) none = none
+do-cut (some s) (some t) = guard (eqb s.rhs t.lhs) (seq s.lhs t.rhs)
+
+abbrev pub do-nec : ℕ → Option Seq → Option Seq
+do-nec n none = none
+do-nec n (some s) = some (seq (⟨ n ⟩ s.lhs) (⟨ n ⟩ s.rhs))
+
+abbrev pub step : List Seq → Line → Option Seq
+step e (id a) = some (seq a a)
+step e (top a) = some (seq a ⊤)
+step e (e1 a b) = some (seq (a ⋏ b) a)
+step e (e2 a b) = some (seq (a ⋏ b) b)
+step e (andi i k) = do-andi (get e i) (get e k)
+step e (cut i k) = do-cut (get e i) (get e k)
+step e (nec n i) = do-nec n (get e i)
+step e (four n a) = some (seq (⟨ n ⟩ ⟨ n ⟩ a) (⟨ n ⟩ a))
+step e (mono m n a) = guard (ltn m n) (seq (⟨ n ⟩ a) (⟨ m ⟩ a))
+step e (jj m n a b) = guard (ltn m n) (seq (⟨ n ⟩ a ⋏ ⟨ m ⟩ b) (⟨ n ⟩ (a ⋏ ⟨ m ⟩ b)))
+
+pub andi-ok : (o o' : Option Seq) → Ok? D o → Ok? D o' → Ok? D (do-andi o o')
+andi-ok none o' h h' = tt
+andi-ok (some s) none h h' = tt
+andi-ok (some s) (some t) h h' =
+    guard-ok D (eqb s.lhs t.lhs) (seq s.lhs (s.rhs ⋏ t.rhs))
+      (λ p. ∧I h (subst (λ l. l ⊢ t.rhs) (sym (eqb-sound s.lhs t.lhs p)) h'))
+
+pub cut-ok : (o o' : Option Seq) → Ok? D o → Ok? D o' → Ok? D (do-cut o o')
+cut-ok none o' h h' = tt
+cut-ok (some s) none h h' = tt
+cut-ok (some s) (some t) h h' =
+    guard-ok D (eqb s.rhs t.lhs) (seq s.lhs t.rhs)
+      (λ p. Cut (subst (λ r. s.lhs ⊢ r) (eqb-sound s.rhs t.lhs p) h) h')
+
+pub nec-ok : (n : ℕ) (o : Option Seq) → Ok? D o → Ok? D (do-nec n o)
+nec-ok n none h = tt
+nec-ok n (some s) h = Nec h
+
+pub step-ok : (e : List Seq) (l : Line) → Ok D e → Ok? D (step e l)
+step-ok e (id a) h = Id
+step-ok e (top a) h = Top
+step-ok e (e1 a b) h = ∧E1
+step-ok e (e2 a b) h = ∧E2
+step-ok e (andi i k) h = andi-ok (get e i) (get e k) (get-ok D e i h) (get-ok D e k h)
+step-ok e (cut i k) h = cut-ok (get e i) (get e k) (get-ok D e i h) (get-ok D e k h)
+step-ok e (nec n i) h = nec-ok n (get e i) (get-ok D e i h)
+step-ok e (four n a) h = Four
+step-ok e (mono m n a) h =
+    guard-ok D (ltn m n) (seq (⟨ n ⟩ a) (⟨ m ⟩ a)) (λ p. Mono (ltn-sound m n p))
+step-ok e (jj m n a b) h =
+    guard-ok D (ltn m n) (seq (⟨ n ⟩ a ⋏ ⟨ m ⟩ b) (⟨ n ⟩ (a ⋏ ⟨ m ⟩ b)))
+      (λ p. J (ltn-sound m n p))
+
+abbrev pub eqs : Seq → Seq → Bool
+eqs s t = eqb s.lhs t.lhs && eqb s.rhs t.rhs
+
+pub eqs-sound : (s t : Seq) → eqs s t ≡ true → s ≡ t
+eqs-sound s t p =
+    ap₂ seq (eqb-sound s.lhs t.lhs (and-left (eqb s.lhs t.lhs) (eqb s.rhs t.rhs) p))
+      (eqb-sound s.rhs t.rhs (and-right (eqb s.lhs t.lhs) (eqb s.rhs t.rhs) p))
+
+abbrev pub RC : System
+RC = record { Jud = Seq; Der = D; Line = Line; eq = eqs; eq-sound = eqs-sound; step = step; step-ok = step-ok }
+
+-- 主定理(肯定の側)
+pub sound : (ls : List Line) (a b : Spf ℕ) → wormlab.Cert.check RC ls (seq a b) ≡ true → a ⊢ b
+sound ls a b p = wormlab.Cert.sound RC ls (seq a b) p

@@ -1,0 +1,21 @@
+-- 論文 §6.2 の順序 Λ の性質(Cor 6.10 (★) と最小元)をまとめたもの。これを満たす構成は Bc.Lambda(論文 Def 6.7・6.9)。
+from std.Logic use ◌↔◌
+from std.Path use ◌≡◌
+from wormlab.Bc.Syntax use word
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Order use IsLinear
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Syntax use rename, ⟨◌⟩◌
+
+pub record WordOrder : Type 1 where
+  pub Λ : Type 0
+  pub lt : Λ → Λ → Type 0
+  pub linear : IsLinear lt
+  pub cls : 𝔅 → Λ                       -- a の類 [a]
+  -- (★) b ≺ a ⟺ a^τ ⊢ ⟨0⟩b^τ、[a] = [b] ⟺ a^τ ⊣⊢ b^τ
+  pub star : (a b : 𝔅) → lt (cls b) (cls a)
+      ↔ Der lt (rename cls (word a)) (⟨ cls 𝔅.⊤ ⟩ rename cls (word b))
+  pub same : (a b : 𝔅) → (cls a ≡ cls b)
+      ↔ (Der lt (rename cls (word a)) (rename cls (word b)) × Der lt (rename cls (word b)) (rename cls (word a)))
+  -- [⊤] = {⊤} は最小元
+  pub bottom : (a : 𝔅) → cls a ≡ cls 𝔅.⊤ → a ≡ 𝔅.⊤

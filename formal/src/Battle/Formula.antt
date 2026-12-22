@@ -1,0 +1,181 @@
+-- battle の長さの公式と、下からの評価(hierarchy.rs のまとめ計算と Above2Pow)。
+--   G_{ω·c}(x) + 4 = (x + 4)·2^c、G_{ω²}(x) + 4 = (x + 6)·2^{x+2}、e ≥ 2 なら G_{ω^e}(x) ≥ 2^{x+2}
+from std.Nat use add-le-add, le-add_right, le_refl, le_step, le_trans, mul-one, mul_assoc, suc, suc-add, two, two-mul, two-pow-succ, zero, ℕ, ◌*◌, ◌+◌, ◌^◌, ◌≤◌, zero-le, suc-le-suc
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌≡◌, ◌∙◌
+from wormlab.Battle.Closed use E, Inf, W, copies, down, e-lim, e-suc, e-tail, inf, inf-m1, lim-inf, lim-pos, low-lim
+from wormlab.Battle.Length use G, P, Pi, battle-length, g0, gs, p-unique, p0, pl, ps, q0, qs
+from wormlab.Battle.Nat use Runs
+from wormlab.Ord.Arith use m1, one
+from wormlab.Ord.Cantor use Cn, cn-pred
+from wormlab.Ord.Fund use Lim, Suc, l-arg, l-diag, l-iter, l-pow, pred, pred-nf, s1, st, times, times-nf
+from wormlab.Ord.Hardy use It, i0, is, ω
+from wormlab.Ord.Linear use no-zero
+from wormlab.Ord.Term use NF, T, V, h0, h2, hd
+
+-- ---------------------------------------------------------------- ω と ω²
+
+abbrev pub two' : T
+two' = V T.zero T.zero one
+
+add-count : (k x : ℕ) → Pi one k x (x + k)
+add-count zero x = q0
+add-count (suc k) x = qs (add-count k x) p0
+
+abbrev pub 4+ : ℕ → ℕ
+4+ x = suc (suc (suc (suc x)))
+
+-- G_ω(x) = 2x + 4
+pub omega-value : (x : ℕ) → P one x (suc (suc x) + suc (suc x))
+omega-value x = ps s1 (add-count (suc (suc x)) (suc (suc x)))
+
+double : (a : ℕ) → a * two ≡ a + a
+double a = std.Nat.mul_comm a two ∙ two-mul a
+
+next-double : (x a : ℕ) → 4+ x ≡ a → 4+ (suc (suc x) + suc (suc x)) ≡ a * two
+next-double x a q =
+    sym (double a ∙ ap₂ ◌+◌ (sym q) (sym q) ∙ ap (λ t. suc (suc t)) (suc-add (suc (suc (suc x))) (suc (suc x)) ∙ ap suc (suc-add (suc (suc x)) (suc (suc x)))))
+
+-- G_{ω·c}(x) + 4 = (x + 4)·2^c
+pub omegas-value : (c x : ℕ) → (y : ℕ) × It (P one) c x y × (4+ y ≡ 4+ x * two ^ c)
+omegas-value zero x = (x, i0, sym (mul-one (4+ x)))
+omegas-value (suc c) x =
+    let r = omegas-value c x in
+    (suc (suc r.0) + suc (suc r.0), is r.1 (omega-value r.0),
+      next-double r.0 (4+ x * two ^ c) r.2 ∙ mul_assoc (4+ x) (two ^ c) two)
+
+to-pi : {e : T} {k x y : ℕ} → It (P (pred e)) k x y → Pi e k x y
+to-pi i0 = q0
+to-pi (is i h) = qs (to-pi i) h
+
+-- G_{ω²}(x) + 4 = (x + 6)·2^{x+2}
+pub square-value : (x : ℕ) → (y : ℕ) × P two' x y × (4+ y ≡ suc (suc (4+ x)) * two ^ suc (suc x))
+square-value x = let r = omegas-value (suc (suc x)) (suc (suc x)) in (r.0, ps (st s1) (to-pi r.1), r.2)
+
+-- ω·c の標準形の worm の battle の長さ k:k + 5 = 4·2^c(c ≥ 1。3, 11, 27, …)
+g-times : {e : T} {c x y : ℕ} → It (P e) c x y → G (times c (V T.zero e T.zero)) x y
+g-times i0 = g0
+g-times (is i h) = gs (g-times i) h
+
+ω-nf : NF ω
+ω-nf = (tt, (tt, tt, tt, inl h0, tt), tt, inl h0, λ u. no-zero u)
+
+times-cn : (c : ℕ) → Cn (times c ω)
+times-cn zero = tt
+times-cn (suc c) = ((tt, tt), times-cn c)
+
+five : (y k : ℕ) → y ≡ suc (zero + k) → 4+ y ≡ suc (4+ k)
+five y k q = ap 4+ (q ∙ ap suc (std.Nat.zero-add k))
+
+pub length-omegas : (c : ℕ) {k : ℕ} → Runs (W (times (suc c) ω)) zero k → suc (4+ k) ≡ 4+ zero * two ^ suc c
+length-omegas c {k} r =
+    let v = omegas-value (suc c) zero in
+    sym (five v.0 k (battle-length (times (suc c) ω) (times-cn (suc c)) (times-nf (suc c) T.zero one ω-nf) (g-times v.1) r)) ∙ v.2
+
+-- ω² + ω·c:先に ω を c 個外して j に着き(j + 4 = 4·2^c)、k + 5 = (j + 6)·2^{j+2}
+pub length-square : (c : ℕ) {k : ℕ} → Runs (W (V T.zero two' (times c ω))) zero k
+    → (j : ℕ) × (4+ j ≡ 4+ zero * two ^ c) × (suc (4+ k) ≡ suc (suc (4+ j)) * two ^ suc (suc j))
+length-square c {k} r =
+    let v = omegas-value c zero in
+    let w = square-value v.0 in
+    (v.0, v.2,
+      sym (five w.0 k (battle-length (V T.zero two' (times c ω)) ((tt, (tt, tt)), times-cn c)
+          (tt, (tt, tt, (tt, tt, tt, inl h0, tt), inr (refl, refl), tt), times-nf c T.zero one ω-nf, le c, tt) (gs (g-times v.1) w.1) r)) ∙ w.2)
+  where
+    le : (c : ℕ) → wormlab.Ord.Term.LeH (times c ω) (V T.zero two' T.zero)
+    le zero = inl h0
+    le (suc c) = inl (h2 refl (wormlab.Ord.Term.tl refl refl (hd h0)))
+
+-- ---------------------------------------------------------------- 下からの評価
+
+-- 2 以上
+pub data Big : T → Type 0 where
+  fin : {x y z : T} → Big (V T.zero T.zero (V x y z))
+  inf' : {p q r c : T} → Big (V T.zero (V p q r) c)
+
+mutual
+  p-grows : {e : T} {x y : ℕ} → P e x y → x ≤ y
+  p-grows {x} p0 = le_step (le_refl x)
+  p-grows {x} (ps s i) = le_trans (le_step (le_step (le_refl x))) (pi-grows i)
+  p-grows {x} (pl l h) = le_trans (le_step (le_refl x)) (p-grows h)
+
+  pi-grows : {e : T} {k x y : ℕ} → Pi e k x y → x ≤ y
+  pi-grows {x} q0 = le_refl x
+  pi-grows (qs i h) = le_trans (pi-grows i) (p-grows h)
+
+pub g-grows : {b : T} {x y : ℕ} → G b x y → x ≤ y
+g-grows {x} g0 = le_refl x
+g-grows (gs g p) = le_trans (g-grows g) (p-grows p)
+
+pow-up : (n : ℕ) → two ^ n ≤ two ^ suc n
+pow-up n = subst (λ t. two ^ n ≤ t) (sym (two-pow-succ n)) (le-add_right (two ^ n) (two ^ n))
+
+pow-mono : {m n : ℕ} → m ≤ n → two ^ m ≤ two ^ n
+pow-mono {m} {n} l = let d = std.Nat.le_dest l in subst (λ t. two ^ m ≤ two ^ t) d.1 (up d.0)
+  where
+    up : (k : ℕ) → two ^ m ≤ two ^ (m + k)
+    up zero = le_refl (two ^ m)
+    up (suc k) = le_trans (up k) (pow-up (m + k))
+
+-- G_ω を k 回
+ones-big : {k x y : ℕ} → suc zero ≤ x → Pi two' k x y → two ^ k ≤ y
+ones-big l q0 = l
+ones-big l (qs {k} {y} {z} i h) =
+    let r = ones-big l i in
+    let y' = le_step (le_step (le_refl y)) in
+    subst₂ ◌≤◌ (sym (two-pow-succ k)) (p-unique (omega-value y) h)
+      (add-le-add (le_trans r y') (le_trans r y'))
+
+lift : {a b c : T} → Suc c → Suc (V a b c) × (pred (V a b c) ≡ V a b (pred c))
+lift s1 = (st s1, refl)
+lift (st s) = (st (st s), refl)
+
+big-inf : {x : T} → Inf x → Big x
+big-inf inf = inf'
+
+copies-big : (n : ℕ) (b : T) → Big (m1 (copies (suc (suc n)) b one))
+unfolding m1
+copies-big zero T.zero = fin
+copies-big (suc n) T.zero = fin
+copies-big n (V i j k) = inf'
+
+big-low : (e : T) (n : ℕ) → Lim e → Cn e → NF e → Big (m1 (E e (suc (suc n))))
+big-low (V (V i j r) f c) n l k m = absurd k
+big-low T.zero n l k m = elim l [ ]
+big-low (V T.zero f (V x y z)) n l k m = go (lim-inf (V T.zero f (V x y z)) k m l)
+  where
+    go : {f : T} → Inf (V T.zero f (V x y z)) → Big (m1 (E (V T.zero f (V x y z)) (suc (suc n))))
+    go (inf {p} {q} {r}) =
+        subst (λ t. Big (m1 t)) (sym (e-tail T.zero (V p q r) x y z (suc (suc n))))
+          (subst Big (sym (inf-m1 (inf {p = p} {q = q} {r = r} {c = E (V x y z) (suc (suc n))}))) inf')
+big-low (V T.zero f T.zero) n (l-pow s) k m =
+    subst (λ t. Big (m1 t)) (sym (e-suc (suc (suc n)) s)) (copies-big n (pred f))
+big-low (V T.zero f T.zero) n (l-arg l) k m = go (big-low f n l k.0 m.1)
+  where
+    go : Big (m1 (E f (suc (suc n)))) → Big (m1 (E (V T.zero f T.zero) (suc (suc n))))
+    go b = subst (λ t. Big (m1 t)) (sym (e-lim (suc (suc n)) l)) (one-more b)
+      where
+        one-more : {d : T} → Big d → Big (m1 (V T.zero d T.zero))
+        one-more fin = subst Big (sym (inf-m1 inf)) inf'
+        one-more inf' = subst Big (sym (inf-m1 inf)) inf'
+big-low (V T.zero f T.zero) n (l-iter s g) k m = elim s [ ]
+big-low (V T.zero f T.zero) n (l-diag l g) k m = elim l [ ]
+
+-- 後続 e ≥ 2 は 2 か、e − 1 ≥ 2
+before : {e : T} → Big e → Suc e → (e ≡ two') ⊎ Big (pred e)
+before fin (st s1) = inl refl
+before fin (st (st s)) = inr fin
+before inf' (st s) = inr inf'
+
+-- e ≥ 2 なら G_{ω^e}(x) ≥ 2^{x+2}
+pub lower-bound : {e : T} {x y : ℕ} → Big e → Cn e → NF e → P e x y → two ^ suc (suc x) ≤ y
+lower-bound b k n p0 = elim b [ ]
+lower-bound {e} {x} b k n (pl l h) =
+    let d = low-lim e (suc (suc x)) l k n (down e (suc (suc x)) k n (lim-pos l)) in
+    le_trans (pow-up (suc (suc x))) (lower-bound (big-low e x l k n) d.1 d.0 h)
+lower-bound {e} {x} {y} b k n (ps s (qs i h)) = go (pi-grows i) (before b s) (λ c. lower-bound c (cn-pred e k) (pred-nf e n) h)
+  where
+    go : {m : ℕ} → suc (suc x) ≤ m → (e ≡ two') ⊎ Big (pred e) → (Big (pred e) → two ^ suc (suc m) ≤ y)
+        → two ^ suc (suc x) ≤ y
+    go g (inl q) f = ones-big (suc-le-suc zero-le) (subst (λ t. Pi t (suc (suc x)) (suc (suc x)) y) q (qs i h))
+    go {m} g (inr c) f = le_trans (pow-mono (le_trans g (le_step (le_step (le_refl m))))) (f c)
