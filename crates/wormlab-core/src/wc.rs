@@ -982,6 +982,47 @@ mod tests {
         assert!(dag <= 4 * k + 4, "dag = {dag}");
     }
 
+    /// 証明の大きさの上界。formal/src/Wc/Bound.antt の short-proof と同じ式で、
+    /// N = |a| + |b| のとき木の節は max(1, |b|)·(5N + 8)·(N + 1) 以下、現れる worm の長さは N 以下。
+    /// 形式化は「この大きさの導出がある」ことの証明なので、ここでは prove の出す導出がそれに収まることを見る
+    #[test]
+    fn proofs_stay_within_the_verified_bound() {
+        let within = |a: Vec<u32>, b: Vec<u32>| {
+            let (a, b) = (Worm::new(a), Worm::new(b));
+            let Ok(p) = prove(&a, &b) else { return };
+            let (l, n) = (b.letters().len(), a.letters().len() + b.letters().len());
+            let bound = (l.max(1) * (5 * n + 8) * (n + 1)) as u128;
+            assert!(p.tree_size() <= bound, "{a} ⊢ {b}: {} > {bound}", p.tree_size());
+            let longest =
+                p.nodes.iter().map(|x| x.conclusion.lhs.letters().len().max(x.conclusion.rhs.letters().len())).max();
+            assert!(longest <= Some(n), "{a} ⊢ {b}: {longest:?} > {n}");
+        };
+        let mut all = vec![vec![]];
+        let mut last = vec![vec![]];
+        for _ in 0..4 {
+            last = last.iter().flat_map(|w: &Vec<u32>| (0..3).map(move |x| [&w[..], &[x]].concat())).collect();
+            all.extend(last.clone());
+        }
+        for a in &all {
+            for b in &all {
+                within(a.clone(), b.clone());
+            }
+        }
+        let mut s = 12345u64;
+        let mut r = |m: u64| {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s % m
+        };
+        for _ in 0..3000 {
+            let (k, x, y) = (1 + r(8), r(40), r(40));
+            let a = (0..x).map(|_| r(k) as u32).collect();
+            let b = (0..y).map(|_| r(k) as u32).collect();
+            within(a, b);
+        }
+    }
+
     #[test]
     fn refuses_false_sequents() {
         assert!(prove(&w("0"), &w("1")).is_err());
