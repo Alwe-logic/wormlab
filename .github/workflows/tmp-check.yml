@@ -1,0 +1,56 @@
+name: tmp check
+on:
+  push:
+    branches: [tmp/ci-check]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [main, fix/large-index-limits]
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: ci }
+      - uses: actions/checkout@v4
+        with: { path: app, ref: '${{ matrix.ref }}' }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: wasm32-unknown-unknown }
+      - uses: taiki-e/install-action@v2
+        with: { tool: wasm-pack }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm run wasm && npm run build
+        working-directory: app/web
+      - run: |
+          npm init -y >/dev/null && npm i playwright && npx playwright install --with-deps chromium
+          (cd ../../app/web && npx astro preview --port 4321 &)
+          sleep 5
+          node browser.mjs http://localhost:4321/ "${{ matrix.ref }}"
+        working-directory: ci/ci
+  formal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache AnTT
+        id: antt
+        uses: actions/cache@v4
+        with:
+          path: ~/rattle/antt
+          key: antt-3237c1496bb7566637d2bacf51c67d8c984d4e56
+      - name: Build AnTT
+        if: steps.antt.outputs.cache-hit != 'true'
+        run: |
+          rm -rf ~/rattle && git init -q ~/rattle && cd ~/rattle
+          git fetch -q --depth 1 https://github.com/anthropics/rattle 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          git checkout -q FETCH_HEAD
+          cd antt && cargo build --release -p antt -p antt-core
+      - run: |
+          set -o pipefail
+          ANTT=$HOME/rattle/antt formal/run.sh 3000 3000 2>&1 | tee run.log
+          echo "::notice title=formal::$(grep '^checked:\|^passed' run.log | tr '\n' ' ') axioms none: $(grep -c 'axioms: none' run.log)"
