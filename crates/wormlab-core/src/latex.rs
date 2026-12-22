@@ -257,9 +257,9 @@ pub fn ordinal_summary(
     }
     if a.is_limit() {
         for n in 0..fs {
-            if let Some(y) = a.fundamental(n) {
-                lines.push((format!("\\alpha[{n}]"), y.to_latex()));
-            }
+            // 入れ子が深くなりすぎたら、そこで終わり
+            let Some(y) = a.fundamental_bounded(n) else { break };
+            lines.push((format!("\\alpha[{n}]"), y.to_latex()));
         }
     }
     // worm が作る列 α{n}：標準形の worm から battle を 1 ステップ（n を使って）進めたものの順序数

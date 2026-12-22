@@ -1,7 +1,7 @@
 //! 順序数の標準基本列 α[n] と、Hardy 階層・急増加関数のテスト。
 
 use proptest::prelude::*;
-use wormlab_core::veblen::Cofinality;
+use wormlab_core::veblen::{Cofinality, MAX_NESTING};
 use wormlab_core::{Veblen, arith};
 use wormlab_core::hierarchy::{Budget, fast_growing, hardy};
 
@@ -303,4 +303,35 @@ proptest! {
             prop_assert_eq!(by_worm, closed, "α = {}, m = {}", a, m);
         }
     }
+}
+
+/// 入れ子の深さの上限つきの基本列は、作るときは今までと同じ値で、入れ子は上限を超えない。
+/// 上限で止めるのは、実際に深くなる数だけ（n が大きくても、反復でなければ作る）。
+#[test]
+fn bounded_fundamental() {
+    let mut r = Rng(5);
+    let xs: Vec<Veblen> = (0..2500).filter_map(|_| r.countable(4)).filter(|x| x.size() <= 25 && !x.is_zero()).collect();
+    let (mut built, mut refused) = (0, 0);
+    for x in &xs {
+        for n in [0, 1, 5, 60, 400] {
+            match x.fundamental_bounded(n) {
+                Some(y) => {
+                    built += 1;
+                    assert!(y.depth() as u64 <= MAX_NESTING, "{x}[{n}]");
+                    if n <= 5 {
+                        assert_eq!(Some(y), x.fundamental(n), "{x}[{n}]");
+                    }
+                }
+                None => refused += 1,
+            }
+            assert!(n > 5 || x.fundamental_bounded(n).is_some(), "{x}[{n}]");
+        }
+        // 深さが n に比例しない数は、大きい n でも作れる
+        let (d5, d9) = (x.fundamental(5).unwrap().depth(), x.fundamental(9).unwrap().depth());
+        assert_eq!(x.fundamental_bounded(1_000_000_000).is_some(), d5 == d9, "{x}");
+    }
+    assert!(built > 1000 && refused > 100, "{built} {refused}");
+    assert_eq!(v("ω^ω^2").fundamental_bounded(u64::MAX), v("ω^ω^2").fundamental(u64::MAX));
+    assert_eq!(v("ε_0").fundamental_bounded(u64::MAX), None);
+    assert_eq!(v("0").fundamental_bounded(3), None);
 }
