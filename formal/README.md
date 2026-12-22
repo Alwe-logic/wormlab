@@ -15,6 +15,7 @@ wormlab の答えに証拠（導出か反例モデル）を付けて、[AnTT](ht
 | `Wc.Decide.head-body-lt`・`-le` | head/body による順序の再帰的な特徴づけ | [FD, Thm 3.17] |
 | `Wc.Theorems.wc-iff-rc` | worm について WC と RC は同じ | [dABJ, Thm 6.2] |
 | `Wc.Theorems.decb-correct` | 計算できる判定 `decb` は正しい（文字は自然数） | wc.rs の `decide` に当たる |
+| `Wc.Bound.short-proof`・`cubic-steps` | a ⊢ b が成り立てば、N = \|a\| + \|b\| として、節が max(1, \|b\|)·(5N + 8)·(N + 1) 以下（≤ 8(N + 1)³）の木の WC 導出がある。現れる worm の長さは N 以下、記号の数は 16(N + 1)⁴ 以下 | 計算量のノートの定理 C（導出の大きさ）。wc.rs の `prove` の再帰 |
 | `Bwc.Basic.D1`〜`D9` | BWC の基本性質 | bwc.md §2 |
 | `Rc.Transport.transport` | RC の保存性（式に現れる番号の大小だけで決まる） | 論文 Prop 6.5 |
 
@@ -94,6 +95,7 @@ Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Fi
 - `src/Rc/Syntax.antt`・`src/Rc/Derivation.antt`：式と RC の規則
 - `src/Rc/Kripke.antt`：フレーム・条件 `IsRC`・`Forces`（健全性・完全性の定理の文に出てくる）
 - `src/Wc/Syntax.antt`・`src/Wc/Derivation.antt`：worm と WC の規則
+- `src/Wc/Size.antt`：導出の歩数 `steps`・記号の数 `symbols`・長さの上限 `Fit`（`Wc.Bound` の文に出てくる）
 - `src/Order.antt`：順序の仮定 `IsLinear`
 - `src/Bwc/Syntax.antt`・`src/Bwc/Derivation.antt`：括弧語と BWC の規則
 - `src/Bc/Syntax.antt`・`src/Bc/Derivation.antt`・`src/Bc/Frame.antt`：BC の規則、T_BC、BC-フレーム、T-フレーム、Ψ
@@ -113,6 +115,7 @@ AnTT は commit 3237c1496bb7566637d2bacf51c67d8c984d4e56 で確認した（研�
 
 ## 言えること・言えないこと
 - 言える：検査を通った証拠について、その a ⊢ b（または ¬ (a ⊢ b)）が仕様の体系で成り立つ。公理は使っていない。
+- `Wc.Bound` は導出の大きさについての定理で、判定や証明器の実行時間（O(n log n) など）は形式化していない。wormlab の `prove` が出す導出が同じ上界に収まることは、テスト `proofs_stay_within_the_verified_bound` で確かめている。
 - 言えない：wormlab の Rust のコードがすべての入力で正しいこと。モダリティが順序数の式は、番号を順位に直して検査している。導出は `transfer` で元の番号に移るが、反例を順序数の番号に移すには `Rc.Transport.transport` が使えるが、書き出しはまだ対応していない。BC の否定の証明書は順位の証拠を含むので、この穴はない。
 
 ## 参考

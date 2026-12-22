@@ -1,0 +1,184 @@
+-- WC の導出の大きさ(仕様)。導出は木なので、同じシーケントを 2 度使えば 2 度数える。
+--   steps π  :π の節の数(公理と規則の適用の回数)
+--   symbols π:π に現れるシーケントの記号の数の合計。worm A の記号は文字と ⊤ で |A| + 1 個
+-- ほかに、組み立ての道具:歩数の上界と、現れる worm の長さの上界を持ち運ぶ導出 Drv
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Nat use
+    add-le-add, add_assoc, add_comm, le-add_left, le-add_right, le_refl, le_step, le_trans, suc, suc-add, suc-le-suc,
+    zero, zero-le, ℕ, ◌+◌, ◌≤◌, ◌*◌, suc-mul
+from std.Path use ap, subst, sym, ◌≡◌, ◌∙◌
+from wormlab.Wc.Basic use Above, Le, Over
+from wormlab.Wc.Derivation use A1, A2, A3, Cut, Nec, R3, WDer
+from wormlab.Wc.Syntax use Worm, here, there
+
+abbrev pub len : {Λ : Type 0} → Worm Λ → ℕ
+len [] = zero
+len (x ∷ a) = suc (len a)
+
+abbrev pub steps : {Λ : Type 0} {lt : Λ → Λ → Type 0} {a b : Worm Λ} → WDer lt a b → ℕ
+steps A1 = suc zero
+steps A2 = suc zero
+steps (A3 p) = suc zero
+steps (Cut d e) = suc (steps d + steps e)
+steps (Nec d) = suc (steps d)
+steps (R3 d e o) = suc (steps d + steps e)
+
+abbrev pub weight : {Λ : Type 0} → Worm Λ → Worm Λ → ℕ
+weight a b = suc (len a) + suc (len b)
+
+abbrev pub symbols : {Λ : Type 0} {lt : Λ → Λ → Type 0} {a b : Worm Λ} → WDer lt a b → ℕ
+symbols {a} {b} A1 = weight a b
+symbols {a} {b} A2 = weight a b
+symbols {a} {b} (A3 p) = weight a b
+symbols {a} {b} (Cut d e) = weight a b + (symbols d + symbols e)
+symbols {a} {b} (Nec d) = weight a b + symbols d
+symbols {a} {b} (R3 d e o) = weight a b + (symbols d + symbols e)
+
+-- 現れる worm の長さがすべて M 以下
+abbrev pub Fit : {Λ : Type 0} {lt : Λ → Λ → Type 0} (M : ℕ) {a b : Worm Λ} → WDer lt a b → Type 0
+Fit M {a} {b} A1 = (len a ≤ M) × (len b ≤ M)
+Fit M {a} {b} A2 = (len a ≤ M) × (len b ≤ M)
+Fit M {a} {b} (A3 p) = (len a ≤ M) × (len b ≤ M)
+Fit M {a} {b} (Cut d e) = ((len a ≤ M) × (len b ≤ M)) × (Fit M d × Fit M e)
+Fit M {a} {b} (Nec d) = ((len a ≤ M) × (len b ≤ M)) × Fit M d
+Fit M {a} {b} (R3 d e o) = ((len a ≤ M) × (len b ≤ M)) × (Fit M d × Fit M e)
+
+pub ends : {Λ : Type 0} {lt : Λ → Λ → Type 0} {M : ℕ} {a b : Worm Λ} (d : WDer lt a b) → Fit M d
+    → (len a ≤ M) × (len b ≤ M)
+ends A1 f = f
+ends A2 f = f
+ends (A3 p) f = f
+ends (Cut d e) f = f.0
+ends (Nec d) f = f.0
+ends (R3 d e o) f = f.0
+
+-- ---------------------------------------------------------------- 記号の数 ≤ 歩数 × 1 行の幅
+
+row : (M : ℕ) {Λ : Type 0} (a b : Worm Λ) → (len a ≤ M) × (len b ≤ M) → weight a b ≤ suc M + suc M
+row M a b p = add-le-add (suc-le-suc p.0) (suc-le-suc p.1)
+
+leaf : (M : ℕ) {Λ : Type 0} (a b : Worm Λ) → (len a ≤ M) × (len b ≤ M)
+    → weight a b ≤ suc zero * (suc M + suc M)
+leaf M a b p =
+    subst (λ t. weight a b ≤ t) (sym (std.Nat.one-mul (suc M + suc M))) (row M a b p)
+
+node : (B w s k : ℕ) → w ≤ B → s ≤ k * B → w + s ≤ suc k * B
+node B w s k p q = subst (λ t. w + s ≤ t) (add_comm B (k * B) ∙ sym (suc-mul k B)) (add-le-add p q)
+
+two : (B j k s t : ℕ) → s ≤ j * B → t ≤ k * B → s + t ≤ (j + k) * B
+two B j k s t p q = subst (λ u. s + t ≤ u) (sym (std.Nat.add-mul j k B)) (add-le-add p q)
+
+pub symbols-bound : {Λ : Type 0} {lt : Λ → Λ → Type 0} {M : ℕ} {a b : Worm Λ} (d : WDer lt a b) → Fit M d
+    → symbols d ≤ steps d * (suc M + suc M)
+symbols-bound {M} {a} {b} A1 f = leaf M a b f
+symbols-bound {M} {a} {b} A2 f = leaf M a b f
+symbols-bound {M} {a} {b} (A3 p) f = leaf M a b f
+symbols-bound {M} {a} {b} (Cut d e) f =
+    node (suc M + suc M) (weight a b) _ (steps d + steps e) (row M a b f.0)
+      (two (suc M + suc M) (steps d) (steps e) _ _ (symbols-bound d f.1.0) (symbols-bound e f.1.1))
+symbols-bound {M} {a} {b} (Nec d) f =
+    node (suc M + suc M) (weight a b) _ (steps d) (row M a b f.0) (symbols-bound d f.1)
+symbols-bound {M} {a} {b} (R3 d e o) f =
+    node (suc M + suc M) (weight a b) _ (steps d + steps e) (row M a b f.0)
+      (two (suc M + suc M) (steps d) (steps e) _ _ (symbols-bound d f.1.0) (symbols-bound e f.1.1))
+
+-- ---------------------------------------------------------------- 長さ
+
+pub len-app : {Λ : Type 0} (a b : Worm Λ) → len (a ++ b) ≡ len a + len b
+len-app [] b = sym (std.Nat.zero-add (len b))
+len-app (x ∷ a) b = ap suc (len-app a b) ∙ sym (suc-add (len a) (len b))
+
+pub len-left : {Λ : Type 0} (a b : Worm Λ) → len a ≤ len (a ++ b)
+len-left a b = subst (λ t. len a ≤ t) (sym (len-app a b)) (le-add_right (len a) (len b))
+
+pub len-right : {Λ : Type 0} (a b : Worm Λ) → len b ≤ len (a ++ b)
+len-right a b = subst (λ t. len b ≤ t) (sym (len-app a b)) (le-add_left (len b) (len a))
+
+-- ---------------------------------------------------------------- 組み立ての道具
+
+-- c + x 歩以下で、長さ M 以下の worm だけを使う導出
+pub record Drv {Λ : Type 0} (lt : Λ → Λ → Type 0) (M c x : ℕ) (a b : Worm Λ) : Type 0 where
+  pub tree : WDer lt a b
+  pub count : steps tree ≤ c + x
+  pub fits : Fit M tree
+
+abbrev pub climb : ℕ → ℕ → ℕ
+climb zero m = m
+climb (suc h) m = suc (suc (suc (suc (suc (climb h m)))))
+
+pub down : {m n : ℕ} → suc m ≤ n → m ≤ n
+down p = le_trans (le_step (le_refl _)) p
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} {M : ℕ} where
+  pub left-end : {c x : ℕ} {a b : Worm Λ} → Drv lt M c x a b → len a ≤ M
+  left-end d = (ends d.tree d.fits).0
+
+  pub right-end : {c x : ℕ} {a b : Worm Λ} → Drv lt M c x a b → len b ≤ M
+  right-end d = (ends d.tree d.fits).1
+
+  pub weaken : {c x c' x' : ℕ} {a b : Worm Λ} → c + x ≤ c' + x' → Drv lt M c x a b → Drv lt M c' x' a b
+  weaken p d = record { tree = d.tree; count = le_trans d.count p; fits = d.fits }
+
+  pub top! : {a : Worm Λ} → len a ≤ M → Drv lt M zero (suc zero) a []
+  top! p = record { tree = A1; count = le_refl (suc zero); fits = (p, zero-le) }
+
+  pub nec! : {c x : ℕ} {a b : Worm Λ} (n : Λ) → suc (len a) ≤ M → suc (len b) ≤ M → Drv lt M c x a b
+      → Drv lt M c (suc x) (n ∷ a) (n ∷ b)
+  nec! n p q d = record { tree = Nec d.tree; count = suc-le-suc d.count; fits = ((p, q), d.fits) }
+
+  -- 前に小さい導出をつなぐ
+  pub before! : {c x y : ℕ} {a b e : Worm Λ} → Drv lt M zero y a b → Drv lt M c x b e → Drv lt M c (suc (x + y)) a e
+  before! {c} {x} {y} d g = record {
+    tree = Cut d.tree g.tree;
+    count = suc-le-suc (subst (λ t. steps d.tree + steps g.tree ≤ t)
+          (ap (λ t. t + (c + x)) (std.Nat.zero-add y) ∙ (add_comm y (c + x) ∙ add_assoc c x y))
+          (add-le-add d.count g.count));
+    fits = ((left-end d, right-end g), (d.fits, g.fits)) }
+
+  -- 文字を下げる
+  pub lower! : {c x : ℕ} {m n : Λ} {a b : Worm Λ} → Le lt m n → Drv lt M c x a (n ∷ b)
+      → Drv lt M c (suc (suc x)) a (m ∷ b)
+  lower! (inl p) d = record {
+    tree = Cut d.tree (A3 p);
+    count = suc-le-suc (suc-le-suc d.count);
+    fits = ((left-end d, right-end d), (d.fits, (right-end d, right-end d))) }
+  lower! {c} {x} {m} {n} {a} {b} (inr e) d =
+      subst (λ k. Drv lt M c (suc (suc x)) a (k ∷ b)) (sym e) (weaken (le_step (le_step (le_refl _))) d)
+
+  -- a ⊢ n n b から a ⊢ n b
+  pub merge! : {c x : ℕ} {n : Λ} {a b : Worm Λ} → Drv lt M c x a (n ∷ n ∷ b)
+      → Drv lt M c (suc (suc x)) a (n ∷ b)
+  merge! d = record {
+    tree = Cut d.tree A2;
+    count = suc-le-suc (suc-le-suc d.count);
+    fits = ((left-end d, down (right-end d)), (d.fits, (right-end d, down (right-end d)))) }
+
+  pub join! : {c x c' x' : ℕ} {n : Λ} {a b e : Worm Λ} → len (b ++ (n ∷ e)) ≤ M → Over lt n b
+      → Drv lt M c x a b → Drv lt M c' x' a (n ∷ e) → Drv lt M (c + c') (suc (x + x')) a (b ++ (n ∷ e))
+  join! {c} {x} {c'} {x'} p o d g = record {
+    tree = R3 d.tree g.tree o;
+    count = suc-le-suc (subst (λ t. steps d.tree + steps g.tree ≤ t)
+        (add_assoc c x (c' + x')
+            ∙ (ap (λ t. c + t) (std.Nat.add_left_comm x c' x') ∙ sym (add_assoc c c' (x + x'))))
+        (add-le-add d.count g.count));
+    fits = ((left-end d, p), (d.fits, g.fits)) }
+
+  pub same! : (a : Worm Λ) → len a ≤ M → Drv lt M zero (suc (len a)) a a
+  same! [] p = top! p
+  same! (n ∷ a) p = nec! n p p (same! a (down p))
+
+  -- 前だけ残す:|a| + 1 歩
+  pub prefix! : (a b : Worm Λ) → len (a ++ b) ≤ M → Drv lt M zero (suc (len a)) (a ++ b) a
+  prefix! [] b p = top! p
+  prefix! (n ∷ a) b p =
+      nec! n p (le_trans (suc-le-suc (len-left a b)) p) (prefix! a b (down p))
+
+  -- 後ろだけ残す:h の文字はすべて n 以上。h の 1 文字ごとに 5 歩
+  pub suffix! : (h : Worm Λ) {n : Λ} (c : Worm Λ) → Above lt n h → len (h ++ (n ∷ c)) ≤ M
+      → Drv lt M zero (climb (len h) (suc (suc (len c)))) (h ++ (n ∷ c)) (n ∷ c)
+  suffix! [] {n} c o p = same! (n ∷ c) p
+  suffix! (x ∷ h) {n} c o p =
+      merge! (lower! (o x here)
+        (nec! x p (le_trans (suc-le-suc (len-right h (n ∷ c))) p)
+          (suffix! h c (λ y m. o y (there m)) (down p))))

@@ -6,4 +6,6 @@ pub mod Basic
 pub mod Compare
 pub mod Decide
 pub mod Decb
+pub mod Size
+pub mod Bound
 pub mod Theorems
