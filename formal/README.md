@@ -101,6 +101,7 @@ Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Fi
 - `src/Ord/Term.antt`・`src/Ord/Final.antt`：順序数の表記・大小・正規形、主定理の文（o の定義は `src/Ord/Worm.antt`、演算は `src/Ord/Arith.antt`）
 - `src/Battle/Final.antt`：基本列・battle・長さの主定理の文（定義の場所はファイルの先頭に書いた）
 - `src/Bi/Syntax.antt`・`src/Bi/Derivation.antt`・`src/Bi/Kripke.antt`・`src/Bi/Final.antt`：RC_BI の言語と規則、モデルの条件 I〜IV、主定理の文
+  - 条件 IV.2 の結論は、論文の Def 2.12 の文では R¹_α だが、ここでは R¹_ω にしている（論文の Lemma 2.19 の証明と同じ。α のままでは公理 14 が成り立たない。理由は `Bi/Kripke.antt`）
 
 ほかは、上の仕様についての定理として検査される。
 
