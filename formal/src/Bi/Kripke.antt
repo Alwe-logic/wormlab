@@ -8,6 +8,9 @@ from wormlab.Rc.Kripke use Forces, Frame, Valuation
 from wormlab.Rc.Syntax use atom, ⊤, ⟨◌⟩◌, Spf, ◌⋏◌
 
 -- 条件 I・II・III・IV.1・IV.2
+-- 注意:IV.2 の結論は、[PL, Def 2.12] の文では x R¹_α d、ここでは x R¹_ω d(ω の方が強い条件)。
+-- [PL, Lemma 2.19] の証明は ω で示していて、公理 14 の健全性にも ω が要る。α のままだと、↓⟨1⟩₁p が真で
+-- ⟨1⟩_ω↓p が偽の点をもつモデルがある:a R↓ b R¹₁ c、a R¹₁ d R↓ c、a R¹_ω e、d R¹_ω f を I〜III で閉じ、p は c だけで真。
 pub record IsBase (F : Frame Mod) : Type 0 where
   pub i1a : (r s : Rank) (x y : F.World) → Below s r → F.Rel (dia (one r)) x y → F.Rel (dia (one s)) x y
   pub i1b : (m n : ℕ) (x y : F.World) → m < n → F.Rel (dia (two n)) x y → F.Rel (dia (two m)) x y
