@@ -1,0 +1,181 @@
+-- 標準の battle(α ← α[k]、k = 1, 2, …)が必ず 0 に着くことと、Hardy 階層・急増加関数(hierarchy.rs)。
+--   H_0(n) = n、H_{α+1}(n) = H_α(n + 1)、H_λ(n) = H_{λ[n]}(n)
+--   f_0(n) = n + 1、f_{α+1}(n) = f_α^n(n)、f_λ(n) = f_{λ[n]}(n)
+from std.Nat use suc, two, zero, ℕ, ◌*◌, ◌+◌, ◌^◌, mul_comm, mul_assoc, mul-one, two-mul
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+from wormlab.Ord.Arith use one
+from wormlab.Ord.Cantor use Cn, cn-fund, cn-phi, cn-pred
+from wormlab.Ord.Fund use Lim, Suc, View, fund, fund-arg, fund-lim, fund-lt, fund-nf, fund-pow, fund-tail, kind-lim, kind-suc, Kind, l-arg, l-pow, l-tail, limit, nil, pred, pred-lt, pred-nf, s1, st, succ, times, v0, view, vl, vs
+from wormlab.Ord.Term use Lt, NF, T, V, h0, hd
+from wormlab.Ord.Wf use Ac, accessible, nf-desc
+
+-- ---------------------------------------------------------------- 標準の battle
+
+-- Down x k s:x から始めて α[k], α[k+1], … ととると、ちょうど s 回で 0 に着く
+pub data Down : T → ℕ → ℕ → Type 0 where
+  end : {k : ℕ} → Down T.zero k zero
+  step : {a b c : T} {k s : ℕ} → Down (fund (V a b c) k) (suc k) s → Down (V a b c) k (suc s)
+
+pub descent : (x : T) → NF x → (k : ℕ) → (s : ℕ) × Down x k s
+descent x n k = go x n (accessible x (nf-desc x n)) k
+  where
+    go : (x : T) → NF x → Ac x → (k : ℕ) → (s : ℕ) × Down x k s
+    go T.zero n t k = (zero, end)
+    go (V a b c) n (Ac.ac f) k =
+        let y = fund (V a b c) k in
+        let m = fund-nf (V a b c) k n in
+        let r = go y m (f y (nf-desc y m) (fund-lt (V a b c) k n (hd h0))) (suc k) in
+        (suc r.0, step r.1)
+
+-- ---------------------------------------------------------------- 反復
+
+pub data It (R : ℕ → ℕ → Type 0) : ℕ → ℕ → ℕ → Type 0 where
+  i0 : {x : ℕ} → It R zero x x
+  is : {k x y z : ℕ} → It R k x y → R y z → It R (suc k) x z
+
+-- ---------------------------------------------------------------- Hardy 関数(グラフ)
+
+pub data H : T → ℕ → ℕ → Type 0 where
+  hz : {n : ℕ} → H T.zero n n
+  hs : {x : T} {n y : ℕ} → Suc x → H (pred x) (suc n) y → H x n y
+  hl : {x : T} {n y : ℕ} → Lim x → H (fund x n) n y → H x n y
+
+total-step : {x : T} → View x → NF x → ((y : T) → NF y → Lt y x → (n : ℕ) → (z : ℕ) × H y n z)
+    → (n : ℕ) → (y : ℕ) × H x n y
+total-step v0 k f n = (n, hz)
+total-step {x} (vs s) k f n = let r = f (pred x) (pred-nf x k) (pred-lt s) (suc n) in (r.0, hs s r.1)
+total-step {x} (vl l) k f n = let r = f (fund x n) (fund-nf x n k) (fund-lim n l k) n in (r.0, hl l r.1)
+
+pub hardy-total : (x : T) → NF x → (n : ℕ) → (y : ℕ) × H x n y
+hardy-total x k = go x k (accessible x (nf-desc x k))
+  where
+    go : (x : T) → NF x → Ac x → (n : ℕ) → (y : ℕ) × H x n y
+    go x k (Ac.ac f) = total-step (view x) k (λ y m u. go y m (f y (nf-desc y m) u))
+
+abbrev IsSucc : Kind → Type 0
+IsSucc succ = Unit {0}
+IsSucc nil = ⊥
+IsSucc limit = ⊥
+
+apart : {x : T} → Suc x → Lim x → ⊥
+apart {x} s l = subst IsSucc (sym (kind-suc s) ∙ kind-lim l) tt
+
+no-suc0 : Suc T.zero → ⊥
+no-suc0 s = elim s [ ]
+
+no-lim0 : Lim T.zero → ⊥
+no-lim0 l = elim l [ ]
+
+pub hardy-unique : {x : T} {n y z : ℕ} → H x n y → H x n z → y ≡ z
+hardy-unique hz hz = refl
+hardy-unique hz (hs s h) = absurd (no-suc0 s)
+hardy-unique hz (hl l h) = absurd (no-lim0 l)
+hardy-unique (hs s h) hz = absurd (no-suc0 s)
+hardy-unique (hl l h) hz = absurd (no-lim0 l)
+hardy-unique (hs s h) (hs t g) = hardy-unique h g
+hardy-unique (hl l h) (hl m g) = hardy-unique h g
+hardy-unique (hs s h) (hl l g) = absurd (apart s l)
+hardy-unique (hl l h) (hs s g) = absurd (apart s l)
+
+-- ---------------------------------------------------------------- まとめて進める公式
+
+-- 項の列の連結 x, c(正規形どうしで x の項 ≥ c の項なら x + c)
+abbrev pub cat : T → T → T
+cat T.zero c = c
+cat (V a b r) c = V a b (cat r c)
+
+cat-zero : (x : T) → cat x T.zero ≡ x
+cat-zero T.zero = refl
+cat-zero (V a b c) = ap (V a b) (cat-zero c)
+
+suc-on : (a b : T) {c : T} → Suc c → Suc (V a b c) × (pred (V a b c) ≡ V a b (pred c))
+suc-on a b s1 = (st s1, refl)
+suc-on a b (st s) = (st (st s), refl)
+
+lim-on : (a b : T) {c : T} (n : ℕ) → Lim c → Lim (V a b c) × (fund (V a b c) n ≡ V a b (fund c n))
+lim-on a b {c = V x y z} n l = (l-tail l, fund-tail a b x y z n)
+lim-on a b {c = T.zero} n l = elim l [ ]
+
+cat-suc : (x : T) {c : T} → Suc c → Suc (cat x c) × (pred (cat x c) ≡ cat x (pred c))
+cat-suc T.zero s = (s, refl)
+cat-suc (V a b r) s = let i = cat-suc r s in let j = suc-on a b i.0 in (j.0, j.1 ∙ ap (V a b) i.1)
+
+cat-lim : (x : T) {c : T} (n : ℕ) → Lim c → Lim (cat x c) × (fund (cat x c) n ≡ cat x (fund c n))
+cat-lim T.zero n l = (l, refl)
+cat-lim (V a b r) n l = let i = cat-lim r n l in let j = lim-on a b n i.0 in (j.0, j.1 ∙ ap (V a b) i.1)
+
+-- H_{β + γ} = H_β ∘ H_γ
+pub hardy-cat : (x : T) {c : T} {n m y : ℕ} → H c n m → H x m y → H (cat x c) n y
+hardy-cat x {n} {y} hz g = subst (λ t. H t n y) (sym (cat-zero x)) g
+hardy-cat x {n} {y} (hs s h) g =
+    let i = cat-suc x s in hs i.0 (subst (λ t. H t (suc n) y) (sym i.1) (hardy-cat x h g))
+hardy-cat x {n} {y} (hl l h) g =
+    let i = cat-lim x n l in hl i.0 (subst (λ t. H t n y) (sym i.1) (hardy-cat x h g))
+
+-- H_{P·k} = (H_P)^k
+pub hardy-times : {p q : T} {k n y : ℕ} → It (H (V p q T.zero)) k n y → H (times k (V p q T.zero)) n y
+hardy-times i0 = hz
+hardy-times {p} {q} (is i h) = hardy-cat (V p q T.zero) (hardy-times i) h
+
+pub hardy-one : (n : ℕ) → H one n (suc n)
+hardy-one n = hs s1 hz
+
+-- H_k(n) = n + k
+pub hardy-nat : (k n : ℕ) → H (times k one) n (n + k)
+hardy-nat k n = hardy-times (go k)
+  where
+    go : (k : ℕ) → It (H one) k n (n + k)
+    go zero = i0
+    go (suc k) = is (go k) (hardy-one (n + k))
+
+abbrev pub ω : T
+ω = V T.zero one T.zero
+
+-- ω^{b+1} を 1 つ:H_{ω^{b+1}}(n) = (H_{ω^b})^n(n)
+pub hardy-pow : {b : T} {n y : ℕ} → Cn b → Suc b → It (H (V T.zero (pred b) T.zero)) n n y → H (V T.zero b T.zero) n y
+hardy-pow {b} {n} {y} k s i =
+    hl (l-pow s) (subst (λ t. H t n y) (sym (fund-pow n s ∙ ap (times n) (cn-phi (pred b) (cn-pred b k)))) (hardy-times i))
+
+-- H_ω(n) = 2n
+pub hardy-omega : (n : ℕ) → H ω n (n * two)
+hardy-omega n = subst (H ω n) (sym (mul_comm n two ∙ two-mul n)) (hardy-pow (tt, tt) s1 (go n))
+  where
+    go : (k : ℕ) → It (H one) k n (n + k)
+    go zero = i0
+    go (suc k) = is (go k) (hardy-one (n + k))
+
+doubles : (n k : ℕ) → It (H ω) k n (n * two ^ k)
+doubles n zero = subst (It (H ω) zero n) (sym (mul-one n)) i0
+doubles n (suc k) = is (doubles n k) (subst (H ω (n * two ^ k)) (mul_assoc n (two ^ k) two) (hardy-omega (n * two ^ k)))
+
+-- H_{ω·c}(n) = n·2^c
+pub hardy-omegas : (c n : ℕ) → H (times c ω) n (n * two ^ c)
+hardy-omegas c n = hardy-times (doubles n c)
+
+-- H_{ω²}(n) = n·2^n
+pub hardy-square : (n : ℕ) → H (V T.zero (V T.zero T.zero one) T.zero) n (n * two ^ n)
+hardy-square n = hardy-pow (tt, (tt, tt)) (st s1) (doubles n n)
+
+-- ---------------------------------------------------------------- 急増加関数 f_α = H_{ω^α}(ε₀ 未満)
+
+mutual
+  pub data F : T → ℕ → ℕ → Type 0 where
+    f0 : {n : ℕ} → F T.zero n (suc n)
+    fs : {x : T} {n y : ℕ} → Suc x → Fi x n n y → F x n y
+    fl : {x : T} {n y : ℕ} → Lim x → F (fund x n) n y → F x n y
+
+  -- f_{x−1} を k 回
+  pub data Fi : T → ℕ → ℕ → ℕ → Type 0 where
+    j0 : {x : T} {n : ℕ} → Fi x zero n n
+    js : {x : T} {k n m y : ℕ} → Fi x k n m → F (pred x) m y → Fi x (suc k) n y
+
+mutual
+  pub fast-hardy : {x : T} {n y : ℕ} → Cn x → F x n y → H (V T.zero x T.zero) n y
+  fast-hardy {n} k f0 = hardy-one n
+  fast-hardy k (fs s i) = hardy-pow k s (fast-iter k i)
+  fast-hardy {x} {n} {y} k (fl l f) =
+      hl (l-arg l) (subst (λ t. H t n y) (sym (fund-arg T.zero n l ∙ cn-phi (fund x n) (cn-fund x n k))) (fast-hardy (cn-fund x n k) f))
+
+  fast-iter : {x : T} {k n y : ℕ} → Cn x → Fi x k n y → It (H (V T.zero (pred x) T.zero)) k n y
+  fast-iter k j0 = i0
+  fast-iter {x} k (js i f) = is (fast-iter k i) (fast-hardy (cn-pred x k) f)

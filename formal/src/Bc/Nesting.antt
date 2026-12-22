@@ -1,0 +1,156 @@
+-- 入れ子の深さ N と順序。論文 Prop 4.1(μ_n ⊬ ()μ_n)と Prop 4.2(深さと ◁・⊴)。
+from std.Bool use false
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    dec_le, le_of_suc-le-suc, le_refl, le_trans, lt_of_not-le, not-suc-le-zero, suc, suc-le-suc,
+    zero, zero-le, ℕ, ◌<◌, ◌≤◌
+from wormlab.Bc.Derivation use BC, Le, Lt, Mon
+from wormlab.Bc.Direct use Direct
+from wormlab.Bc.Frame use IsBC
+from wormlab.Bc.Syntax use max, nest, word
+from wormlab.Bwc.Syntax use here, there, ⊤, ⟨◌⟩◌, 𝔅, ◌∈◌
+from wormlab.Rc.Kripke use Forces, Frame, Valuation
+from wormlab.Rc.Transport use Occurs
+
+-- μ_0 = ⊤、μ_(n+1) = (μ_n)
+abbrev pub μ : ℕ → 𝔅
+μ zero = ⊤
+μ (suc n) = ⟨ μ n ⟩ ⊤
+
+pub max-left : (m n : ℕ) → m ≤ max m n
+max-left zero n = zero-le
+max-left (suc m) zero = le_refl (suc m)
+max-left (suc m) (suc n) = suc-le-suc (max-left m n)
+
+pub max-right : (m n : ℕ) → n ≤ max m n
+max-right zero n = le_refl n
+max-right (suc m) zero = zero-le
+max-right (suc m) (suc n) = suc-le-suc (max-right m n)
+
+pub max-least : (m n k : ℕ) → m ≤ k → n ≤ k → max m n ≤ k
+max-least zero n k p q = q
+max-least (suc m) zero k p q = p
+max-least (suc m) (suc n) zero p q = absurd (not-suc-le-zero p)
+max-least (suc m) (suc n) (suc k) p q =
+    suc-le-suc (max-least m n k (le_of_suc-le-suc p) (le_of_suc-le-suc q))
+
+-- k ≤ max m n なら k ≤ m か k ≤ n
+pub max-split : (k m n : ℕ) → k ≤ max m n → (k ≤ m) ⊎ (k ≤ n)
+max-split k zero n p = inr p
+max-split k (suc m) zero p = inl p
+max-split zero (suc m) (suc n) p = inl zero-le
+max-split (suc k) (suc m) (suc n) p = go (max-split k m n (le_of_suc-le-suc p))
+  where
+    go : (k ≤ m) ⊎ (k ≤ n) → (suc k ≤ suc m) ⊎ (suc k ≤ suc n)
+    go (inl q) = inl (suc-le-suc q)
+    go (inr q) = inr (suc-le-suc q)
+
+-- 文字の深さは語の深さより小さい
+pub nest-letter : (x v : 𝔅) → x ∈ v → nest x < nest v
+nest-letter x ⊤ m = elim m [ ]
+nest-letter x (⟨ y ⟩ c) here = max-left (suc (nest x)) (nest c)
+nest-letter x (⟨ y ⟩ c) (there m) = le_trans (nest-letter x c m) (max-right (suc (nest y)) (nest c))
+
+pub nest-μ : (n : ℕ) → n ≤ nest (μ n)
+nest-μ zero = zero-le
+nest-μ (suc n) = le_trans (suc-le-suc (nest-μ n)) (max-left (suc (nest (μ n))) zero)
+
+-- 式 word v に現れる番号は v の文字
+pub occ-letter : (x v : 𝔅) → Occurs x (word v) → x ∈ v
+occ-letter x ⊤ o = elim o [ ]
+occ-letter x (⟨ y ⟩ c) Occurs.here = here
+occ-letter x (⟨ y ⟩ c) (Occurs.under o) = there (occ-letter x c o)
+
+data Two : Type 0 where
+  r : Two
+  s : Two
+
+mod _ (D : Direct) where
+  -- 2 点のフレーム:r から s へは c ⊴ μ、s から s へは c ◁ μ、r へ入る辺はない
+  abbrev Arrow : 𝔅 → 𝔅 → Two → Two → Type 0
+  Arrow m c x r = ⊥
+  Arrow m c r s = Le c m
+  Arrow m c s s = Lt c m
+
+  abbrev two : 𝔅 → Frame 𝔅
+  two m = record { World = Two; Rel = Arrow m }
+
+  two-b1 : (m a : 𝔅) (x y z : Two) → Arrow m a x y → Arrow m a y z → Arrow m a x z
+  two-b1 m a x y r p q = q
+  two-b1 m a x r s p q = absurd p
+  two-b1 m a r s s p q = p
+  two-b1 m a s s s p q = p
+
+  two-b2 : (m a b : 𝔅) (x y : Two) → Le b a → Arrow m a x y → Arrow m b x y
+  two-b2 m a b x r l p = p
+  two-b2 m a b r s l p = D.le-trans m a b l p
+  two-b2 m a b s s l p = D.le-lt m a b l p
+
+  two-b3 : (m a b : 𝔅) (x y z : Two) → Lt b a → Arrow m a x y → Arrow m b x z → Arrow m b y z
+  two-b3 m a b x y r l p q = q
+  two-b3 m a b x r s l p q = absurd p
+  two-b3 m a b r s s l p q = D.lt-le m a b l p
+  two-b3 m a b s s s l p q = q
+
+  two-bc : (m : 𝔅) → IsBC (two m)
+  two-bc m = record { b1 = two-b1 m; b2 = two-b2 m; b3 = two-b3 m }
+
+  -- 論文 Prop 4.1:μ_n ⊬ ()μ_n
+  pub mu-irrefl : (n : ℕ) → ¬ (Lt (μ n) (μ n))
+  mu-irrefl zero d = go (D.sound (word ⊤) (word (⟨ ⊤ ⟩ ⊤)) d F c V tt tt)
+    where
+      F : Frame 𝔅
+      F = record { World = Unit {0}; Rel = λ a x y. ⊥ }
+      c : IsBC F
+      c = record { b1 = λ a x y z p q. p; b2 = λ a b x y l p. p; b3 = λ a b x y z l p q. q }
+      V : Valuation F
+      V x p = ⊥
+      go : ¬ (Forces F V tt (word (⟨ ⊤ ⟩ ⊤)))
+      go h = h.1
+  mu-irrefl (suc n) d =
+      go (mu-irrefl n) (D.sound (word (μ (suc n))) (word (⟨ ⊤ ⟩ μ (suc n))) d (two (μ n)) (two-bc (μ n)) V r
+        (s, D.le-refl (μ n), tt))
+    where
+      V : Valuation (two (μ n))
+      V x p = ⊥
+      go : ¬ (Lt (μ n) (μ n)) → ¬ (Forces (two (μ n)) V r (word (⟨ ⊤ ⟩ μ (suc n))))
+      go ih (r, p, h) = p
+      go ih (s, p, (r, q, t)) = q
+      go ih (s, p, (s, q, t)) = ih q
+
+  -- N(c) < n なら c ◁ μ_n
+  pub below-mu : (n : ℕ) (c : 𝔅) → nest c < n → Lt c (μ n)
+  below-mu zero c h = absurd (not-suc-le-zero h)
+  below-mu (suc n) c h = D.letters (μ n) c λ x m.
+      below-mu n x (le_trans (nest-letter x c m) (le_of_suc-le-suc h))
+
+  -- n ≤ N(d) なら μ_n ⊴ d
+  pub mu-below : (n : ℕ) (d : 𝔅) → n ≤ nest d → Le (μ n) d
+  mu-below zero d h = D.top-le d
+  mu-below (suc n) ⊤ h = absurd (not-suc-le-zero h)
+  mu-below (suc n) (⟨ x ⟩ c) h =
+      go (λ p. mu-below n x p) (λ p. mu-below (suc n) c p) (max-split (suc n) (suc (nest x)) (nest c) h)
+    where
+      go : (n ≤ nest x → Le (μ n) x) → (suc n ≤ nest c → Le (μ (suc n)) c)
+          → (suc n ≤ suc (nest x)) ⊎ (suc n ≤ nest c) → Le (μ (suc n)) (⟨ x ⟩ c)
+      go f g (inl p) = let l = f (le_of_suc-le-suc p) in (false, Mon l.0 BC.Top l.1)
+      go f g (inr p) = D.le-trans (⟨ x ⟩ c) c (μ (suc n)) (g p)
+          (D.lt-to-le (⟨ x ⟩ c) c (D.prefix-lt x ⊤ c))
+
+  -- 論文 Prop 4.2
+  pub nest-lt : (c d : 𝔅) → nest c < nest d → Lt c d
+  nest-lt c d h = D.lt-le d (μ (nest d)) c (below-mu (nest d) c h) (mu-below (nest d) d (le_refl (nest d)))
+
+  pub le-nest : (c d : 𝔅) → Le d c → nest d ≤ nest c
+  le-nest c d l = go (dec_le (nest d) (nest c))
+    where
+      go : Dec (nest d ≤ nest c) → nest d ≤ nest c
+      go (yes h) = h
+      go (no n) = absurd (mu-irrefl (nest d) (D.le-lt m c m (D.le-trans c d m k l) j))
+        where
+          m : 𝔅
+          m = μ (nest d)
+          k : Le m d
+          k = mu-below (nest d) d (le_refl (nest d))
+          j : Lt c m
+          j = below-mu (nest d) c (lt_of_not-le n)

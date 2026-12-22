@@ -1,0 +1,44 @@
+-- worm の 1 ステップの順序:hXU の先頭の h を小さい h' に替え、h'X を何回並べても、<₀ で下がる。
+-- 使うのは WC の規則だけ(順序数 o を通さない)。文字はどんな型でもよい。
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Nat use suc, zero, ℕ
+from std.Path use subst
+from wormlab.Wc.Basic use Above, Le, Over, each
+from wormlab.Wc.Derivation use A1, A2, A3, Cut, Nec, R3, WDer
+from wormlab.Wc.Syntax use Worm, here, there
+
+-- v を n 回並べて u につなぐ
+abbrev pub reps : {Λ : Type 0} → ℕ → Worm Λ → Worm Λ → Worm Λ
+reps zero v u = u
+reps (suc n) v u = v ++ reps n v u
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} where
+  pub same : (a : Worm Λ) → WDer lt a a
+  same [] = A1
+  same (x ∷ a) = Nec (same a)
+
+  -- 後ろを捨てる
+  pub front-only : (a b : Worm Λ) → WDer lt (a ++ b) a
+  front-only [] b = A1
+  front-only (x ∷ a) b = Nec (front-only a b)
+
+  lower : {z x : Λ} {a : Worm Λ} → Le lt z x → WDer lt (x ∷ a) (z ∷ a)
+  lower (inl u) = A3 u
+  lower {z} {x} {a} (inr e) = subst (λ t. WDer lt (t ∷ a) (z ∷ a)) e (same (z ∷ a))
+
+  -- 前の文字がすべて z 以上なら、前を捨てて ⟨z⟩ が出る
+  pub drop : (z x : Λ) (a b : Worm Λ) → Above lt z (x ∷ a) → WDer lt ((x ∷ a) ++ b) (z ∷ b)
+  drop z x [] b g = lower (g x here)
+  drop z x (y ∷ a) b g =
+      Cut (Nec (drop z y a b (λ w k. g w (there k)))) (Cut (lower (g x here)) A2)
+
+  pub expand : {h k : Λ} (x u : Worm Λ) → lt k h → Over lt k x → (n : ℕ)
+      → WDer lt ((h ∷ x) ++ u) ((h ∷ x) ++ reps n (k ∷ x) u)
+  expand {h} x u l g zero = same ((h ∷ x) ++ u)
+  expand {h} {k} x u l g (suc n) =
+      R3 (front-only (h ∷ x) u) (Cut (expand x u l g n) (A3 l)) (each (lt k) l g)
+
+  pub smaller : {h k : Λ} (z : Λ) (x u : Worm Λ) → lt k h → Over lt k x → Above lt z (h ∷ x) → (n : ℕ)
+      → WDer lt ((h ∷ x) ++ u) (z ∷ reps n (k ∷ x) u)
+  smaller {h} {k} z x u l g a n = Cut (expand x u l g n) (drop z h x (reps n (k ∷ x) u) a)

@@ -1,0 +1,187 @@
+-- 標準形の worm の battle の長さ(ε₀ 未満)。hierarchy.rs の g_ordinal・g_principal の漸化式。
+--   j ステップ進んだところから k ステップで終わる ⟺ G_{1+α}(j) = j + k + 1
+--   G_0(x) = x、G_{R+ω^e}(x) = G_R(G_{ω^e}(x))、G_1(x) = x + 1、
+--   G_{ω^{b+1}}(x) = (G_{ω^b})^{x+2}(x + 2)、G_{ω^λ}(x) = G_{ω^{D(λ, x+2)}}(x + 1)
+from std.Nat use suc, suc-add, zero, ℕ, ◌+◌
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+from wormlab.Battle.Closed use E, W, copies, down, e-lim, e-one, e-suc, e-tail, lim-pos, low-lim, up
+from wormlab.Battle.Nat use Runs, dead, next, runs-unique, step
+from wormlab.Battle.Normal use Some, W1, both, some, up-ok, w-some
+from wormlab.Ord.Arith use m1, one
+from wormlab.Ord.Cantor use Cn, cn-pred
+from wormlab.Ord.Fund use Lim, Suc, View, pred, pred-lt, pred-nf, s1, st, v0, view, vl, vs
+from wormlab.Ord.Hardy use It, i0, is
+from wormlab.Ord.Linear use no-zero
+from wormlab.Ord.Term use Lt, NF, T, V, h0, hd
+from wormlab.Ord.Wf use Ac, accessible, nf-desc
+from wormlab.Wc.Syntax use Worm
+from std.List use [], ◌++◌, ◌∷◌
+
+-- ---------------------------------------------------------------- 漸化式(仕様)
+
+mutual
+  -- P e x y:G_{ω^e}(x) = y
+  pub data P : T → ℕ → ℕ → Type 0 where
+    p0 : {x : ℕ} → P T.zero x (suc x)
+    ps : {e : T} {x y : ℕ} → Suc e → Pi e (suc (suc x)) (suc (suc x)) y → P e x y
+    pl : {e : T} {x y : ℕ} → Lim e → P (m1 (E e (suc (suc x)))) (suc x) y → P e x y
+
+  -- G_{ω^{e−1}} を k 回
+  pub data Pi : T → ℕ → ℕ → ℕ → Type 0 where
+    q0 : {e : T} {x : ℕ} → Pi e zero x x
+    qs : {e : T} {k x y z : ℕ} → Pi e k x y → P (pred e) y z → Pi e (suc k) x z
+
+-- G b x y:G_b(x) = y
+pub data G : T → ℕ → ℕ → Type 0 where
+  g0 : {x : ℕ} → G T.zero x x
+  gs : {e c : T} {x y z : ℕ} → G c x y → P e y z → G (V T.zero e c) x z
+
+-- ---------------------------------------------------------------- E を 0 になるまでくり返す
+
+data Eat : T → ℕ → ℕ → Type 0 where
+  done : {x : ℕ} → Eat T.zero x x
+  bite : {a e c : T} {x y : ℕ} → Eat (E (V a e c) (suc (suc x))) (suc x) y → Eat (V a e c) x y
+
+eat-one : (x : ℕ) → Eat one x (suc x)
+eat-one x = bite (subst (λ t. Eat t (suc x) (suc x)) (sym (e-one (suc (suc x)))) done)
+
+-- 右の項から順に
+eat-put : {a e c : T} {x y z : ℕ} → Eat c x y → Eat (V a e T.zero) y z → Eat (V a e c) x z
+eat-put done h = h
+eat-put {a} {e} {z = z} (bite {a = i} {e = j} {c = k} {x} d) h =
+    bite (subst (λ t. Eat t (suc x) z) (sym (e-tail a e i j k (suc (suc x)))) (eat-put d h))
+
+eat-copies : {b : T} {n x y : ℕ} → It (Eat (V T.zero b T.zero)) n (suc x) y → Eat (copies n b one) x y
+eat-copies {x} i0 = eat-one x
+eat-copies (is i h) = eat-put (eat-copies i) h
+
+mutual
+  eat-p : {e : T} {x y : ℕ} → P e x y → Eat (V T.zero e T.zero) x y
+  eat-p {x} p0 = eat-one x
+  eat-p {x} {y} (ps s i) =
+      bite (subst (λ t. Eat t (suc x) y) (sym (e-suc (suc (suc x)) s)) (eat-copies (eat-pi i)))
+  eat-p {x} {y} (pl l h) = bite (subst (λ t. Eat t (suc x) y) (sym (e-lim (suc (suc x)) l)) (eat-p h))
+
+  eat-pi : {e : T} {k x y : ℕ} → Pi e k x y → It (Eat (V T.zero (pred e) T.zero)) k x y
+  eat-pi q0 = i0
+  eat-pi (qs i h) = is (eat-pi i) (eat-p h)
+
+eat-g : {b : T} {x y : ℕ} → G b x y → Eat b x y
+eat-g g0 = done
+eat-g (gs g p) = eat-put (eat-g g) (eat-p p)
+
+-- ---------------------------------------------------------------- battle との対応
+
+-- β = 1 で止まる。それ以外では語は空でなく、次も 0 でない
+data Alive (b : T) : Type 0 where
+  stop : b ≡ one → Alive b
+  go : Some (W1 b) → ((n : ℕ) → Lt T.zero (E b n)) → Alive b
+
+j-some : (c : T) (u : Worm ℕ) → Lt T.zero c → Some (wormlab.Battle.Closed.J c u)
+j-some T.zero u p = absurd (no-zero p)
+j-some (V a e T.zero) u p = front (wormlab.Battle.Closed.raise (W e))
+  where
+    front : (w : Worm ℕ) → Some (w ++ (zero ∷ u))
+    front [] = some zero u
+    front (x ∷ w) = some x (w ++ (zero ∷ u))
+j-some (V a e (V x y z)) u p = j-some (V x y z) (wormlab.Battle.Closed.raise (W e) ++ (zero ∷ u)) (hd h0)
+
+raise-some : {w : Worm ℕ} → Some w → Some (wormlab.Battle.Closed.raise w)
+raise-some (some x w) = some (suc x) (wormlab.Battle.Closed.raise w)
+
+alive : (b : T) → Cn b → NF b → Lt T.zero b → Alive b
+alive T.zero k n p = absurd (no-zero p)
+alive (V (V i j r) e c) k n p = absurd k
+alive (V T.zero e (V x y z)) k n p =
+    go (j-some (V x y z) (wormlab.Battle.Closed.raise (W e)) (hd h0))
+      (λ m. subst (Lt T.zero) (sym (e-tail T.zero e x y z m)) (hd h0))
+alive (V T.zero e T.zero) k n p = pick (view e) k.0 n.1
+  where
+    many : (m : ℕ) (b : T) → Lt T.zero (copies m b one)
+    many zero b = hd h0
+    many (suc m) b = hd h0
+    pick : {e : T} → View e → Cn e → NF e → Alive (V T.zero e T.zero)
+    pick v0 k n = stop refl
+    pick {e} (vs s) k n =
+        go (raise-some (w-some k n (vs s) (suc-pos s))) (λ m. subst (Lt T.zero) (sym (e-suc m s)) (many m (pred e)))
+      where
+        suc-pos : {e : T} → Suc e → Lt T.zero e
+        suc-pos s1 = hd h0
+        suc-pos (st s) = hd h0
+    pick {e} (vl l) k n =
+        go (raise-some (w-some k n (vl l) (lim-pos l))) (λ m. subst (Lt T.zero) (sym (e-lim m l)) (hd h0))
+
+shift-suc : (x k : ℕ) → suc x + k ≡ x + suc k
+shift-suc x k = suc-add x k
+
+eat-runs : {b : T} {x y : ℕ} → Eat b x y → Cn b → NF b → Lt T.zero b → (k : ℕ) × Runs (W1 b) x k × (y ≡ suc (x + k))
+eat-runs done k n p = absurd (no-zero p)
+eat-runs {b = V a e c} {x} {y} (bite d) k n p = pick (alive (V a e c) k n p)
+    (λ q. eat-runs d (down (V a e c) (suc (suc x)) k n p).1 (down (V a e c) (suc (suc x)) k n p).0 q) d
+  where
+    B : T
+    B = V a e c
+    N : T
+    N = E B (suc (suc x))
+    ended : {b : T} {x y : ℕ} → Eat b x y → b ≡ T.zero → y ≡ x
+    ended done q = refl
+    ended (bite d) q = absurd (wormlab.Battle.Closed.not-v q)
+    pick : Alive B → (Lt T.zero N → (k : ℕ) × Runs (W1 N) (suc x) k × (y ≡ suc (suc x + k))) → Eat N (suc x) y
+        → (k : ℕ) × Runs (W1 B) x k × (y ≡ suc (x + k))
+    pick (stop q) f d =
+        (zero, subst (λ t. Runs (W1 t) x zero) (sym q) dead,
+          ended d (ap (λ t. E t (suc (suc x))) q ∙ e-one (suc (suc x))))
+    pick (go s h) f d =
+        let r = f (h (suc (suc x))) in
+        (suc r.0, onward (W1 B) s (both B (suc x) k n p).1 r.1, r.2 ∙ ap suc (shift-suc x r.0))
+      where
+        onward : (w : Worm ℕ) → Some w → next w (suc x) ≡ W1 N → {k : ℕ} → Runs (W1 N) (suc x) k → Runs w x (suc k)
+        onward w (some z v) q {k} r = step (subst (λ t. Runs t (suc x) k) (sym q) r)
+
+-- 標準形の worm W(α) から、j ステップ進んだ所として始めた battle が k ステップで終わるなら、G_{1+α}(j) = j + k + 1
+pub battle-length : (a : T) {j k y : ℕ} → Cn a → NF a → G (up a) j y → Runs (W a) j k → y ≡ suc (j + k)
+battle-length a {j} {k} c n g r =
+    let u = up-ok a c n in
+    let e = eat-runs (eat-g g) u.0 u.1 u.2 in
+    e.2 ∙ ap (λ t. suc (j + t)) (runs-unique e.1 (subst (λ t. Runs t j k) u.3 r))
+
+-- ---------------------------------------------------------------- 漸化式はいつも値をもつ
+
+abbrev Total : T → Type 0
+Total e = (x : ℕ) → (y : ℕ) × P e x y
+
+p-step : {e : T} → View e → Cn e → NF e → ((d : T) → Cn d → NF d → Lt d e → Total d) → Total e
+p-step v0 k n f x = (suc x, p0)
+p-step {e} (vs s) k n f x = let r = many (suc (suc x)) (suc (suc x)) in (r.0, ps s r.1)
+  where
+    many : (m x : ℕ) → (y : ℕ) × Pi e m x y
+    many zero x = (x, q0)
+    many (suc m) x =
+        let r = many m x in
+        let t = f (pred e) (cn-pred e k) (pred-nf e n) (pred-lt s) r.0 in
+        (t.0, qs r.1 t.1)
+p-step {e} (vl l) k n f x =
+    let d = low-lim e (suc (suc x)) l k n (down e (suc (suc x)) k n (lim-pos l)) in
+    let r = f (m1 (E e (suc (suc x)))) d.1 d.0 d.2 (suc x) in
+    (r.0, pl l r.1)
+
+pub p-total : (e : T) → Cn e → NF e → Total e
+p-total e k n = go e (accessible e (nf-desc e n)) k n
+  where
+    go : (e : T) → Ac e → Cn e → NF e → Total e
+    go e (Ac.ac f) k n = p-step (view e) k n (λ d i j u. go d (f d (nf-desc d j) u) i j)
+
+pub g-total : (b : T) → Cn b → NF b → (x : ℕ) → (y : ℕ) × G b x y
+g-total T.zero k n x = (x, g0)
+g-total (V T.zero e c) k n x =
+    let r = g-total c k.1 n.2 x in
+    let t = p-total e k.0 n.1 r.0 in
+    (t.0, gs r.1 t.1)
+g-total (V (V i j r) e c) k n x = absurd k
+
+eat-unique : {b : T} {x y z : ℕ} → Eat b x y → Eat b x z → y ≡ z
+eat-unique done done = refl
+eat-unique (bite d) (bite e) = eat-unique d e
+
+pub p-unique : {e : T} {x y z : ℕ} → P e x y → P e x z → y ≡ z
+p-unique p q = eat-unique (eat-p p) (eat-p q)

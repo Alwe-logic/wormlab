@@ -1,0 +1,77 @@
+-- wormlab の答えと比べるための検査器。どれも計算でき、true なら本当に成り立つ。
+from std.Bool use Bool, false, true, false≢true
+from std.List use [], ◌∷◌
+from std.Nat use suc, zero, ℕ
+from std.Path use subst, ◌≡◌
+from wormlab.Battle.Nat use Runs, next
+from wormlab.Ord.Fund use View, fund, pred, v0, view, vl, vs
+from wormlab.Ord.Hardy use Down, H, hl, hs, hz
+from wormlab.Ord.Term use T, V
+from wormlab.Wc.Syntax use Worm
+
+-- worm の battle がちょうど k ステップで終わる
+abbrev pub ends : ℕ → Worm ℕ → ℕ → Bool
+ends zero [] j = true
+ends (suc k) [] j = false
+ends zero (x ∷ w) j = false
+ends (suc k) (x ∷ w) j = ends k (next (x ∷ w) (suc j)) (suc j)
+
+pub ends-correct : (k : ℕ) (w : Worm ℕ) (j : ℕ) → ends k w j ≡ true → Runs w j k
+ends-correct zero [] j q = Runs.dead
+ends-correct (suc k) [] j q = absurd (false≢true q)
+ends-correct zero (x ∷ w) j q = absurd (false≢true q)
+ends-correct (suc k) (x ∷ w) j q = Runs.step (ends-correct k (next (x ∷ w) (suc j)) (suc j) q)
+
+-- 標準の battle がちょうど s 回で終わる
+abbrev pub falls : ℕ → T → ℕ → Bool
+falls zero T.zero k = true
+falls (suc s) T.zero k = false
+falls zero (V a b c) k = false
+falls (suc s) (V a b c) k = falls s (fund (V a b c) k) (suc k)
+
+pub falls-correct : (s : ℕ) (x : T) (k : ℕ) → falls s x k ≡ true → Down x k s
+falls-correct zero T.zero k q = Down.end
+falls-correct (suc s) T.zero k q = absurd (false≢true q)
+falls-correct zero (V a b c) k q = absurd (false≢true q)
+falls-correct (suc s) (V a b c) k q = Down.step (falls-correct s (fund (V a b c) k) (suc k) q)
+
+-- H_x(n) = y。f は手数の上限
+abbrev pub same : ℕ → ℕ → Bool
+same zero zero = true
+same zero (suc m) = false
+same (suc n) zero = false
+same (suc n) (suc m) = same n m
+
+same-correct : (n m : ℕ) → same n m ≡ true → n ≡ m
+same-correct zero zero q = std.Path.refl
+same-correct zero (suc m) q = absurd (false≢true q)
+same-correct (suc n) zero q = absurd (false≢true q)
+same-correct (suc n) (suc m) q = std.Path.ap suc (same-correct n m q)
+
+abbrev pub by : {x : T} → View x → (T → ℕ → Bool) → ℕ → ℕ → Bool
+by v0 go n y = same n y
+by {x} (vs s) go n y = go (pred x) (suc n)
+by {x} (vl l) go n y = go (fund x n) n
+
+abbrev pub hardy? : ℕ → T → ℕ → ℕ → Bool
+hardy? zero x n y = false
+hardy? (suc f) x n y = by (view x) (λ z m. hardy? f z m y) n y
+
+pub hardy-correct : (f : ℕ) (x : T) (n y : ℕ) → hardy? f x n y ≡ true → H x n y
+hardy-correct zero x n y q = absurd (false≢true q)
+hardy-correct (suc f) x n y q = go (view x) q (λ z m. hardy-correct f z m y)
+  where
+    go : {x : T} (v : View x) → by v (λ z m. hardy? f z m y) n y ≡ true
+        → ((z : T) (m : ℕ) → hardy? f z m y ≡ true → H z m y) → H x n y
+    go v0 q r = subst (H T.zero n) (same-correct n y q) hz
+    go {x} (vs s) q r = hs s (r (pred x) (suc n) q)
+    go {x} (vl l) q r = hl l (r (fund x n) n q)
+
+-- 値を計算するときに開く定義。証明の unfolding の行に書く
+pub unfolding computes = (
+    wormlab.Ord.Linear.tri, wormlab.Ord.Linear.htri, wormlab.Ord.Linear.both, wormlab.Ord.Linear.both-in,
+    wormlab.Ord.Linear.head-tri, wormlab.Ord.Linear.join-tri, wormlab.Ord.Linear.eq-same,
+    wormlab.Ord.Arith.phi, wormlab.Ord.Arith.glue, wormlab.Ord.Arith.add, wormlab.Ord.Arith.m1, wormlab.Ord.Arith.sub,
+    wormlab.Ord.Arith.esub, wormlab.Ord.Arith.hyp, wormlab.Ord.Worm.oF, wormlab.Ord.Worm.o,
+    fund, view, wormlab.Battle.Closed.E, wormlab.Battle.Closed.D,
+    wormlab.Battle.Bracket.bfront, wormlab.Battle.Bracket.bback, wormlab.Battle.Bracket.fall)

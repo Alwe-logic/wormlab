@@ -1,0 +1,23 @@
+-- wormlab の計算と比べるための入口。比較の結果を 3 つの値で返す。
+from std.Logic use inl, inr
+from wormlab.Ord.Arith use add, esub, glue, hyp, m1, phi, sub
+from wormlab.Ord.Linear use Tri, both, both-in, eq-same, head-tri, htri, join-tri, tri
+from wormlab.Ord.Term use T
+from wormlab.Ord.Worm use o, oF
+
+pub data Cmp : Type 0 where
+  less same more : Cmp
+
+abbrev pub code : {x y : T} → Tri x y → Cmp
+code (inl u) = less
+code (inr (inl e)) = same
+code (inr (inr u)) = more
+
+abbrev pub cmp : T → T → Cmp
+unfolding tri
+cmp x y = code (tri x y)
+
+-- 値を計算するときに開く定義。証明の unfolding の行に書く
+pub unfolding computes = (
+    tri, htri, both, both-in, head-tri, join-tri, eq-same,
+    phi, glue, add, m1, sub, esub, hyp, oF, o)

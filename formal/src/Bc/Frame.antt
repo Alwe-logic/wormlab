@@ -1,0 +1,24 @@
+-- BC-フレーム・T-フレーム・Ψ(仕様)。論文 Def 2.4・2.5。フレーム・Forces・Validates は Rc.Kripke のもの(番号は括弧語)。
+from std.Bool use Bool, true
+from wormlab.Bc.Derivation use Le, Lt, Theory
+from wormlab.Bc.Syntax use Cmp, cmp, right, word
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Rc.Kripke use Frame, Validates
+
+-- (B1)–(B3)
+pub record IsBC (F : Frame 𝔅) : Type 0 where
+  pub b1 : (a : 𝔅) (x y z : F.World) → F.Rel a x y → F.Rel a y z → F.Rel a x z
+  pub b2 : (a b : 𝔅) (x y : F.World) → Le b a → F.Rel a x y → F.Rel b x y
+  pub b3 : (a b : 𝔅) (x y z : F.World) → Lt b a → F.Rel a x y → F.Rel b x z → F.Rel b y z
+
+-- (C1)(包含と合成)・(C2)
+pub record IsT (T : Theory) (F : Frame 𝔅) : Type 0 where
+  pub incl : (a b : 𝔅) (i : Bool) → T (cmp a b i) → (x y : F.World) → F.Rel a x y → F.Rel b x y
+  pub comp : (a b : 𝔅) (i : Bool) → T (cmp a b i)
+      → (x y z : F.World) → F.Rel a x y → F.Rel b y z → F.Rel b x z
+  pub c2 : (a b : 𝔅) → T (cmp a b true)
+      → (x y z : F.World) → F.Rel a x y → F.Rel b x z → F.Rel b y z
+
+-- Ψ(T):すべての T-フレームで妥当な比較のシーケント
+abbrev pub Ψ : Theory → Cmp → Type 1
+Ψ T σ = (F : Frame 𝔅) → IsT T F → Validates F (word σ.src) (word (right σ.tgt σ.strict))

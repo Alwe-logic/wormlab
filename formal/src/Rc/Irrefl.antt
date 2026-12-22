@@ -1,0 +1,103 @@
+-- worm の非反射性:a ⊢ ⟨n⟩a は RC で導けない。
+-- 主張は [FD, Lemma 3.8]: D. Fernández-Duque, Worms and spiders, arXiv:1605.08867
+-- 証明:RC-フレーム M(a)(PathModel)で、根では a が真、根以外の点では a が偽であることを示す。
+-- 根以外の点から a を読む道 i_0, i_1, …, i_k があれば、i_l ≥ l + 1 が l の帰納法で出て、i_k ≤ k に反する。
+--   i_l ≤ l なら i_l ≤ l ≤ i_(l-1) で、辺 R_(a_l) は戻る辺だから、間にある文字 a_l が a_l より大きいことになる。
+-- 根へ入る辺はないので、健全性から a ⊢ ⟨n⟩a は導けない。番号の順序は非反射性と推移性だけを使う。
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, ◌≡◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Derivation use Cut, Der, Four, Nec
+from wormlab.Rc.Kripke use Forces, Frame, Valuation, sound
+from wormlab.Rc.PathModel use Pos, Step, Up, at, here, model, model-rc, root, root-forces, there
+from wormlab.Rc.Syntax use ⟨◌⟩◌
+from wormlab.Wc.Syntax use Worm, spf
+
+up-head : {Λ : Type 0} (lt : Λ → Λ → Type 0) (m x : Λ) (a : Worm Λ) (i : Pos (x ∷ a))
+    → Up lt m (x ∷ a) i
+    → lt m x
+up-head lt m x a here p = p
+up-head lt m x a (there i) p = p.0
+
+step-here : {Λ : Type 0} (lt : Λ → Λ → Type 0) (m x : Λ) (a : Worm Λ) (i : Pos (x ∷ a))
+    → Step lt m (x ∷ a) i here
+    → lt m x
+step-here lt m x a here p = p
+step-here lt m x a (there i) p = p.0
+
+-- a の位置が F の中に接尾辞として入っている:e i から出る辺は、a の中の辺か、a の先頭より前へ戻る辺
+abbrev Suffix :
+    {Λ : Type 0} (lt : Λ → Λ → Type 0) (F : Frame Λ) (a : Worm Λ) → (Pos a → F.World) → Type 0
+Suffix {Λ} lt F a e =
+    (m : Λ) (i : Pos a) (y : F.World)
+    → F.Rel m (e i) y
+    → Up lt m a i ⊎ ((j : Pos a) × Step lt m a i j × (y ≡ e j))
+
+suffix-tail :
+    {Λ : Type 0} (lt : Λ → Λ → Type 0) (F : Frame Λ) (x : Λ) (a : Worm Λ)
+    (e : Pos (x ∷ a) → F.World)
+    → Suffix lt F (x ∷ a) e
+    → Suffix lt F a λ i. e (there i)
+suffix-tail {Λ} lt F x a e c m i y r = go (c m (there i) y r)
+  where
+    go :
+        Up lt m (x ∷ a) (there i) ⊎ ((j : Pos (x ∷ a)) × Step lt m (x ∷ a) (there i) j × (y ≡ e j))
+        → Up lt m a i ⊎ ((j : Pos a) × Step lt m a i j × (y ≡ e (there j)))
+    go (inl u) = inl u.1
+    go (inr (here, s, p)) = inl s.1
+    go (inr (there j, s, p)) = inr (j, s, p)
+
+-- 接尾辞 a の中の点では a は偽。a の構造に関する帰納法
+suffix-fails : {Λ : Type 0} (lt : Λ → Λ → Type 0)
+    → ((n : Λ) → ¬ (lt n n))
+    → (F : Frame Λ) (V : Valuation F) (a : Worm Λ) (e : Pos a → F.World) → Suffix lt F a e
+    → (i : Pos a) → ¬ (Forces F V (e i) (spf a))
+suffix-fails lt ir F V [] e c i s = elim i [ ]
+suffix-fails {Λ} lt ir F V (x ∷ a) e c i s =
+    go (c x i s.0 s.1) (suffix-fails lt ir F V a (λ j. e (there j)) (suffix-tail lt F x a e c))
+  where
+    go :
+        Up lt x (x ∷ a) i ⊎ ((j : Pos (x ∷ a)) × Step lt x (x ∷ a) i j × (s.0 ≡ e j))
+        → ((j : Pos a) → ¬ (Forces F V (e (there j)) (spf a)))
+        → ⊥
+    go (inl u) ih = ir x (up-head lt x x a i u)
+    go (inr (here, r, p)) ih = ir x (step-here lt x x a i r)
+    go (inr (there j, r, p)) ih = ih j (subst (λ y. Forces F V y (spf a)) p s.2)
+
+model-suffix : {Λ : Type 0} (lt : Λ → Λ → Type 0) (a : Worm Λ) → Suffix lt (model lt a) a at
+model-suffix lt a m i root r = absurd r
+model-suffix lt a m i (at j) r = inr (j, r, refl)
+
+-- 根以外の点では a は偽
+pub at-fails : {Λ : Type 0} {lt : Λ → Λ → Type 0}
+    → IsLinear lt
+    → (a : Worm Λ) (V : Valuation (model lt a)) (i : Pos a)
+    → ¬ (Forces (model lt a) V (at i) (spf a))
+at-fails {lt} o a V = suffix-fails lt o.irrefl (model lt a) V a at (model-suffix lt a)
+
+pub irreflexive : {Λ : Type 0} {lt : Λ → Λ → Type 0}
+    → IsLinear lt
+    → (a : Worm Λ) (n : Λ) → ¬ (Der lt (spf a) (⟨ n ⟩ spf a))
+irreflexive {Λ} {lt} o a n d = go (sound (model lt a) (model-rc o a) d V root (root-forces lt a V))
+  where
+    V : Valuation (model lt a)
+    V x p = ⊥
+
+    go : ¬ (Forces (model lt a) V root (⟨ n ⟩ spf a))
+    go (root, r, s) = r
+    go (at i, r, s) = at-fails o a V i s
+
+-- b ⊢ ⟨n⟩a なら a ⊢ b ではない
+pub no-both : {Λ : Type 0} {lt : Λ → Λ → Type 0}
+    → IsLinear lt
+    → (a b : Worm Λ) (n : Λ) → Der lt (spf b) (⟨ n ⟩ spf a)
+    → ¬ (Der lt (spf a) (spf b))
+no-both o a b n d e = irreflexive o a n (Cut e d)
+
+-- worm の順序 <_n の非対称性
+pub asym : {Λ : Type 0} {lt : Λ → Λ → Type 0}
+    → IsLinear lt
+    → (a b : Worm Λ) (n : Λ) → Der lt (spf b) (⟨ n ⟩ spf a)
+    → ¬ (Der lt (spf a) (⟨ n ⟩ spf b))
+asym o a b n d e = irreflexive o a n (Cut e (Cut (Nec d) Four))

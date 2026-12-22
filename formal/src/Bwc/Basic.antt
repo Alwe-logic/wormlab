@@ -1,0 +1,69 @@
+-- bwc.md §2 の D1〜D9(D4 は 1 文字版)。BWC の中だけの証明。
+from wormlab.Bwc.Derivation use A1, A2, A3<, A3≤, Cut, Nec, R3, ◌⊢◌, ◌◁◌
+from wormlab.Bwc.Syntax use here, there, ⊤, ⟨◌⟩◌, 𝔅, ◌∈◌, ◌⋅◌
+from std.Logic use inl, inr, ◌⊎◌
+
+-- y ≤ x :⟺ x ⊢ ()y または x ⊢ y
+infix 40 ◌≼◌
+abbrev pub ◌≼◌ : 𝔅 → 𝔅 → Type 0
+y ≼ x = (x ⊢ ⟨ ⊤ ⟩ y) ⊎ (x ⊢ y)
+
+pub D1 : (a : 𝔅) → a ⊢ a
+D1 ⊤ = A1
+D1 (⟨ x ⟩ c) = Nec (D1 c)
+
+pub D2 : (a b : 𝔅) → a ⋅ b ⊢ a
+D2 ⊤ b = A1
+D2 (⟨ x ⟩ a) b = Nec (D2 a b)
+
+pub D3 : (c : 𝔅) {a b : 𝔅} → a ⊢ b → c ⋅ a ⊢ c ⋅ b
+D3 ⊤ h = h
+D3 (⟨ x ⟩ c) h = Nec (D3 c h)
+
+pub lower : {x y : 𝔅} (c : 𝔅) → y ≼ x → ⟨ x ⟩ c ⊢ ⟨ y ⟩ c
+lower c (inl h) = A3< h
+lower c (inr h) = A3≤ h
+
+-- D4 の帰納の 1 段
+pub D4 : {x y a b : 𝔅} → y ≼ x → a ⊢ b → ⟨ x ⟩ a ⊢ ⟨ y ⟩ b
+D4 {b = b} h d = Cut (Nec d) (lower b h)
+
+pub D5 : (x : 𝔅) → ⊤ ≼ x
+D5 x = inr A1
+
+pub D6 : (x c : 𝔅) → ⊤ ◁ ⟨ x ⟩ c
+D6 x c = D4 (D5 x) A1
+
+pub D7 : (x π a : 𝔅) → a ◁ (⟨ x ⟩ π) ⋅ a
+D7 x ⊤ a = lower a (D5 x)
+D7 x (⟨ z ⟩ π) a = Cut (D4 (D5 x) (D7 z π a)) A2
+
+pub D8 : (π x c : 𝔅) → ((z : 𝔅) → z ∈ π → x ≼ z) → π ⋅ ⟨ x ⟩ c ⊢ ⟨ x ⟩ c
+D8 ⊤ x c h = D1 (⟨ x ⟩ c)
+D8 (⟨ z ⟩ π) x c h = Cut (D4 (h z here) (D8 π x c (λ w m. h w (there m)))) A2
+
+pub ◁-trans : {x y z : 𝔅} → z ◁ y → y ◁ x → z ◁ x
+◁-trans p q = Cut q (Cut (Nec p) A2)
+
+pub D9 : {x y z : 𝔅} → z ≼ y → y ≼ x → z ≼ x
+D9 (inl p) (inl q) = inl (◁-trans p q)
+D9 (inl p) (inr q) = inl (Cut q p)
+D9 (inr p) (inl q) = inl (Cut q (Nec p))
+D9 (inr p) (inr q) = inr (Cut q p)
+
+-- 仕様が自明でないこと:⊤ からは ⊤ しか出ない。特に ⊤ ⊢ () は導出できない
+abbrev NonEmpty : 𝔅 → Type 0
+NonEmpty ⊤ = ⊥
+NonEmpty (⟨ x ⟩ c) = Unit {0}
+
+nonempty : {a b : 𝔅} → a ⊢ b → NonEmpty b → NonEmpty a
+nonempty A1 n = absurd n
+nonempty A2 n = tt
+nonempty (A3< h) n = tt
+nonempty (A3≤ h) n = tt
+nonempty (Cut d e) n = nonempty d (nonempty e n)
+nonempty (Nec d) n = tt
+nonempty (R3 d e h) n = nonempty e tt
+
+pub ⊤⊬ : (x c : 𝔅) → ¬ (⊤ ⊢ ⟨ x ⟩ c)
+⊤⊬ x c d = nonempty d tt

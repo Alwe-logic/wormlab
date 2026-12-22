@@ -1,0 +1,31 @@
+-- 番号(文字)の順序に置く仮定。RC・WC の規則そのものは順序の性質を使わない。使う定理だけが IsLinear をとる。
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use suc, suc-le-suc, zero, zero-le, ℕ, ◌<◌
+from std.Path use ap, refl, ◌≡◌
+
+pub record IsLinear {Λ : Type 0} (lt : Λ → Λ → Type 0) : Type 0 where
+  pub irrefl : (n : Λ) → ¬ (lt n n)
+  pub trans : (l m n : Λ) → lt l m → lt m n → lt l n
+  pub tri : (m n : Λ) → lt m n ⊎ ((m ≡ n) ⊎ lt n m)
+
+pub nat-irrefl : (n : ℕ) → ¬ (n < n)
+nat-irrefl zero h = elim h [ ]
+nat-irrefl (suc n) (suc-le-suc h) = nat-irrefl n h
+
+pub nat-trans : (l m n : ℕ) → l < m → m < n → l < n
+nat-trans l m zero p q = elim q [ ]
+nat-trans l zero (suc n) p q = elim p [ ]
+nat-trans zero (suc m) (suc n) p q = suc-le-suc zero-le
+nat-trans (suc l) (suc m) (suc n) (suc-le-suc p) (suc-le-suc q) = suc-le-suc (nat-trans l m n p q)
+
+unfoldable pub nat-tri : (m n : ℕ) → (m < n) ⊎ ((m ≡ n) ⊎ (n < m))
+nat-tri zero zero = inr (inl refl)
+nat-tri zero (suc n) = inl (suc-le-suc zero-le)
+nat-tri (suc m) zero = inr (inr (suc-le-suc zero-le))
+nat-tri (suc m) (suc n) =
+    elim (nat-tri m n) [ inl p ↦ inl (suc-le-suc p)
+      | inr (inl p) ↦ inr (inl (ap suc p))
+      | inr (inr p) ↦ inr (inr (suc-le-suc p)) ]
+
+unfoldable pub nat-linear : IsLinear ◌<◌
+nat-linear = record { irrefl = nat-irrefl; trans = nat-trans; tri = nat-tri }

@@ -1,0 +1,71 @@
+-- 順序数についての主定理。仮定は残っていない。公理なし。
+-- 表記 T・大小 Lt・正規形 NF は Ord.Term、o は Ord.Worm、o* は Ord.Bracket。
+from std.List use ◌∷◌
+from std.Logic use ◌↔◌
+from std.Path use ◌≡◌
+from std.WellFounded use Acc
+from wormlab.Bc.Derivation use BC
+from wormlab.Bc.Syntax use word
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Ord.Bracket use ostar, ostar-nf, star-acc, star-eq, star-lt, star-rc
+from wormlab.Ord.Linear use linear
+from wormlab.Ord.Main use eq-iff, lt-iff
+from wormlab.Ord.Onto use onto
+from wormlab.Ord.Term use Lt, NF, T
+from wormlab.Ord.Wf use Ac, accessible, nf-desc
+from wormlab.Ord.Worm use Good, o
+from wormlab.Order use IsLinear
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Syntax use Spf, rename, ⟨◌⟩◌
+from wormlab.Wc.Syntax use Worm, spf
+from wormlab.Wc.Theorems use wc-iff-rc
+
+-- Γ₀ 未満の表記の大小は線形順序で、正規形の上で整礎
+pub notation-linear : IsLinear Lt
+notation-linear = linear
+
+abbrev pub Ordinal : Type 0
+Ordinal = (x : T) × NF x
+
+abbrev pub Less : Ordinal → Ordinal → Type 0
+Less x y = Lt x.0 y.0
+
+pub notation-wf : (x : Ordinal) → Acc Less x
+notation-wf (x, n) = go x n (accessible x (nf-desc x n))
+  where
+    go : (x : T) (n : NF x) → Ac x → Acc Less (x, n)
+    go x n (Ac.ac f) = Acc.intro (x, n) (λ y h. go y.0 y.1 (f y.0 (nf-desc y.0 y.1) h))
+
+-- 文字が正規形の順序数の worm:A <₀ B(RC で B ⊢ ⟨0⟩A)⟺ o(A) < o(B)、A ≡ B ⟺ o(A) = o(B)
+pub worm-lt : (a b : Worm T) → Good a → Good b
+    → Der Lt (spf b) (⟨ T.zero ⟩ spf a) ↔ Lt (o a) (o b)
+worm-lt a b ga gb = (
+    λ d. (lt-iff a b ga gb).0 ((wc-iff-rc linear b (T.zero ∷ a)).1 d),
+    λ u. (wc-iff-rc linear b (T.zero ∷ a)).0 ((lt-iff a b ga gb).1 u))
+
+pub worm-eq : (a b : Worm T) → Good a → Good b
+    → (Der Lt (spf b) (spf a) × Der Lt (spf a) (spf b)) ↔ (o a ≡ o b)
+worm-eq a b ga gb = (
+    λ d. (eq-iff a b ga gb).0 ((wc-iff-rc linear b a).1 d.0, (wc-iff-rc linear a b).1 d.1),
+    λ q. let e = (eq-iff a b ga gb).1 q in ((wc-iff-rc linear b a).0 e.0, (wc-iff-rc linear a b).0 e.1))
+
+-- 括弧語:o* は (𝔅/≡, ◁) から Γ₀ 未満の順序数への同型
+pub bracket-lt : (a b : 𝔅) → wormlab.Bc.Derivation.Lt b a ↔ Lt (ostar b) (ostar a)
+bracket-lt = star-lt
+
+pub bracket-eq : (a b : 𝔅) → (BC (word a) (word b) × BC (word b) (word a)) ↔ (ostar a ≡ ostar b)
+bracket-eq = star-eq
+
+pub bracket-nf : (a : 𝔅) → NF (ostar a)
+bracket-nf = ostar-nf
+
+pub bracket-onto : (x : T) → NF x → (a : 𝔅) × (ostar a ≡ x)
+bracket-onto = onto
+
+-- [FDHR22, Thm 38]:BC は、番号 a を o*(a) に直した RC と同じ
+pub bracket-rc : (φ ψ : Spf 𝔅) → BC φ ψ ↔ Der Lt (rename ostar φ) (rename ostar ψ)
+bracket-rc = star-rc
+
+-- [FDHR22, Thm 39] の整礎性の部分
+pub bracket-wf : (a : 𝔅) → Acc wormlab.Bc.Derivation.Lt a
+bracket-wf = star-acc

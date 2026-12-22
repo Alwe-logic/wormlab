@@ -1,0 +1,43 @@
+-- BWC(括弧語だけの体系)の主定理。bwc.md の定理 A と系。仮定はすべて解消してある。
+from std.Bool use true
+from std.Logic use ◌↔◌, ◌⊎◌
+from std.Nat use ℕ, ◌<◌
+from std.Path use ◌≡◌
+from wormlab.Bc.Derivation use BC
+from wormlab.Bc.Final use B-equivalence
+from wormlab.Bc.Lambda use order
+from wormlab.Bc.Syntax use word
+from wormlab.Bwc.Derivation use ◌⊢◌, ◌◁◌
+from wormlab.Bwc.Refute use Cert, checker
+from wormlab.Bwc.Syntax use ⊤, 𝔅, ⟨◌⟩◌
+from wormlab.Bwc.Theorems use bwc-iff-bc, dec-bwc, fail-right, fail-suffix, num, sound-bwc, spell, trichotomy-bwc, wc-iff-bwc
+from wormlab.Wc.Derivation use WDer
+from wormlab.Wc.Syntax use Worm
+
+-- 定理 A:括弧語どうしのシーケントについて BWC = BC
+pub theorem-a : (a b : 𝔅) → (a ⊢ b) ↔ BC (word a) (word b)
+theorem-a = bwc-iff-bc order (λ φ ψ. (B-equivalence φ ψ).0) (λ φ ψ. (B-equivalence φ ψ).1)
+
+pub irreflexive : (x : 𝔅) → ¬ (x ◁ x)
+irreflexive = wormlab.Bwc.Theorems.◁-irrefl order
+
+pub trichotomy : (x y : 𝔅) → (y ◁ x) ⊎ (((x ⊢ y) × (y ⊢ x)) ⊎ (x ◁ y))
+trichotomy = trichotomy-bwc order
+
+pub decidable : (a b : 𝔅) → Dec (a ⊢ b)
+decidable = dec-bwc order
+
+-- 系 A7:自然数の worm の WC は、文字 n を ()ⁿ と書けば BWC の一部
+pub embeds : (A B : Worm ℕ) → WDer ◌<◌ A B ↔ (spell num A ⊢ spell num B)
+embeds = wc-iff-bwc order
+
+-- §5:右からの連結は単調でない。y ◁ x でも x ⊢ y とは限らない
+pub not-right-monotone : ¬ (⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⟨ ⊤ ⟩ ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⊤ ⊢ ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⊤)
+not-right-monotone = fail-right order
+
+pub below-not-derivable : ¬ (⟨ ⊤ ⟩ ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⊤ ⊢ ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⊤)
+below-not-derivable = fail-suffix order
+
+-- 否定の証明書の検査器の正しさ
+pub refuted : (c : Cert) (a b : 𝔅) → checker c a b ≡ true → ¬ (a ⊢ b)
+refuted = wormlab.Bwc.Refute.refuted order (sound-bwc order)

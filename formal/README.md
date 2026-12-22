@@ -1,0 +1,126 @@
+# wormlab の形式検証
+
+wormlab の答えに証拠（導出か反例モデル）を付けて、[AnTT](https://github.com/anthropics/rattle/tree/main/antt) で正しさを証明した検査器に通す。
+
+## 証明した定理
+番号（文字）の順序は、とくに書かないかぎり任意の線形順序 `IsLinear`。
+
+| 定理 | 内容 | 出典 |
+|---|---|---|
+| `Rc.Kripke.sound` | RC の健全性（順序の仮定なし） | [Bek14, §4] |
+| `Rc.Complete.decide` | どの a, b でも、a ⊢ b の導出か有限の反例モデルが得られる | [Bek14, Cor 4.8] |
+| `Rc.Complete.complete-finite` | 有限フレームについての完全性 | 同上 |
+| `Rc.Irrefl.irreflexive` | worm a について a ⊬ ⟨n⟩a | [FD, Lemma 3.8] |
+| `Wc.Theorems.trichotomy` | a <_μ b、a ≡ b、b <_μ a のどれか（導出つき） | [FD, Lemma 3.14]、[dABJ, Lemma 5.3] |
+| `Wc.Decide.head-body-lt`・`-le` | head/body による順序の再帰的な特徴づけ | [FD, Thm 3.17] |
+| `Wc.Theorems.wc-iff-rc` | worm について WC と RC は同じ | [dABJ, Thm 6.2] |
+| `Wc.Theorems.decb-correct` | 計算できる判定 `decb` は正しい（文字は自然数） | wc.rs の `decide` に当たる |
+| `Bwc.Basic.D1`〜`D9` | BWC の基本性質 | bwc.md §2 |
+| `Rc.Transport.transport` | RC の保存性（式に現れる番号の大小だけで決まる） | 論文 Prop 6.5 |
+
+BC の意味論の論文（claude/bc-semantics-paper.tex）。仮定をすべて埋めた形が `Bc.Final` にある。
+
+| 定理 | 内容 | 論文 |
+|---|---|---|
+| `Bc.Final.A1-only`・`A1-coinduction`・`A1-induction` | Ψ の不動点は T_BC だけ。余帰納・帰納の原理 | 定理 A (i) |
+| `Bc.Final.A2`・`Bc.Canonical.direct` | 有限の BC-フレームについての健全性と完全性、5 条件の同値 | 定理 A (ii)、Thm 3.6 |
+| `Bc.Final.A3`・`A3-stage` | T_BC = ⋃ Ψⁿ(∅)、段数 | 定理 A (iii) |
+| `Bc.Final.A4`・`A4-all`、`Bc.Autonomous.optimal-not` | どの T からでも収束する。段数は最良 | 定理 A (iv)、Remark 4.7 |
+| `Bc.Final.B-irreflexive`・`B-trichotomy`・`B-incomparable`・`B-order`・`B-equivalence` | ◁ は強い弱順序、Λ = 𝔅/≡、BC = RC_Λ | 定理 B |
+| `Bc.FiniteWords`、`Bc.Closure.Ψ₀-spec` | 語の集合への制限、閉包モデル | Prop 5.1・5.2 |
+| `Bc.Final.decidable` | BC の決定可能性 | §5 |
+| `Bc.Sharp.sharp` | 副条件は「φ の番号と ψ の番号」の比較と k ⊢ k だけでよい | 論文にはない |
+| `Bwc.Final.theorem-a` | 括弧語のシーケントについて BWC = BC | bwc.md 定理 A |
+| `Bwc.Final.trichotomy`・`decidable`・`embeds`・`not-right-monotone`・`below-not-derivable` | 系 A2・A8・A7、§5 | bwc.md |
+| `Bwc.Theorems.local-bwc`、`Bwc.CutFree.D11` | 文字の性質、Cut は除けない | 系 A5、D11 |
+
+論文のうち形式化していないもの：Prop 5.2 の「語の連言」の場合、付録 A（BC の導出への直接の翻訳。BWC では同じ方法で証明した）、Remark 4.8（RCA₀）、§7。
+
+Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Final`。
+
+| 定理 | 内容 | 出典 |
+|---|---|---|
+| `Bi.Final.completeness` | RC_BIω の健全性と完全性（変数を含む式でもよい） | [PL, Thm 2.14] |
+| `Bi.Final.conservativity`・`completeness-BI` | RC_BIω は RC_BI の保存的拡大。RC_BI の完全性 | [PL, Prop 2.6] |
+| `Bi.Final.lemma-3-16` | ⟨2⟩_α A ⊢ ⟨2⟩_α(A ∧ ⟨1⟩_ω A)（A のいちばん外側に変数がないとき） | [PL, Lemma 3.16] |
+| `Bi.Glue.glue-isBI` | 条件 IV.3 の証人をあとから貼り足してよい | 論文にはない |
+
+完全性の証明は論文と違う。IV.3 の証人を正準モデルの理論の中に探すかわりに、点を貼り足す（論文の Lemma 2.11・2.18 が要らない）。
+形式化していないもの：M_A の一般論（[PL, Prop 3.15・Thm 3.19]。答えごとに検査している）、§4 以降の順序 <¹₁、算術的健全性（Prop 2.4）。
+
+順序数（Γ₀ 未満の Veblen 表記）と worm の順序数 o。最終形は `Ord.Final`。
+
+| 定理 | 内容 | 出典 |
+|---|---|---|
+| `Ord.Final.notation-linear`・`notation-wf` | 表記の大小は線形順序で、正規形の上で整礎 | 標準的な事実 |
+| `Ord.Laws` | 和の結合律・単調性、−μ + x、e^μ の単調性、e^{λ+δ} = e^λ ∘ e^δ | e^μ の計算式は [FDJ2, Thm 4.9・Lemma 4.10] |
+| `Ord.Final.worm-lt`・`worm-eq` | 文字が順序数の worm で A <₀ B ⟺ o(A) < o(B)、A ≡ B ⟺ o(A) = o(B) | o の計算規則は [FDJ1, Thm 5.8]、比較は [FD, Thm 3.17] |
+| `Ord.Final.bracket-lt`・`bracket-eq`・`bracket-onto` | o* は括弧語（≡ で割ったもの、◁）から Γ₀ 未満の順序数への同型 | [FH, Thm 38・39] |
+| `Ord.Final.bracket-rc` | BC は、番号 a を o*(a) に直した RC と同じ | [FH, Thm 38] |
+| `Ord.Final.bracket-wf` | BC の ◁ は整礎 | [FH, Thm 39] |
+
+「Γ₀ 未満の順序数」は表記の正規形のこと。集合論の順序数との対応（表記の値が本当の φ の値であること、e^μ の計算式が超指数関数の定義に合うこと）は形式化していない。o は計算規則で定義している。Ω・ψ を含む表記も扱っていない。
+
+基本列・battle・長さ。最終形は `Battle.Final`。
+
+| 定理 | 内容 | 出典 |
+|---|---|---|
+| `fundamental-below`・`-increasing`・`-cofinal` | 標準の基本列（Γ₀ 未満）：α[n] < α、極限なら n について狭義増加で共終 | 標準的な事実 |
+| `standard-battle-ends`・`hardy`・`hardy-sum`・`fast-growing` | 標準の battle は 0 に着く。Hardy 関数は全域で H_{β+γ} = H_β ∘ H_γ、ε₀ 未満で f_α = H_{ω^α} | 標準的な事実 |
+| `battle-step-wc`・`battle-step-rc` | A ⊢ ⟨0⟩next(A, m)（WC の規則だけで。順序数を使わない） | battle は Beklemishev の worm battle |
+| `worm-battle-ends`・`bracket-step`・`bracket-ends` | worm・括弧語の battle は必ず ⊤ に着く。a{n} ◁ a | [FH, Thm 42] |
+| `same-battle` | 自然数の worm を括弧語で書いても battle は同じ長さ | |
+| `normal-value`・`closed-form` | 標準形の worm W(α) は o(W(α)) = α で、next(W(α), m) = W(D(α, m + 1))（ε₀ 未満） | bc.md §3 |
+| `length`・`length-total` | W(α) の battle は、j ステップ進んだ所から k ステップで終わるなら G_{1+α}(j) = j + k + 1。G は漸化式（`Battle.Length`） | bc.md §3 |
+| `length-of-omegas`・`length-of-square`・`length-bound` | ω·c：k + 5 = 4·2^c、ω² + ω·c：k + 5 = (j+6)·2^{j+2}（j + 4 = 4·2^c）、e ≥ 2 なら G_{ω^e}(x) ≥ 2^{x+2} | bc.md §3 |
+
+停止の定理はすべて Γ₀ の表記の整礎性（`Ord.Wf`）を使う。PA・ATR₀ で証明できないことは形式化していない。
+
+## wormlab の答えの検査
+
+| 体系 | 成り立つ | 成り立たない |
+|---|---|---|
+| RC（変数・∧ を含む） | 導出：`Rc.Check.sound` | 有限モデル：`Rc.Model.unprovable` |
+| WC | 導出：`Wc.Check.sound` | 判定の照合：`Wc.Theorems.decb-refutes` |
+| BC | 導出：`Bc.Check.sound` | 番号の順位の証拠と有限モデル：`Bc.Final.refuted` |
+| BWC | 導出：`Bwc.Check.sound` | 文字の順位の証拠と `decb`：`Bwc.Final.refuted` |
+| 順序数（Γ₀ 未満） | 大小・φ・和・引き算・e^μ・o・o* の値を AnTT で計算して比べる：`Ord.Compute` | 同じ |
+| 基本列・battle | α[n]・next・a{n}・W・D の値と、battle の長さ・Hardy 関数の小さい値：`Battle.Check` | 1 違いの長さが棄却されること |
+| RC_BI・RC_BIω（変数なし） | M_A の閉包のうち使う部分の記録：`Bi.Final.proved-BI`・`proved` | M_A の表：`Bi.Final.refuted-BI`・`refuted` |
+
+さらに、証明した判定（RC は `Rc.Decide.holds`、worm は `decb`）を AnTT の中で計算させ、`rc::entails`・`wc::decide` の答えと真偽の両側で比べる。
+
+## 人が読んで確かめる所（仕様）
+- `src/Rc/Syntax.antt`・`src/Rc/Derivation.antt`：式と RC の規則
+- `src/Rc/Kripke.antt`：フレーム・条件 `IsRC`・`Forces`（健全性・完全性の定理の文に出てくる）
+- `src/Wc/Syntax.antt`・`src/Wc/Derivation.antt`：worm と WC の規則
+- `src/Order.antt`：順序の仮定 `IsLinear`
+- `src/Bwc/Syntax.antt`・`src/Bwc/Derivation.antt`：括弧語と BWC の規則
+- `src/Bc/Syntax.antt`・`src/Bc/Derivation.antt`・`src/Bc/Frame.antt`：BC の規則、T_BC、BC-フレーム、T-フレーム、Ψ
+- `src/Bc/Final.antt`・`src/Bwc/Final.antt`：主定理の文
+- `src/Ord/Term.antt`・`src/Ord/Final.antt`：順序数の表記・大小・正規形、主定理の文（o の定義は `src/Ord/Worm.antt`、演算は `src/Ord/Arith.antt`）
+- `src/Battle/Final.antt`：基本列・battle・長さの主定理の文（定義の場所はファイルの先頭に書いた）
+- `src/Bi/Syntax.antt`・`src/Bi/Derivation.antt`・`src/Bi/Kripke.antt`・`src/Bi/Final.antt`：RC_BI の言語と規則、モデルの条件 I〜IV、主定理の文
+
+ほかは、上の仕様についての定理として検査される。
+
+## 動かし方
+    ANTT=<rattle/antt> formal/run.sh 3000 3000
+
+AnTT は commit 3237c1496bb7566637d2bacf51c67d8c984d4e56 で確認した（研究プレビュー、保守なし）。メモリ 8 GB で AnTT をビルドするときは
+`CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_BUILD_JOBS=1` を付ける。
+
+## 言えること・言えないこと
+- 言える：検査を通った証拠について、その a ⊢ b（または ¬ (a ⊢ b)）が仕様の体系で成り立つ。公理は使っていない。
+- 言えない：wormlab の Rust のコードがすべての入力で正しいこと。モダリティが順序数の式は、番号を順位に直して検査している。導出は `transfer` で元の番号に移るが、反例を順序数の番号に移すには `Rc.Transport.transport` が使えるが、書き出しはまだ対応していない。BC の否定の証明書は順位の証拠を含むので、この穴はない。
+
+## 参考
+意味論の形（フレームと条件を分ける、`Forces`・`Validates`・`sound`）は [Formalized Formal Logic](https://formalizedformallogic.org/)（Lean 4）の様相論理に合わせた。コードは写していない。
+
+- [Bek14] L. D. Beklemishev, Positive provability logic for uniform reflection principles, APAL 165 (2014)
+- [dABJ] A. de Almeida Borges, J. J. Joosten, The Worm Calculus, arXiv:1803.10543
+- [FD] D. Fernández-Duque, Worms and spiders, arXiv:1605.08867
+- [PL] F. Pakhomov, V. Lazar, A reflection calculus for bar induction and the linearity of consistency strength ordering, arXiv:2610.20115v1
+- [FDJ1] D. Fernández-Duque, J. J. Joosten, Well-orders in the transfinite Japaridze algebra, arXiv:1212.3468
+- [FDJ2] D. Fernández-Duque, J. J. Joosten, Well-orders in the transfinite Japaridze algebra II, arXiv:1204.4743
+- [FH] D. Fernández-Duque, E. Hermo Reyes, arXiv:2008.13445

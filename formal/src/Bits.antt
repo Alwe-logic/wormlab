@@ -1,0 +1,149 @@
+-- 真偽の列。範囲の外の値は既定値で決まる(関係の行は false、点の集合は式ごとの値)。
+from std.Bool use Bool, false, false≢true, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Nat use suc, zero, ℕ
+from std.Path use refl, ◌≡◌
+from wormlab.Cert use and-left, and-right
+
+abbrev pub Bits : Type 0
+Bits = List Bool
+
+abbrev pub bitd : Bool → Bits → ℕ → Bool
+bitd d [] n = d
+bitd d (b ∷ r) zero = b
+bitd d (b ∷ r) (suc n) = bitd d r n
+
+abbrev pub bit : Bits → ℕ → Bool
+bit r n = bitd false r n
+
+abbrev pub nth : List Bits → ℕ → Bits
+nth [] n = []
+nth (r ∷ l) zero = r
+nth (r ∷ l) (suc n) = nth l n
+
+-- 包含
+abbrev pub sub : Bits → Bits → Bool
+sub [] s = true
+sub (true ∷ r) [] = false
+sub (false ∷ r) [] = sub r []
+sub (true ∷ r) (c ∷ s) = c && sub r s
+sub (false ∷ r) (c ∷ s) = sub r s
+
+pub sub-ok : (r s : Bits) → sub r s ≡ true → (n : ℕ) → bit r n ≡ true → bit s n ≡ true
+sub-ok [] s p n h = absurd (false≢true h)
+sub-ok (true ∷ r) [] p n h = absurd (false≢true p)
+sub-ok (false ∷ r) [] p zero h = absurd (false≢true h)
+sub-ok (false ∷ r) [] p (suc n) h = sub-ok r [] p n h
+sub-ok (true ∷ r) (c ∷ s) p zero h = and-left c (sub r s) p
+sub-ok (true ∷ r) (c ∷ s) p (suc n) h = sub-ok r s (and-right c (sub r s) p) n h
+sub-ok (false ∷ r) (c ∷ s) p zero h = absurd (false≢true h)
+sub-ok (false ∷ r) (c ∷ s) p (suc n) h = sub-ok r s p n h
+
+-- r の立っている番号 y すべてで P(y の行) が真(行の表 l を並べて進む)
+abbrev pub each : Bits → List Bits → (Bits → Bool) → Bool
+each [] l P = true
+each (true ∷ r) [] P = P [] && each r [] P
+each (false ∷ r) [] P = each r [] P
+each (true ∷ r) (k ∷ l) P = P k && each r l P
+each (false ∷ r) (k ∷ l) P = each r l P
+
+pub each-ok : (r : Bits) (l : List Bits) (P : Bits → Bool)
+    → each r l P ≡ true → (y : ℕ) → bit r y ≡ true → P (nth l y) ≡ true
+each-ok [] l P p y h = absurd (false≢true h)
+each-ok (true ∷ r) [] P p zero h = and-left (P []) (each r [] P) p
+each-ok (true ∷ r) [] P p (suc y) h = each-ok r [] P (and-right (P []) (each r [] P) p) y h
+each-ok (false ∷ r) [] P p zero h = absurd (false≢true h)
+each-ok (false ∷ r) [] P p (suc y) h = each-ok r [] P p y h
+each-ok (true ∷ r) (k ∷ l) P p zero h = and-left (P k) (each r l P) p
+each-ok (true ∷ r) (k ∷ l) P p (suc y) h = each-ok r l P (and-right (P k) (each r l P) p) y h
+each-ok (false ∷ r) (k ∷ l) P p zero h = absurd (false≢true h)
+each-ok (false ∷ r) (k ∷ l) P p (suc y) h = each-ok r l P p y h
+
+-- 2 つの表の同じ番号の行どうしで P が真(k にあって l にない行は [] とみる)
+abbrev pub both : List Bits → List Bits → (Bits → Bits → Bool) → Bool
+both [] l P = true
+both (r ∷ k) [] P = P r [] && both k [] P
+both (r ∷ k) (s ∷ l) P = P r s && both k l P
+
+pub both-ok : (k l : List Bits) (P : Bits → Bits → Bool) → both k l P ≡ true
+    → (x y : ℕ) → bit (nth k x) y ≡ true → P (nth k x) (nth l x) ≡ true
+both-ok [] l P p x y h = absurd (false≢true h)
+both-ok (r ∷ k) [] P p zero y h = and-left (P r []) (both k [] P) p
+both-ok (r ∷ k) [] P p (suc x) y h = both-ok k [] P (and-right (P r []) (both k [] P) p) x y h
+both-ok (r ∷ k) (s ∷ l) P p zero y h = and-left (P r s) (both k l P) p
+both-ok (r ∷ k) (s ∷ l) P p (suc x) y h = both-ok k l P (and-right (P r s) (both k l P) p) x y h
+
+-- r と集合 s(範囲の外は d)に共通の点があるか
+abbrev pub meets : Bits → Bits → Bool → Bool
+meets [] s d = false
+meets (true ∷ r) [] d = d || meets r [] d
+meets (false ∷ r) [] d = meets r [] d
+meets (true ∷ r) (b ∷ s) d = b || meets r s d
+meets (false ∷ r) (b ∷ s) d = meets r s d
+
+shift : (r s : Bits) (d : Bool) → (b c : Bool) → (y : ℕ) × (bit r y ≡ true) × (bitd d s y ≡ true)
+    → (y : ℕ) × (bit (b ∷ r) y ≡ true) × (bitd d (c ∷ s) y ≡ true)
+shift r s d b c (y, p, q) = (suc y, p, q)
+
+or-elim : {A : Type 0} (b c : Bool) → (b || c) ≡ true → (b ≡ true → A) → (c ≡ true → A) → A
+or-elim true c p f g = f refl
+or-elim false c p f g = g p
+
+or-right : (b c : Bool) → c ≡ true → (b || c) ≡ true
+or-right true c p = refl
+or-right false c p = p
+
+or-left : (b c : Bool) → b ≡ true → (b || c) ≡ true
+or-left true c p = refl
+or-left false c p = absurd (false≢true p)
+
+pub meets-to : (r s : Bits) (d : Bool) → meets r s d ≡ true
+    → (y : ℕ) × (bit r y ≡ true) × (bitd d s y ≡ true)
+meets-to [] s d p = absurd (false≢true p)
+meets-to (true ∷ r) [] d p =
+    or-elim d (meets r [] d) p (λ q. (zero, refl, q))
+      (λ q. let h = meets-to r [] d q in (suc h.0, h.1, h.2))
+meets-to (false ∷ r) [] d p = let h = meets-to r [] d p in (suc h.0, h.1, h.2)
+meets-to (true ∷ r) (b ∷ s) d p =
+    or-elim b (meets r s d) p (λ q. (zero, refl, q)) (λ q. shift r s d true b (meets-to r s d q))
+meets-to (false ∷ r) (b ∷ s) d p = shift r s d false b (meets-to r s d p)
+
+pub meets-from : (r s : Bits) (d : Bool) (y : ℕ)
+    → bit r y ≡ true → bitd d s y ≡ true → meets r s d ≡ true
+meets-from [] s d y p q = absurd (false≢true p)
+meets-from (true ∷ r) [] d zero p q = or-left d (meets r [] d) q
+meets-from (true ∷ r) [] d (suc y) p q = or-right d (meets r [] d) (meets-from r [] d y p q)
+meets-from (false ∷ r) [] d zero p q = absurd (false≢true p)
+meets-from (false ∷ r) [] d (suc y) p q = meets-from r [] d y p q
+meets-from (true ∷ r) (b ∷ s) d zero p q = or-left b (meets r s d) q
+meets-from (true ∷ r) (b ∷ s) d (suc y) p q = or-right b (meets r s d) (meets-from r s d y p q)
+meets-from (false ∷ r) (b ∷ s) d zero p q = absurd (false≢true p)
+meets-from (false ∷ r) (b ∷ s) d (suc y) p q = meets-from r s d y p q
+
+-- 共通部分
+abbrev pub inter : Bits → Bool → Bits → Bool → Bits
+inter [] d [] e = []
+inter [] d (c ∷ s) e = (d && c) ∷ inter [] d s e
+inter (b ∷ r) d [] e = (b && e) ∷ inter r d [] e
+inter (b ∷ r) d (c ∷ s) e = (b && c) ∷ inter r d s e
+
+pub inter-ok : (r : Bits) (d : Bool) (s : Bits) (e : Bool) (n : ℕ)
+    → bitd (d && e) (inter r d s e) n ≡ (bitd d r n && bitd e s n)
+inter-ok [] d [] e n = refl
+inter-ok [] d (c ∷ s) e zero = refl
+inter-ok [] d (c ∷ s) e (suc n) = inter-ok [] d s e n
+inter-ok (b ∷ r) d [] e zero = refl
+inter-ok (b ∷ r) d [] e (suc n) = inter-ok r d [] e n
+inter-ok (b ∷ r) d (c ∷ s) e zero = refl
+inter-ok (b ∷ r) d (c ∷ s) e (suc n) = inter-ok r d s e n
+
+-- 行ごとに集合 s と交わるか
+abbrev pub hits : List Bits → Bits → Bool → Bits
+hits [] s d = []
+hits (r ∷ l) s d = meets r s d ∷ hits l s d
+
+pub hits-ok : (l : List Bits) (s : Bits) (d : Bool) (x : ℕ)
+    → bit (hits l s d) x ≡ meets (nth l x) s d
+hits-ok [] s d x = refl
+hits-ok (r ∷ l) s d zero = refl
+hits-ok (r ∷ l) s d (suc x) = hits-ok l s d x

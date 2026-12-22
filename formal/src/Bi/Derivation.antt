@@ -1,0 +1,65 @@
+-- RC_BI と RC_BIω の導出(仕様)。[PL, Def 2.1・2.5]。公理の番号は論文のもの。
+from std.Nat use zero, ℕ, ◌<◌
+from std.Path use ◌≡◌
+from wormlab.Bi.Syntax use Below, Dia, DiaF, Mod, ModF, Push, Rank, fin, rk, rkF, ω
+from wormlab.Rc.Syntax use ⊤, ⟨◌⟩◌, Spf, ◌⋏◌
+
+-- RC_BIω
+pub data BIω : Spf Mod → Spf Mod → Type 0 where
+  Id : {A : Spf Mod} → BIω A A
+  Top : {A : Spf Mod} → BIω A ⊤
+  L1 : {A B C : Spf Mod} → BIω A C → BIω (A ⋏ B) C
+  L2 : {A B C : Spf Mod} → BIω B C → BIω (A ⋏ B) C
+  R∧ : {A B C : Spf Mod} → BIω A B → BIω A C → BIω A (B ⋏ C)
+  Md : {A B : Spf Mod} (m : Mod) → BIω A B → BIω (⟨ m ⟩ A) (⟨ m ⟩ B)
+  Cut : {A B C : Spf Mod} → BIω A B → BIω B C → BIω A C
+  ax1a : {A : Spf Mod} {r s : Rank} → Below s r
+      → BIω (⟨ Mod.dia (Dia.one r) ⟩ A) (⟨ Mod.dia (Dia.one s) ⟩ A)
+  ax1b : {A : Spf Mod} {m n : ℕ} → m < n → BIω (⟨ Mod.dia (Dia.two n) ⟩ A) (⟨ Mod.dia (Dia.two m) ⟩ A)
+  ax2 : {A : Spf Mod} {n : ℕ} → BIω (⟨ Mod.dia (Dia.two n) ⟩ A) (⟨ Mod.dia (Dia.one (rk (Dia.two n))) ⟩ A)
+  ax3 : {A : Spf Mod} → BIω A (⟨ Mod.nabla ⟩ A)
+  ax4 : {A : Spf Mod} → BIω (⟨ Mod.dia (Dia.one (fin zero)) ⟩ A) (⟨ Mod.nabla ⟩ A)
+  ax5 : {A : Spf Mod} → BIω (⟨ Mod.down ⟩ A) (⟨ Mod.nabla ⟩ A)
+  ax6 : {A : Spf Mod} {a b : Dia} → rk a ≡ rk b
+      → BIω (⟨ Mod.dia a ⟩ ⟨ Mod.dia b ⟩ A) (⟨ Mod.dia b ⟩ A)
+  ax7 : {A : Spf Mod} → BIω (⟨ Mod.nabla ⟩ ⟨ Mod.nabla ⟩ A) (⟨ Mod.nabla ⟩ A)
+  ax8 : {A : Spf Mod} → BIω (⟨ Mod.nabla ⟩ ⟨ Mod.dia (Dia.one (fin zero)) ⟩ A) (⟨ Mod.dia (Dia.one (fin zero)) ⟩ A)
+  ax9 : {A : Spf Mod} → BIω (⟨ Mod.dia (Dia.one (fin zero)) ⟩ ⟨ Mod.nabla ⟩ A) (⟨ Mod.dia (Dia.one (fin zero)) ⟩ A)
+  ax10 : {A : Spf Mod} → BIω (⟨ Mod.down ⟩ ⟨ Mod.nabla ⟩ A) (⟨ Mod.down ⟩ A)
+  ax11 : {A B : Spf Mod} {n : ℕ} → BIω (⟨ Mod.dia (Dia.two n) ⟩ A ⋏ ⟨ Mod.dia (Dia.one (fin zero)) ⟩ B)
+      (⟨ Mod.dia (Dia.two n) ⟩ (A ⋏ ⟨ Mod.down ⟩ B))
+  ax12 : {A B : Spf Mod} {a b : Dia} → Push (rk b) (rk a)
+      → BIω (⟨ Mod.dia a ⟩ A ⋏ ⟨ Mod.dia b ⟩ B) (⟨ Mod.dia a ⟩ (A ⋏ ⟨ Mod.dia b ⟩ B))
+  ax13 : BIω (⟨ Mod.down ⟩ ⊤) (⟨ Mod.dia (Dia.one ω) ⟩ ⊤)
+  ax14 : {A : Spf Mod} → BIω (⟨ Mod.down ⟩ ⟨ Mod.dia (Dia.one (fin zero)) ⟩ A) (⟨ Mod.dia (Dia.one ω) ⟩ ⟨ Mod.down ⟩ A)
+  ax15 : {A B : Spf Mod} → BIω (A ⋏ ⟨ Mod.dia (Dia.two zero) ⟩ B) (⟨ Mod.nabla ⟩ (⟨ Mod.down ⟩ A ⋏ B))
+
+-- RC_BI
+pub data BI : Spf ModF → Spf ModF → Type 0 where
+  Id : {A : Spf ModF} → BI A A
+  Top : {A : Spf ModF} → BI A ⊤
+  L1 : {A B C : Spf ModF} → BI A C → BI (A ⋏ B) C
+  L2 : {A B C : Spf ModF} → BI B C → BI (A ⋏ B) C
+  R∧ : {A B C : Spf ModF} → BI A B → BI A C → BI A (B ⋏ C)
+  Md : {A B : Spf ModF} (m : ModF) → BI A B → BI (⟨ m ⟩ A) (⟨ m ⟩ B)
+  Cut : {A B C : Spf ModF} → BI A B → BI B C → BI A C
+  ax1a : {A : Spf ModF} {m n : ℕ} → m < n → BI (⟨ ModF.dia (DiaF.one n) ⟩ A) (⟨ ModF.dia (DiaF.one m) ⟩ A)
+  ax1b : {A : Spf ModF} {m n : ℕ} → m < n → BI (⟨ ModF.dia (DiaF.two n) ⟩ A) (⟨ ModF.dia (DiaF.two m) ⟩ A)
+  ax2 : {A : Spf ModF} {n : ℕ} → BI (⟨ ModF.dia (DiaF.two n) ⟩ A) (⟨ ModF.dia (DiaF.one (rkF (DiaF.two n))) ⟩ A)
+  ax3 : {A : Spf ModF} → BI A (⟨ ModF.nabla ⟩ A)
+  ax4 : {A : Spf ModF} → BI (⟨ ModF.dia (DiaF.one zero) ⟩ A) (⟨ ModF.nabla ⟩ A)
+  ax5 : {A : Spf ModF} → BI (⟨ ModF.down ⟩ A) (⟨ ModF.nabla ⟩ A)
+  ax6 : {A : Spf ModF} {a b : DiaF} → rkF a ≡ rkF b
+      → BI (⟨ ModF.dia a ⟩ ⟨ ModF.dia b ⟩ A) (⟨ ModF.dia b ⟩ A)
+  ax7 : {A : Spf ModF} → BI (⟨ ModF.nabla ⟩ ⟨ ModF.nabla ⟩ A) (⟨ ModF.nabla ⟩ A)
+  ax8 : {A : Spf ModF} → BI (⟨ ModF.nabla ⟩ ⟨ ModF.dia (DiaF.one zero) ⟩ A) (⟨ ModF.dia (DiaF.one zero) ⟩ A)
+  ax9 : {A : Spf ModF} → BI (⟨ ModF.dia (DiaF.one zero) ⟩ ⟨ ModF.nabla ⟩ A) (⟨ ModF.dia (DiaF.one zero) ⟩ A)
+  ax10 : {A : Spf ModF} → BI (⟨ ModF.down ⟩ ⟨ ModF.nabla ⟩ A) (⟨ ModF.down ⟩ A)
+  ax11 : {A B : Spf ModF} {n : ℕ} → BI (⟨ ModF.dia (DiaF.two n) ⟩ A ⋏ ⟨ ModF.dia (DiaF.one zero) ⟩ B)
+      (⟨ ModF.dia (DiaF.two n) ⟩ (A ⋏ ⟨ ModF.down ⟩ B))
+  ax12 : {A B : Spf ModF} {a b : DiaF} → rkF b < rkF a
+      → BI (⟨ ModF.dia a ⟩ A ⋏ ⟨ ModF.dia b ⟩ B) (⟨ ModF.dia a ⟩ (A ⋏ ⟨ ModF.dia b ⟩ B))
+  ax13 : {n : ℕ} → BI (⟨ ModF.down ⟩ ⊤) (⟨ ModF.dia (DiaF.one n) ⟩ ⊤)
+  ax14 : {A : Spf ModF} {n : ℕ}
+      → BI (⟨ ModF.down ⟩ ⟨ ModF.dia (DiaF.one zero) ⟩ A) (⟨ ModF.dia (DiaF.one n) ⟩ ⟨ ModF.down ⟩ A)
+  ax15 : {A B : Spf ModF} → BI (A ⋏ ⟨ ModF.dia (DiaF.two zero) ⟩ B) (⟨ ModF.nabla ⟩ (⟨ ModF.down ⟩ A ⋏ B))

@@ -1,0 +1,147 @@
+-- 有限の反例モデルの検査器。点は自然数、根は 0。
+-- 関係は番号 0, 1, … の表の列で渡す(表の x 行目は x の後続の集合)。表のない番号の関係は空。
+from std.Bool use Bool, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Nat use le_of_suc-le-suc, suc, zero, ℕ, ◌<◌
+from std.Path use refl, sym, ◌≡◌, ◌∙◌
+from wormlab.Bits use Bits, bit, bitd, both, both-ok, each, each-ok, hits, hits-ok, inter, inter-ok, meets-from, meets-to, nth, sub, sub-ok
+from wormlab.Cert use and-left, and-right, ∧-intro
+from wormlab.Rc.Derivation use ◌⊢◌
+from wormlab.Rc.Kripke use Forces, Frame, IsRC, Valuation, sound
+from wormlab.Rc.Syntax use atom, ⊤, ⟨◌⟩◌, Spf, ◌⋏◌
+
+abbrev pub Rel : Type 0
+Rel = List Bits
+
+abbrev pub table : List Rel → ℕ → Rel
+table [] n = []
+table (l ∷ m) zero = l
+table (l ∷ m) (suc n) = table m n
+
+-- 推移性:x の後続 y の後続は x の後続
+abbrev pub trans-row : Rel → Bits → Bits → Bool
+trans-row l r s = each r l (λ t. sub t r)
+
+-- 低い番号の表 l と高い番号の表 k:包含と J
+abbrev pub pair-row : Rel → Bits → Bits → Bool
+pair-row l r s = sub r s && each r l (λ t. sub s t)
+
+abbrev pub below : Rel → List Rel → Bool
+below l [] = true
+below l (k ∷ m) = both k l (pair-row l) && below l m
+
+abbrev pub frame? : List Rel → Bool
+frame? [] = true
+frame? (l ∷ m) = (both l l (trans-row l) && below l m) && frame? m
+
+abbrev pub R : List Rel → ℕ → ℕ → ℕ → Type 0
+R m n x y = bit (nth (table m n) x) y ≡ true
+
+trans-ok : (m : List Rel) → frame? m ≡ true → (n x y z : ℕ) → R m n x y → R m n y z → R m n x z
+trans-ok [] p n x y z h g = absurd (false≢true h)
+trans-ok (l ∷ m) p zero x y z h g =
+    sub-ok (nth l y) (nth l x)
+      (each-ok (nth l x) l (λ t. sub t (nth l x))
+        (both-ok l l (trans-row l)
+          (and-left (both l l (trans-row l)) (below l m)
+            (and-left (both l l (trans-row l) && below l m) (frame? m) p)) x y h) y h) z g
+trans-ok (l ∷ m) p (suc n) x y z h g =
+    trans-ok m (and-right (both l l (trans-row l) && below l m) (frame? m) p) n x y z h g
+
+below-ok : (l : Rel) (m : List Rel) → below l m ≡ true
+    → (n x y : ℕ) → R m n x y → pair-row l (nth (table m n) x) (nth l x) ≡ true
+below-ok l [] p n x y h = absurd (false≢true h)
+below-ok l (k ∷ m) p zero x y h =
+    both-ok k l (pair-row l) (and-left (both k l (pair-row l)) (below l m) p) x y h
+below-ok l (k ∷ m) p (suc n) x y h =
+    below-ok l m (and-right (both k l (pair-row l)) (below l m) p) n x y h
+
+pair-ok : (m : List Rel) → frame? m ≡ true → (i n x y : ℕ) → i < n → R m n x y
+    → pair-row (table m i) (nth (table m n) x) (nth (table m i) x) ≡ true
+pair-ok m p i zero x y q h = elim q [ ]
+pair-ok [] p i (suc n) x y q h = absurd (false≢true h)
+pair-ok (l ∷ m) p zero (suc n) x y q h =
+    below-ok l m (and-right (both l l (trans-row l)) (below l m)
+      (and-left (both l l (trans-row l) && below l m) (frame? m) p)) n x y h
+pair-ok (l ∷ m) p (suc i) (suc n) x y q h =
+    pair-ok m (and-right (both l l (trans-row l) && below l m) (frame? m) p) i n x y
+      (le_of_suc-le-suc q) h
+
+abbrev pub frame : List Rel → Frame ℕ
+frame m = record { World = ℕ; Rel = R m }
+
+-- 検査に通った表は RC-フレームになる
+pub frame-isRC : (m : List Rel) → frame? m ≡ true → IsRC ◌<◌ (frame m)
+frame-isRC m p = record {
+    trans = trans-ok m p;
+    mono = λ i n x y q h. sub-ok (nth (table m n) x) (nth (table m i) x)
+      (and-left (sub (nth (table m n) x) (nth (table m i) x))
+        (each (nth (table m n) x) (table m i) (λ t. sub (nth (table m i) x) t))
+        (pair-ok m p i n x y q h)) y h;
+    j = λ i n x y z q h g. sub-ok (nth (table m i) x) (nth (table m i) y)
+      (each-ok (nth (table m n) x) (table m i) (λ t. sub (nth (table m i) x) t)
+        (and-right (sub (nth (table m n) x) (nth (table m i) x))
+          (each (nth (table m n) x) (table m i) (λ t. sub (nth (table m i) x) t))
+          (pair-ok m p i n x y q h)) y h) z g }
+
+-- 付値:変数 p が真の点の集合は表 v の p 行目
+abbrev pub val : (m : List Rel) → List Bits → Valuation (frame m)
+val m v x p = bit (nth v p) x ≡ true
+
+-- 式が真の点の集合(列と、範囲の外での値)
+abbrev pub out : Spf ℕ → Bool
+out ⊤ = true
+out (atom p) = false
+out (a ⋏ b) = out a && out b
+out (⟨ n ⟩ a) = false
+
+abbrev pub truth : List Rel → List Bits → Spf ℕ → Bits
+truth m v ⊤ = []
+truth m v (atom p) = nth v p
+truth m v (a ⋏ b) = inter (truth m v a) (out a) (truth m v b) (out b)
+truth m v (⟨ n ⟩ a) = hits (table m n) (truth m v a) (out a)
+
+abbrev pub at : List Rel → List Bits → Spf ℕ → ℕ → Bool
+at m v a x = bitd (out a) (truth m v a) x
+
+pub truth-to : (m : List Rel) (v : List Bits) (a : Spf ℕ) (x : ℕ)
+    → at m v a x ≡ true → Forces (frame m) (val m v) x a
+truth-to m v ⊤ x p = tt
+truth-to m v (atom q) x p = p
+truth-to m v (a ⋏ b) x p =
+    let q : (at m v a x && at m v b x) ≡ true
+        = sym (inter-ok (truth m v a) (out a) (truth m v b) (out b) x) ∙ p
+    in (truth-to m v a x (and-left (at m v a x) (at m v b x) q),
+        truth-to m v b x (and-right (at m v a x) (at m v b x) q))
+truth-to m v (⟨ n ⟩ a) x p =
+    let h = meets-to (nth (table m n) x) (truth m v a) (out a)
+          (sym (hits-ok (table m n) (truth m v a) (out a) x) ∙ p)
+    in (h.0, h.1, truth-to m v a h.0 h.2)
+
+pub truth-from : (m : List Rel) (v : List Bits) (a : Spf ℕ) (x : ℕ)
+    → Forces (frame m) (val m v) x a → at m v a x ≡ true
+truth-from m v ⊤ x s = refl
+truth-from m v (atom q) x s = s
+truth-from m v (a ⋏ b) x s =
+    inter-ok (truth m v a) (out a) (truth m v b) (out b) x
+      ∙ ∧-intro (at m v a x) (at m v b x) (truth-from m v a x s.0) (truth-from m v b x s.1)
+truth-from m v (⟨ n ⟩ a) x s =
+    hits-ok (table m n) (truth m v a) (out a) x
+      ∙ meets-from (nth (table m n) x) (truth m v a) (out a) s.0 s.1 (truth-from m v a s.0 s.2)
+
+-- 反例の検査:フレームの条件が成り立ち、根 0 で a が真、b が偽
+abbrev pub refute : List Rel → List Bits → Spf ℕ → Spf ℕ → Bool
+refute m v a b = frame? m && (at m v a zero && not (at m v b zero))
+
+not-true : (b : Bool) → not b ≡ true → b ≡ true → ⊥
+not-true true p q = false≢true p
+not-true false p q = false≢true q
+
+-- 主定理(否定の側):検査に通る反例があれば導出はない
+pub unprovable : (m : List Rel) (v : List Bits) (a b : Spf ℕ) → refute m v a b ≡ true → ¬ (a ⊢ b)
+unprovable m v a b p d =
+    let q = and-right (frame? m) (at m v a zero && not (at m v b zero)) p in
+    let c = frame-isRC m (and-left (frame? m) (at m v a zero && not (at m v b zero)) p)
+    in not-true (at m v b zero) (and-right (at m v a zero) (not (at m v b zero)) q)
+         (truth-from m v b zero (sound (frame m) c d (val m v) zero
+           (truth-to m v a zero (and-left (at m v a zero) (not (at m v b zero)) q))))

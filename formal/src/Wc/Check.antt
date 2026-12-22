@@ -1,0 +1,125 @@
+-- WC の導出の検査器(文字は自然数)。枠は Cert、ここにあるのは 1 行の検査とその正しさだけ。
+from std.Bool use Bool, false, false≢true, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Nat use ℕ, ◌<◌
+from std.Option use Option, none, some
+from std.Path use ap₂, refl, subst, sym, ◌≡◌
+from wormlab.Cert use Ok, Ok?, System, and-left, and-right, get, get-ok, guard, guard-ok
+from wormlab.Rc.Check use eqn, eqn-sound, ltn, ltn-sound
+from wormlab.Wc.Derivation use A1, A2, A3, Cut, Nec, R3, WDer
+from wormlab.Wc.Syntax use here, there, Worm, ◌∈◌
+
+pub data Line : Type 0 where
+  a1 : Worm ℕ → Line                 -- a ⊢ ⊤
+  a2 : ℕ → Worm ℕ → Line             -- n a:n n a ⊢ n a
+  a3 : ℕ → ℕ → Worm ℕ → Line         -- m n a:n a ⊢ m a(m < n)
+  cut : ℕ → ℕ → Line
+  nec : ℕ → ℕ → Line                 -- n i:行 i が a ⊢ b なら n a ⊢ n b
+  r3 : ℕ → ℕ → Line                  -- i j:行 i が a ⊢ b、行 j が a ⊢ n c なら a ⊢ b n c(b の文字はすべて n より大きい)
+
+abbrev pub eqw : Worm ℕ → Worm ℕ → Bool
+eqw [] [] = true
+eqw [] (n ∷ b) = false
+eqw (m ∷ a) [] = false
+eqw (m ∷ a) (n ∷ b) = eqn m n && eqw a b
+
+pub eqw-sound : (a b : Worm ℕ) → eqw a b ≡ true → a ≡ b
+eqw-sound [] [] p = refl
+eqw-sound [] (n ∷ b) p = absurd (false≢true p)
+eqw-sound (m ∷ a) [] p = absurd (false≢true p)
+eqw-sound (m ∷ a) (n ∷ b) p =
+    ap₂ ◌∷◌ (eqn-sound m n (and-left (eqn m n) (eqw a b) p))
+      (eqw-sound a b (and-right (eqn m n) (eqw a b) p))
+
+pub record Seq : Type 0 where
+  pub lhs : Worm ℕ
+  pub rhs : Worm ℕ
+
+abbrev pub seq : Worm ℕ → Worm ℕ → Seq
+seq a b = record { lhs = a; rhs = b }
+
+abbrev pub D : Seq → Type 0
+D s = WDer ◌<◌ s.lhs s.rhs
+
+-- b の文字がすべて n より大きいか(R3 の副条件)
+abbrev pub above : ℕ → Worm ℕ → Bool
+above n [] = true
+above n (x ∷ b) = ltn n x && above n b
+
+pub above-sound : (n : ℕ) (b : Worm ℕ) → above n b ≡ true → (x : ℕ) → x ∈ b → n < x
+above-sound n [] p x m = elim m [ ]
+above-sound n (y ∷ b) p x here = ltn-sound n y (and-left (ltn n y) (above n b) p)
+above-sound n (y ∷ b) p x (there m) = above-sound n b (and-right (ltn n y) (above n b) p) x m
+
+abbrev pub do-cut : Option Seq → Option Seq → Option Seq
+do-cut none t = none
+do-cut (some s) none = none
+do-cut (some s) (some t) = guard (eqw s.rhs t.lhs) (seq s.lhs t.rhs)
+
+abbrev pub do-nec : ℕ → Option Seq → Option Seq
+do-nec n none = none
+do-nec n (some s) = some (seq (n ∷ s.lhs) (n ∷ s.rhs))
+
+abbrev pub r3-at : Worm ℕ → Worm ℕ → Worm ℕ → Worm ℕ → Option Seq
+r3-at a b a' [] = none
+r3-at a b a' (n ∷ c) = guard (eqw a a' && above n b) (seq a (b ++ (n ∷ c)))
+
+abbrev pub do-r3 : Option Seq → Option Seq → Option Seq
+do-r3 none t = none
+do-r3 (some s) none = none
+do-r3 (some s) (some t) = r3-at s.lhs s.rhs t.lhs t.rhs
+
+abbrev pub step : List Seq → Line → Option Seq
+step e (a1 a) = some (seq a [])
+step e (a2 n a) = some (seq (n ∷ n ∷ a) (n ∷ a))
+step e (a3 m n a) = guard (ltn m n) (seq (n ∷ a) (m ∷ a))
+step e (cut i j) = do-cut (get e i) (get e j)
+step e (nec n i) = do-nec n (get e i)
+step e (r3 i j) = do-r3 (get e i) (get e j)
+
+pub cut-ok : (o o' : Option Seq) → Ok? D o → Ok? D o' → Ok? D (do-cut o o')
+cut-ok none o' h h' = tt
+cut-ok (some s) none h h' = tt
+cut-ok (some s) (some t) h h' =
+    guard-ok D (eqw s.rhs t.lhs) (seq s.lhs t.rhs)
+      (λ p. Cut (subst (λ r. WDer ◌<◌ s.lhs r) (eqw-sound s.rhs t.lhs p) h) h')
+
+pub nec-ok : (n : ℕ) (o : Option Seq) → Ok? D o → Ok? D (do-nec n o)
+nec-ok n none h = tt
+nec-ok n (some s) h = Nec h
+
+pub r3-at-ok : (a b a' r : Worm ℕ) → WDer ◌<◌ a b → WDer ◌<◌ a' r → Ok? D (r3-at a b a' r)
+r3-at-ok a b a' [] d d' = tt
+r3-at-ok a b a' (n ∷ c) d d' =
+    guard-ok D (eqw a a' && above n b) (seq a (b ++ (n ∷ c)))
+      (λ p. R3 d
+        (subst (λ l. WDer ◌<◌ l (n ∷ c)) (sym (eqw-sound a a' (and-left (eqw a a') (above n b) p))) d')
+        (above-sound n b (and-right (eqw a a') (above n b) p)))
+
+pub r3-ok : (o o' : Option Seq) → Ok? D o → Ok? D o' → Ok? D (do-r3 o o')
+r3-ok none o' h h' = tt
+r3-ok (some s) none h h' = tt
+r3-ok (some s) (some t) h h' = r3-at-ok s.lhs s.rhs t.lhs t.rhs h h'
+
+pub step-ok : (e : List Seq) (l : Line) → Ok D e → Ok? D (step e l)
+step-ok e (a1 a) h = A1
+step-ok e (a2 n a) h = A2
+step-ok e (a3 m n a) h = guard-ok D (ltn m n) (seq (n ∷ a) (m ∷ a)) (λ p. A3 (ltn-sound m n p))
+step-ok e (cut i j) h = cut-ok (get e i) (get e j) (get-ok D e i h) (get-ok D e j h)
+step-ok e (nec n i) h = nec-ok n (get e i) (get-ok D e i h)
+step-ok e (r3 i j) h = r3-ok (get e i) (get e j) (get-ok D e i h) (get-ok D e j h)
+
+abbrev pub eqs : Seq → Seq → Bool
+eqs s t = eqw s.lhs t.lhs && eqw s.rhs t.rhs
+
+pub eqs-sound : (s t : Seq) → eqs s t ≡ true → s ≡ t
+eqs-sound s t p =
+    ap₂ seq (eqw-sound s.lhs t.lhs (and-left (eqw s.lhs t.lhs) (eqw s.rhs t.rhs) p))
+      (eqw-sound s.rhs t.rhs (and-right (eqw s.lhs t.lhs) (eqw s.rhs t.rhs) p))
+
+abbrev pub WC : System
+WC = record { Jud = Seq; Der = D; Line = Line; eq = eqs; eq-sound = eqs-sound; step = step; step-ok = step-ok }
+
+-- 主定理:検査が通れば導出がある
+pub sound : (ls : List Line) (a b : Worm ℕ) → wormlab.Cert.check WC ls (seq a b) ≡ true → WDer ◌<◌ a b
+sound ls a b p = wormlab.Cert.sound WC ls (seq a b) p

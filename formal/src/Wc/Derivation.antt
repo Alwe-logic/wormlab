@@ -1,0 +1,14 @@
+-- Worm Calculus の導出(仕様)。[dABJ, Def 3.1] A. de Almeida Borges, J. J. Joosten, The Worm Calculus, arXiv:1803.10543。
+-- 規則の名前は wormlab の wc.rs の WcRule と同じ。WDer lt A B が「WC ⊢ A ⊢ B」。
+from std.List use [], ◌++◌, ◌∷◌
+from wormlab.Wc.Syntax use Worm, ◌∈◌
+
+pub data WDer {Λ : Type 0} (lt : Λ → Λ → Type 0) : Worm Λ → Worm Λ → Type 0 where
+  A1 : {a : Worm Λ} → WDer lt a []
+  A2 : {n : Λ} {a : Worm Λ} → WDer lt (n ∷ n ∷ a) (n ∷ a)
+  A3 : {m n : Λ} {a : Worm Λ} → lt m n → WDer lt (n ∷ a) (m ∷ a)
+  Cut : {a b c : Worm Λ} → WDer lt a b → WDer lt b c → WDer lt a c
+  Nec : {n : Λ} {a b : Worm Λ} → WDer lt a b → WDer lt (n ∷ a) (n ∷ b)
+  -- b の文字はすべて n より大きい
+  R3 : {n : Λ} {a b c : Worm Λ} → WDer lt a b → WDer lt a (n ∷ c)
+      → ((x : Λ) → x ∈ b → lt n x) → WDer lt a (b ++ (n ∷ c))

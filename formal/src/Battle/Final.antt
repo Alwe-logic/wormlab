@@ -1,0 +1,110 @@
+-- 基本列・battle・長さについての主定理。仮定は残っていない。公理なし。
+-- 定義:α[n] は Ord.Fund.fund、標準の battle は Ord.Hardy.Down、Hardy 関数は Ord.Hardy.H、
+--   worm の battle は Battle.Nat の next・Runs、括弧語の battle は Battle.Bracket の fall・BRuns、
+--   標準形の worm W・閉じた形 D は Battle.Closed、長さの漸化式 G は Battle.Length
+from std.List use ◌∷◌
+from std.Nat use suc, two, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from std.Path use subst, ◌≡◌, ◌∙◌, sym
+from wormlab.Battle.Bracket use BRuns, bracket-battle-ends, fall, fall-below
+from wormlab.Battle.Closed use D, W, up
+from wormlab.Battle.Formula use 4+, Big, length-omegas, length-square, lower-bound, two'
+from wormlab.Battle.Length use G, P, battle-length, g-total
+from wormlab.Battle.Nat use Runs, battle-ends, next, next-below, next-below-rc, on
+from wormlab.Battle.Normal use next-normal, up-ok
+from wormlab.Battle.Unary use from-nat, runs-agree
+from wormlab.Battle.Value use value
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Ord.Cantor use Cn
+from wormlab.Ord.Cofinal use cofinal
+from wormlab.Ord.Fund use Kind, Lim, View, fund, fund-lt, fund-mono, fund-nf, kind, kind-suc, limit, nil, succ, v0, view, vl, vs
+from wormlab.Ord.Hardy use Down, F, H, cat, descent, fast-hardy, hardy-cat, hardy-total, hardy-unique
+from wormlab.Ord.Term use Lt, NF, T, V
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Syntax use ⟨◌⟩◌
+from wormlab.Wc.Derivation use WDer
+from wormlab.Wc.Syntax use Worm, spf
+
+-- ---------------------------------------------------------------- 標準の基本列(Γ₀ 未満)
+
+abbrev IsLim : Kind → Type 0
+IsLim limit = Unit {0}
+IsLim succ = ⊥
+IsLim nil = ⊥
+
+to-lim : (x : T) → kind x ≡ limit → Lim x
+to-lim x = go (view x)
+  where
+    go : {x : T} → View x → kind x ≡ limit → Lim x
+    go v0 q = absurd (subst IsLim (sym q) tt)
+    go (vs s) q = absurd (subst IsLim (sym q ∙ kind-suc s) tt)
+    go (vl l) q = l
+
+pub fundamental-below : (x : T) (n : ℕ) → NF x → Lt T.zero x → NF (fund x n) × Lt (fund x n) x
+fundamental-below x n k p = (fund-nf x n k, fund-lt x n k p)
+
+pub fundamental-increasing : (x : T) (n : ℕ) → NF x → kind x ≡ limit → Lt (fund x n) (fund x (suc n))
+fundamental-increasing x n k q = fund-mono n (to-lim x q) k
+
+pub fundamental-cofinal : (x y : T) → NF x → kind x ≡ limit → NF y → Lt y x → (n : ℕ) × Lt y (fund x n)
+fundamental-cofinal x y k q m u = cofinal (to-lim x q) k y m u
+
+pub standard-battle-ends : (x : T) → NF x → (k : ℕ) → (s : ℕ) × Down x k s
+standard-battle-ends = descent
+
+-- Hardy 関数は全域で、H_{β+γ} = H_β ∘ H_γ。ε₀ 未満では f_α = H_{ω^α}
+pub hardy : (x : T) → NF x → (n : ℕ) → (y : ℕ) × H x n y × ((z : ℕ) → H x n z → y ≡ z)
+hardy x k n = let r = hardy-total x k n in (r.0, r.1, λ z h. hardy-unique r.1 h)
+
+pub hardy-sum : (x c : T) {n m y : ℕ} → H c n m → H x m y → H (cat x c) n y
+hardy-sum x c = hardy-cat x
+
+pub fast-growing : {x : T} {n y : ℕ} → Cn x → F x n y → H (V T.zero x T.zero) n y
+fast-growing = fast-hardy
+
+-- ---------------------------------------------------------------- worm の battle
+
+-- A ⊢ ⟨0⟩next(A, m)
+pub battle-step-wc : (x : ℕ) (w : Worm ℕ) (m : ℕ) → WDer ◌<◌ (x ∷ w) (zero ∷ next (x ∷ w) m)
+battle-step-wc = next-below
+
+pub battle-step-rc : (x : ℕ) (w : Worm ℕ) (m : ℕ) → Der ◌<◌ (spf (x ∷ w)) (⟨ zero ⟩ spf (next (x ∷ w) m))
+battle-step-rc = next-below-rc
+
+pub worm-battle-ends : (w : Worm ℕ) (j : ℕ) → (k : ℕ) × Runs w j k
+worm-battle-ends = battle-ends
+
+pub bracket-step : (x c : 𝔅) (n : ℕ) → wormlab.Bc.Derivation.Lt (fall (𝔅.⟨◌⟩◌ x c) n) (𝔅.⟨◌⟩◌ x c)
+bracket-step = fall-below
+
+pub bracket-ends : (a : 𝔅) (j : ℕ) → (k : ℕ) × BRuns a j k
+bracket-ends = bracket-battle-ends
+
+pub same-battle : {w : Worm ℕ} {j k : ℕ} → Runs w j k → BRuns (from-nat w) j k
+same-battle = runs-agree
+
+-- ---------------------------------------------------------------- 閉じた形(ε₀ 未満)
+
+-- W(α) は α の worm で、1 ステップは W(α) を W(D(α, m + 1)) に移す
+pub normal-value : (x : T) → Cn x → NF x → on (W x) ≡ x
+normal-value = value
+
+pub closed-form : (x : T) (m : ℕ) → Cn x → NF x → next (W x) m ≡ W (D x (suc m))
+closed-form = next-normal
+
+-- 長さは漸化式 G のとおりで、G はいつも値をもつ
+pub length : (a : T) {j k y : ℕ} → Cn a → NF a → G (up a) j y → Runs (W a) j k → y ≡ suc (j + k)
+length = battle-length
+
+pub length-total : (a : T) → Cn a → NF a → (j : ℕ) → (y : ℕ) × G (up a) j y
+length-total a k n j = let u = up-ok a k n in g-total (up a) u.0 u.1 j
+
+pub length-of-omegas : (c : ℕ) {k : ℕ} → Runs (W (wormlab.Ord.Fund.times (suc c) wormlab.Ord.Hardy.ω)) zero k
+    → suc (4+ k) ≡ 4+ zero * two ^ suc c
+length-of-omegas = length-omegas
+
+pub length-of-square : (c : ℕ) {k : ℕ} → Runs (W (V T.zero two' (wormlab.Ord.Fund.times c wormlab.Ord.Hardy.ω))) zero k
+    → (j : ℕ) × (4+ j ≡ 4+ zero * two ^ c) × (suc (4+ k) ≡ suc (suc (4+ j)) * two ^ suc (suc j))
+length-of-square = length-square
+
+pub length-bound : {e : T} {x y : ℕ} → Big e → Cn e → NF e → P e x y → two ^ suc (suc x) ≤ y
+length-bound = lower-bound

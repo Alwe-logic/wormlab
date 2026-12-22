@@ -1,0 +1,52 @@
+-- ε₀ 未満の表記:φ(a, b) の a がすべて 0(Cantor 標準形)。
+from std.Nat use suc, zero, ℕ
+from std.Path use subst, sym, ◌≡◌, ◌∙◌, ap
+from wormlab.Ord.Arith use phi
+from wormlab.Ord.Fund use Lim, fund, fund-arg, fund-pow, fund-suc, fund-tail, fund-zero, l-arg, l-diag, l-iter, l-pow, l-tail, phi-keep, pred, times, view, v0, vl, vs, View
+from wormlab.Ord.Linear use no-zero
+from wormlab.Ord.Term use NoFix, T, V
+
+abbrev pub Cn : T → Type 0
+Cn T.zero = Unit {0}
+Cn (V T.zero b c) = Cn b × Cn c
+Cn (V (V i j k) b c) = ⊥
+
+pub cn-nofix : (b : T) → Cn b → NoFix T.zero b
+cn-nofix T.zero k = tt
+cn-nofix (V T.zero q T.zero) k = λ u. no-zero u
+cn-nofix (V T.zero q (V x y z)) k = tt
+cn-nofix (V (V i j l) q r) k = absurd k
+
+-- ω^b は φ(0, b) のまま
+pub cn-phi : (b : T) → Cn b → phi T.zero b ≡ V T.zero b T.zero
+cn-phi b k = phi-keep T.zero b (cn-nofix b k)
+
+pub cn-pred : (x : T) → Cn x → Cn (pred x)
+cn-pred T.zero k = tt
+cn-pred (V T.zero b T.zero) k = tt
+cn-pred (V T.zero b (V x y z)) k = (k.0, cn-pred (V x y z) k.1)
+cn-pred (V (V i j l) b c) k = absurd k
+
+cn-times : (n : ℕ) (b : T) → Cn b → Cn (times n (V T.zero b T.zero))
+cn-times zero b k = tt
+cn-times (suc n) b k = (k, cn-times n b k)
+
+pub cn-fund : (x : T) (n : ℕ) → Cn x → Cn (fund x n)
+cn-fund x n k = all (view x) k
+  where
+    lim : {x : T} → Lim x → Cn x → Cn (fund x n)
+    lim (l-tail {a = T.zero} {b} {x} {y} {z} l) k = subst Cn (sym (fund-tail T.zero b x y z n)) (k.0, lim l k.1)
+    lim (l-tail {a = V i j c} l) k = absurd k
+    lim (l-pow {b} s) k =
+        subst Cn (sym (fund-pow n s ∙ ap (times n) (cn-phi (pred b) (cn-pred b k.0)))) (cn-times n (pred b) (cn-pred b k.0))
+    lim (l-arg {a = T.zero} {b} l) k =
+        subst Cn (sym (fund-arg T.zero n l ∙ cn-phi (fund b n) (lim l k.0))) (lim l k.0, tt)
+    lim (l-arg {a = V i j c} l) k = absurd k
+    lim (l-iter {a = T.zero} s g) k = elim s [ ]
+    lim (l-iter {a = V i j c} s g) k = absurd k
+    lim (l-diag {a = T.zero} l g) k = elim l [ ]
+    lim (l-diag {a = V i j c} l g) k = absurd k
+    all : {x : T} → View x → Cn x → Cn (fund x n)
+    all v0 k = subst Cn (sym (fund-zero n)) tt
+    all {x} (vs s) k = subst Cn (sym (fund-suc n s)) (cn-pred x k)
+    all (vl l) k = lim l k

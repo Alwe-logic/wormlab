@@ -1,0 +1,27 @@
+-- 論文 Thm 3.6 (thm:direct) の (iv) ⇒ (ii) を構成的に言うための形。
+-- φ ⊢ ψ ごとに 1 つの有限の BC-フレームと、φ が真の点 root があり、そこで ψ も真なら
+-- 副条件が φ, ψ の番号どうしの比較だけの導出がある。
+from std.List use List
+from std.Logic use ◌⊎◌
+from wormlab.Bc.Derivation use Main, TBC, Theory
+from wormlab.Bc.Frame use IsBC
+
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Rc.Finite use ◌∈◌
+from wormlab.Rc.Kripke use Forces, Frame, Valuation
+from wormlab.Rc.Syntax use Spf
+from wormlab.Rc.Transport use Occurs
+
+-- T_BC ∩ Cmp(S)、S は φ, ψ に現れる番号の全体
+abbrev pub Sig : Spf 𝔅 → Spf 𝔅 → Theory
+Sig φ ψ σ = TBC σ × (Occurs σ.src φ ⊎ Occurs σ.src ψ) × (Occurs σ.tgt φ ⊎ Occurs σ.tgt ψ)
+
+pub record Canon (φ ψ : Spf 𝔅) : Type 1 where
+  pub frame : Frame 𝔅
+  pub isBC : IsBC frame
+  pub worlds : List frame.World
+  pub all : (x : frame.World) → x ∈ worlds
+  pub val : Valuation frame
+  pub root : frame.World
+  pub forces : Forces frame val root φ
+  pub back : Forces frame val root ψ → Main (Sig φ ψ) φ ψ

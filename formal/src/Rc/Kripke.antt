@@ -1,0 +1,44 @@
+-- RC の Kripke 意味論(仕様)と健全性。
+-- 形は Formalized Formal Logic の様相論理に合わせた:フレームは関係だけを持ち、体系の条件は IsRC に分ける。
+-- 条件は [Bek14, §4] の RC-フレーム(推移性・単調性・J)。非反射性や整礎性は課さない。
+from std.Nat use ℕ
+from wormlab.Rc.Derivation use Cut, Der, Four, Id, J, Mono, Nec, Top, ∧E1, ∧E2, ∧I
+from wormlab.Rc.Syntax use atom, ⊤, ⟨◌⟩◌, Spf, ◌⋏◌
+
+pub record Frame (Λ : Type 0) : Type 1 where
+  pub World : Type 0
+  pub Rel : Λ → World → World → Type 0
+
+pub record IsRC {Λ : Type 0} (lt : Λ → Λ → Type 0) (F : Frame Λ) : Type 0 where
+  pub trans : (n : Λ) (x y z : F.World) → F.Rel n x y → F.Rel n y z → F.Rel n x z
+  pub mono : (m n : Λ) (x y : F.World) → lt m n → F.Rel n x y → F.Rel m x y
+  pub j : (m n : Λ) (x y z : F.World) → lt m n → F.Rel n x y → F.Rel m x z → F.Rel m y z
+
+abbrev pub Valuation : {Λ : Type 0} → Frame Λ → Type 1
+Valuation F = F.World → ℕ → Type 0
+
+-- x ⊩ a
+abbrev pub Forces : {Λ : Type 0} (F : Frame Λ) → Valuation F → F.World → Spf Λ → Type 0
+Forces F V x ⊤ = Unit {0}
+Forces F V x (atom p) = V x p
+Forces F V x (a ⋏ b) = Forces F V x a × Forces F V x b
+Forces F V x (⟨ n ⟩ a) = (y : F.World) × F.Rel n x y × Forces F V y a
+
+-- シーケント a ⊢ b がフレームで妥当:どの付値のどの点でも、a が真なら b も真
+abbrev pub Validates : {Λ : Type 0} → Frame Λ → Spf Λ → Spf Λ → Type 1
+Validates F a b = (V : Valuation F) (x : F.World) → Forces F V x a → Forces F V x b
+
+-- 健全性 [Bek14, §4]。順序 lt の性質は使わない
+pub sound : {Λ : Type 0} {lt : Λ → Λ → Type 0} (F : Frame Λ) → IsRC lt F
+    → {a b : Spf Λ} → Der lt a b → Validates F a b
+sound F c Id V x s = s
+sound F c Top V x s = tt
+sound F c ∧E1 V x s = s.0
+sound F c ∧E2 V x s = s.1
+sound F c (∧I d e) V x s = (sound F c d V x s, sound F c e V x s)
+sound F c (Cut d e) V x s = sound F c e V x (sound F c d V x s)
+sound F c (Nec d) V x s = (s.0, s.1, sound F c d V s.0 s.2)
+sound F c (Four {n}) V x s = (s.2.0, c.trans n x s.0 s.2.0 s.1 s.2.1, s.2.2)
+sound F c (Mono {m} {n} p) V x s = (s.0, c.mono m n x s.0 p s.1, s.2)
+sound F c (J {m} {n} p) V x s =
+    (s.0.0, s.0.1, (s.0.2, (s.1.0, c.j m n x s.0.0 s.1.0 p s.0.1 s.1.1, s.1.2)))

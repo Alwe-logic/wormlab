@@ -1,0 +1,63 @@
+-- 文字の範囲を保つ BWC の導出(bwc.md §4 の系 A5 の形)。
+-- Loc p q a b:a ⊢ b の導出で、出てくる語の文字がどれも p か q の文字であるもの。
+-- 規則は ◌⊢◌ と同じ。Cut 以外の規則では前提の語の文字は結論の文字なので、条件が要るのは Cut の中間の語だけ。
+-- 副条件 x ⊢ ()y、x ⊢ y の導出も、その副条件の両辺の文字について同じ形をしている(遺伝的)。
+from std.Logic use ◌⊎◌
+from wormlab.Bwc.Derivation use ◌⊢◌
+from wormlab.Bwc.Syntax use here, there, ⊤, ⟨◌⟩◌, 𝔅, ◌∈◌, ◌⋅◌
+
+-- c の文字はどれも p か q の文字
+abbrev pub Within : 𝔅 → 𝔅 → 𝔅 → Type 0
+Within p q c = (z : 𝔅) → z ∈ c → z ∈ p ⊎ z ∈ q
+
+pub data Loc : 𝔅 → 𝔅 → 𝔅 → 𝔅 → Type 0 where
+  A1 : {p q a : 𝔅} → Loc p q a ⊤
+  A2 : {p q x c : 𝔅} → Loc p q (⟨ x ⟩ ⟨ x ⟩ c) (⟨ x ⟩ c)
+  A3< : {p q x y c : 𝔅} → Loc x (⟨ ⊤ ⟩ y) x (⟨ ⊤ ⟩ y) → Loc p q (⟨ x ⟩ c) (⟨ y ⟩ c)
+  A3≤ : {p q x y c : 𝔅} → Loc x y x y → Loc p q (⟨ x ⟩ c) (⟨ y ⟩ c)
+  Cut : {p q a b c : 𝔅} → Within p q b → Loc p q a b → Loc p q b c → Loc p q a c
+  Nec : {p q x a b : 𝔅} → Loc p q a b → Loc p q (⟨ x ⟩ a) (⟨ x ⟩ b)
+  R3 : {p q a b x c : 𝔅} → Loc p q a b → Loc p q a (⟨ x ⟩ c)
+      → ((y : 𝔅) → y ∈ b → Loc y (⟨ ⊤ ⟩ x) y (⟨ ⊤ ⟩ x)) → Loc p q a (b ⋅ ⟨ x ⟩ c)
+
+-- 条件を忘れる
+pub forget : {p q a b : 𝔅} → Loc p q a b → a ⊢ b
+forget A1 = ◌⊢◌.A1
+forget A2 = ◌⊢◌.A2
+forget (A3< h) = ◌⊢◌.A3< (forget h)
+forget (A3≤ h) = ◌⊢◌.A3≤ (forget h)
+forget (Cut w d e) = ◌⊢◌.Cut (forget d) (forget e)
+forget (Nec d) = ◌⊢◌.Nec (forget d)
+forget (R3 d e h) = ◌⊢◌.R3 (forget d) (forget e) (λ y m. forget (h y m))
+
+pub loc-refl : {p q : 𝔅} (a : 𝔅) → Loc p q a a
+loc-refl ⊤ = A1
+loc-refl (⟨ x ⟩ a) = Nec (loc-refl a)
+
+pub in-left : {z : 𝔅} {a : 𝔅} (b : 𝔅) → z ∈ a → z ∈ a ⋅ b
+in-left b here = here
+in-left b (there m) = there (in-left b m)
+
+pub in-right : {z : 𝔅} (a : 𝔅) {b : 𝔅} → z ∈ b → z ∈ a ⋅ b
+in-right ⊤ m = m
+in-right (⟨ x ⟩ a) m = there (in-right a m)
+
+-- 定義どおり、導出の途中の語が範囲に収まることの確認:導出に出てくるどのシーケントの両辺も Within
+pub data Occurs (u v : 𝔅) : {p q a b : 𝔅} → Loc p q a b → Type 0 where
+  self : {p q : 𝔅} (d : Loc p q u v) → Occurs u v d
+  cut-l : {p q a b c : 𝔅} {w : Within p q b} {d : Loc p q a b} {e : Loc p q b c} → Occurs u v d → Occurs u v (Cut w d e)
+  cut-r : {p q a b c : 𝔅} {w : Within p q b} {d : Loc p q a b} {e : Loc p q b c} → Occurs u v e → Occurs u v (Cut w d e)
+  nec : {p q x a b : 𝔅} {d : Loc p q a b} → Occurs u v d → Occurs u v (Nec {x = x} d)
+  r3-l : {p q a b x c : 𝔅} {d : Loc p q a b} {e : Loc p q a (⟨ x ⟩ c)}
+      {h : (y : 𝔅) → y ∈ b → Loc y (⟨ ⊤ ⟩ x) y (⟨ ⊤ ⟩ x)} → Occurs u v d → Occurs u v (R3 d e h)
+  r3-r : {p q a b x c : 𝔅} {d : Loc p q a b} {e : Loc p q a (⟨ x ⟩ c)}
+      {h : (y : 𝔅) → y ∈ b → Loc y (⟨ ⊤ ⟩ x) y (⟨ ⊤ ⟩ x)} → Occurs u v e → Occurs u v (R3 d e h)
+
+pub within : {u v p q a b : 𝔅} {d : Loc p q a b} → Occurs u v d
+    → Within p q a → Within p q b → Within p q u × Within p q v
+within (self d) wa wb = (wa, wb)
+within (cut-l {w = w} o) wa wb = within o wa w
+within (cut-r {w = w} o) wa wb = within o w wb
+within (nec o) wa wb = within o (λ z m. wa z (there m)) (λ z m. wb z (there m))
+within (r3-l {b = b} {x = x} {c = c} o) wa wb = within o wa (λ z m. wb z (in-left (⟨ x ⟩ c) m))
+within (r3-r {b = b} o) wa wb = within o wa (λ z m. wb z (in-right b m))

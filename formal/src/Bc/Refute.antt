@@ -1,0 +1,56 @@
+-- BC の否定の証明書:¬ BC φ ψ。
+-- 証明書 = 導出の行 + 文字の順位の表(Bc.Evidence)+ 番号を順位に直した RC のシーケントの有限の反例(Rc.Model)。
+-- 正しさは、論文の順序 O(Bc.Order)と翻訳 to-rc(BC φ ψ ならば RC_Λ で φ^τ ⊢ ψ^τ)を仮定して示す。
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List, []
+from std.Path use ◌≡◌
+from wormlab.Bc.Check use BCsys, Line, Seq, seq
+from wormlab.Bc.Derivation use BC
+from wormlab.Bc.Evidence use Class, covers, rank, ranked, runs, runs-ok, table?
+from wormlab.Bc.Order use WordOrder
+from wormlab.Bc.Syntax use word
+from wormlab.Bits use Bits
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Cert use and-left, and-right
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Model use Rel, refute, unprovable
+from wormlab.Rc.Syntax use Spf, rename
+
+pub record Cert : Type 0 where
+  pub lines : List Line
+  pub classes : List Class
+  pub rels : List Rel                       -- 順位 0, 1, … の関係
+  pub vals : List Bits
+
+abbrev pub goal : 𝔅 → 𝔅 → Seq
+goal a b = seq (word a) (word b)
+
+-- φ, ψ の番号がすべて表にある
+abbrev pub covered : Cert → Spf 𝔅 → Spf 𝔅 → Bool
+covered c φ ψ = covers c.classes φ && covers c.classes ψ
+
+-- 順位に直したシーケントに有限の反例がある
+abbrev pub countered : Cert → Spf 𝔅 → Spf 𝔅 → Bool
+countered c φ ψ = refute c.rels c.vals (rename (rank c.classes) φ) (rename (rank c.classes) ψ)
+
+-- 行が通り、表の証拠がそろっている
+abbrev pub ordered : Cert → Bool
+ordered c = runs BCsys c.lines (table? BCsys goal c.classes) []
+
+abbrev pub checker : Cert → Spf 𝔅 → Spf 𝔅 → Bool
+checker c φ ψ = covered c φ ψ && (countered c φ ψ && ordered c)
+
+-- 主定理(否定の側)
+pub refuted : (O : WordOrder)
+    → ((φ ψ : Spf 𝔅) → BC φ ψ → Der O.lt (rename O.cls φ) (rename O.cls ψ))
+    → (c : Cert) (φ ψ : Spf 𝔅) → checker c φ ψ ≡ true → ¬ BC φ ψ
+refuted O to-rc c φ ψ p d =
+    let cov = and-left (covered c φ ψ) (countered c φ ψ && ordered c) p in
+    let rest = and-right (covered c φ ψ) (countered c φ ψ && ordered c) p in
+    let env = runs-ok BCsys c.lines (table? BCsys goal c.classes) [] tt
+          (and-right (countered c φ ψ) (ordered c) rest)
+    in unprovable c.rels c.vals (rename (rank c.classes) φ) (rename (rank c.classes) ψ)
+      (and-left (countered c φ ψ) (ordered c) rest)
+      (ranked BCsys goal O (λ a b. to-rc (word a) (word b)) env.0 env.1 c.classes env.2 φ ψ
+        (and-left (covers c.classes φ) (covers c.classes ψ) cov)
+        (and-right (covers c.classes φ) (covers c.classes ψ) cov) (to-rc φ ψ d))

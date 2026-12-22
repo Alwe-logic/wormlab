@@ -1,0 +1,555 @@
+-- RC_BIω の有限の反例モデルの検査器。点は自然数、根は 0。変数はどこでも偽。
+-- 関係は行の表で渡す:ones の n 番目が R¹_{n+1}(表が尽きたら R¹_ω と同じ)、om が R¹_ω、
+-- twos の n 番目が R²_{n+2}(表が尽きたら空)、dn が R↓、nb が R∇(反射の分も書く。R¹_1 ⊆ R∇ などは表どうしで調べる)。
+from std.Bool use Bool, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use add_comm, le_dest, le_of_lt, suc, suc-add, zero, zero-add, zero-le, ℕ, ◌+◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+from wormlab.Bi.Derivation use BIω
+from wormlab.Bi.Kripke use IsBI, IsBase, sound
+from wormlab.Bi.Syntax use Below, Dia, Mod, Push, Rank, dia, down, fin, nabla, one, rk, two, ω
+from wormlab.Bits use Bits, bit, bitd, both, both-ok, each, each-ok, hits, hits-ok, inter, inter-ok, meets, meets-from, meets-to, nth, sub, sub-ok
+from wormlab.Cert use and-left, and-right, ∧-intro
+from wormlab.Rc.Check use eqn, eqn-sound
+from wormlab.Rc.Kripke use Forces, Frame, Valuation
+from wormlab.Rc.Syntax use atom, ⊤, ⟨◌⟩◌, Spf, ◌⋏◌
+
+abbrev pub Tb : Type 0
+Tb = List Bits
+
+pub record Tabs : Type 0 where
+  pub ones : List Tb
+  pub om : Tb
+  pub twos : List Tb
+  pub dn : Tb
+  pub nb : Tb
+  pub cps : List (List ℕ)                  -- x R²_2 y のときの IV.3 の証人
+
+-- 表の n 番目(なければ d)
+abbrev pub tb : Tb → List Tb → ℕ → Tb
+tb d [] n = d
+tb d (a ∷ l) zero = a
+tb d (a ∷ l) (suc n) = tb d l n
+
+abbrev pub hd : Tb → List Tb → Tb
+hd d [] = d
+hd d (a ∷ l) = a
+
+abbrev pub tl : List Tb → List Tb
+tl [] = []
+tl (a ∷ l) = l
+
+-- 表の間の条件。On a x y は「a の x 行目に y がある」
+abbrev pub On : Tb → ℕ → ℕ → Type 0
+On a x y = bit (nth a x) y ≡ true
+
+abbrev pub subT : Tb → Tb → Bool
+subT a b = both a b sub
+
+pub subT-ok : (a b : Tb) → subT a b ≡ true → (x y : ℕ) → On a x y → On b x y
+subT-ok a b h x y s = sub-ok (nth a x) (nth b x) (both-ok a b sub h x y s) y s
+
+-- a;b ⊆ c
+abbrev pub compT : Tb → Tb → Tb → Bool
+compT a b c = both a c (λ r s. each r b (λ t. sub t s))
+
+pub compT-ok : (a b c : Tb) → compT a b c ≡ true → (x y z : ℕ) → On a x y → On b y z → On c x z
+compT-ok a b c h x y z s t =
+    sub-ok (nth b y) (nth c x)
+      (each-ok (nth a x) b (λ t. sub t (nth c x))
+        (both-ok a c (λ r s. each r b (λ t. sub t s)) h x y s) y s) z t
+
+-- x a y かつ x b z なら y c z
+abbrev pub crossT : Tb → Tb → Tb → Bool
+crossT a b c = both a b (λ r s. each r c (λ t. sub s t))
+
+pub crossT-ok : (a b c : Tb) → crossT a b c ≡ true → (x y z : ℕ) → On a x y → On b x z → On c y z
+crossT-ok a b c h x y z s t =
+    sub-ok (nth b x) (nth c y)
+      (each-ok (nth a x) c (λ t. sub (nth b x) t)
+        (both-ok a b (λ r s. each r c (λ t. sub s t)) h x y s) y s) z t
+
+-- R¹ の表:となりどうしの条件 I.1・II.1・III.1
+abbrev pub okP : Tb → Tb → Bool
+okP a b = subT b a && (compT a a a && crossT b a a)
+
+abbrev pub chain : Tb → List Tb → Bool
+chain d [] = okP d d
+chain d (a ∷ l) = okP a (hd d l) && chain d l
+
+hd-tb : (d : Tb) (l : List Tb) → hd d l ≡ tb d l zero
+hd-tb d [] = refl
+hd-tb d (a ∷ l) = refl
+
+chain-ok : (d : Tb) (l : List Tb) → chain d l ≡ true → (n : ℕ) → okP (tb d l n) (tb d l (suc n)) ≡ true
+chain-ok d [] h n = h
+chain-ok d (a ∷ l) h zero =
+    subst (λ t. okP a t ≡ true) (hd-tb d l) (and-left (okP a (hd d l)) (chain d l) h)
+chain-ok d (a ∷ l) h (suc n) = chain-ok d l (and-right (okP a (hd d l)) (chain d l) h) n
+
+chain-end : (d : Tb) (l : List Tb) → chain d l ≡ true → okP d d ≡ true
+chain-end d [] h = h
+chain-end d (a ∷ l) h = chain-end d l (and-right (okP a (hd d l)) (chain d l) h)
+
+chain-om : (d : Tb) (l : List Tb) → chain d l ≡ true → (n x y : ℕ) → On d x y → On (tb d l n) x y
+chain-om d [] h n x y s = s
+chain-om d (a ∷ l) h (suc n) x y s = chain-om d l (and-right (okP a (hd d l)) (chain d l) h) n x y s
+chain-om d (a ∷ l) h zero x y s =
+    subT-ok (hd d l) a (and-left (subT (hd d l) a) (compT a a a && crossT (hd d l) a a)
+        (and-left (okP a (hd d l)) (chain d l) h)) x y
+      (subst (λ t. On t x y) (sym (hd-tb d l)) (chain-om d l (and-right (okP a (hd d l)) (chain d l) h) zero x y s))
+
+-- R² の表 r(次の表 r')と、同じ rank・次の rank の R¹ の表 s, s'
+abbrev pub okQ : Tb → Tb → Tb → Tb → Bool
+okQ r r' s s' = subT r' r && (subT r s && (compT s r r && crossT s' r r))
+
+abbrev pub chain2 : Tb → List Tb → List Tb → Bool
+chain2 d [] l = true
+chain2 d (r ∷ m) l = okQ r (hd [] m) (hd d l) (hd d (tl l)) && chain2 d m (tl l)
+
+tl-tb : (d : Tb) (l : List Tb) (n : ℕ) → tb d (tl l) n ≡ tb d l (suc n)
+tl-tb d [] n = refl
+tl-tb d (a ∷ l) n = refl
+
+none-on : (x y : ℕ) → On [] x y → ⊥
+none-on x y s = false≢true s
+
+pub record Q (r r' s s' : Tb) : Type 0 where
+  pub q1 : (x y : ℕ) → On r' x y → On r x y
+  pub q2 : (x y : ℕ) → On r x y → On s x y
+  pub q3 : (x y z : ℕ) → On s x y → On r y z → On r x z
+  pub q4 : (x y z : ℕ) → On s' x y → On r x z → On r y z
+
+okQ-ok : (r r' s s' : Tb) → okQ r r' s s' ≡ true → Q r r' s s'
+okQ-ok r r' s s' h =
+    let h1 = and-right (subT r' r) (subT r s && (compT s r r && crossT s' r r)) h in
+    let h2 = and-right (subT r s) (compT s r r && crossT s' r r) h1 in
+    record {
+      q1 = subT-ok r' r (and-left (subT r' r) (subT r s && (compT s r r && crossT s' r r)) h);
+      q2 = subT-ok r s (and-left (subT r s) (compT s r r && crossT s' r r) h1);
+      q3 = compT-ok s r r (and-left (compT s r r) (crossT s' r r) h2);
+      q4 = crossT-ok s' r r (and-right (compT s r r) (crossT s' r r) h2) }
+
+chain2-ok : (d : Tb) (m l : List Tb) → chain2 d m l ≡ true
+    → (n : ℕ) → Q (tb [] m n) (tb [] m (suc n)) (tb d l n) (tb d l (suc n))
+chain2-ok d [] l h n = record {
+    q1 = λ x y s. s; q2 = λ x y s. absurd (none-on x y s);
+    q3 = λ x y z s t. t; q4 = λ x y z s t. t }
+chain2-ok d (r ∷ m) l h zero =
+    subst (λ t. Q r t (tb d l zero) (tb d l (suc zero))) (hd-tb [] m)
+      (subst (λ t. Q r (hd [] m) t (tb d l (suc zero))) (hd-tb d l)
+        (subst (λ t. Q r (hd [] m) (hd d l) t) (hd-tb d (tl l) ∙ tl-tb d l zero)
+          (okQ-ok r (hd [] m) (hd d l) (hd d (tl l))
+            (and-left (okQ r (hd [] m) (hd d l) (hd d (tl l))) (chain2 d m (tl l)) h))))
+chain2-ok d (r ∷ m) l h (suc n) =
+    subst (λ t. Q (tb [] m n) (tb [] m (suc n)) t (tb d l (suc (suc n)))) (tl-tb d l n)
+      (subst (λ t. Q (tb [] m n) (tb [] m (suc n)) (tb d (tl l) n) t) (tl-tb d l (suc n))
+        (chain2-ok d m (tl l) (and-right (okQ r (hd [] m) (hd d l) (hd d (tl l))) (chain2 d m (tl l)) h) n))
+
+-- 行の和
+abbrev pub join : Bits → Bool → Bits → Bool → Bits
+join [] d [] e = []
+join [] d (c ∷ s) e = (d || c) ∷ join [] d s e
+join (b ∷ r) d [] e = (b || e) ∷ join r d [] e
+join (b ∷ r) d (c ∷ s) e = (b || c) ∷ join r d s e
+
+pub join-ok : (r : Bits) (d : Bool) (s : Bits) (e : Bool) (n : ℕ)
+    → bitd (d || e) (join r d s e) n ≡ (bitd d r n || bitd e s n)
+join-ok [] d [] e n = refl
+join-ok [] d (c ∷ s) e zero = refl
+join-ok [] d (c ∷ s) e (suc n) = join-ok [] d s e n
+join-ok (b ∷ r) d [] e zero = refl
+join-ok (b ∷ r) d [] e (suc n) = join-ok r d [] e n
+join-ok (b ∷ r) d (c ∷ s) e zero = refl
+join-ok (b ∷ r) d (c ∷ s) e (suc n) = join-ok r d s e n
+
+or-elim : (b c : Bool) → (b || c) ≡ true → (b ≡ true) ⊎ (c ≡ true)
+or-elim true c p = inl refl
+or-elim false c p = inr p
+
+or-left : (b c : Bool) → b ≡ true → (b || c) ≡ true
+or-left true c p = refl
+or-left false c p = absurd (false≢true p)
+
+or-right : (b c : Bool) → c ≡ true → (b || c) ≡ true
+or-right true c p = refl
+or-right false c p = p
+
+-- s にある行を l から集めた和
+abbrev pub gather : Bits → Tb → Bits
+gather [] l = []
+gather (b ∷ s) [] = []
+gather (true ∷ s) (k ∷ l) = join k false (gather s l) false
+gather (false ∷ s) (k ∷ l) = gather s l
+
+pub gather-ok : (s : Bits) (l : Tb) (z : ℕ) → bit (gather s l) z ≡ true
+    → (d : ℕ) × (bit s d ≡ true) × On l d z
+gather-ok [] l z h = absurd (false≢true h)
+gather-ok (b ∷ s) [] z h = absurd (false≢true h)
+gather-ok (false ∷ s) (k ∷ l) z h = let g = gather-ok s l z h in (suc g.0, g.1, g.2)
+gather-ok (true ∷ s) (k ∷ l) z h =
+    elim (or-elim (bit k z) (bit (gather s l) z) (sym (join-ok k false (gather s l) false z) ∙ h)) [
+      | inl p ↦ (zero, refl, p)
+      | inr p ↦ let g = gather-ok s l z p in (suc g.0, g.1, g.2) ]
+
+-- 番号つきのくり返し
+abbrev pub each-ix : Bits → (ℕ → Bool) → Bool
+each-ix [] f = true
+each-ix (true ∷ r) f = f zero && each-ix r (λ i. f (suc i))
+each-ix (false ∷ r) f = each-ix r (λ i. f (suc i))
+
+pub each-ix-ok : (r : Bits) (f : ℕ → Bool) → each-ix r f ≡ true → (y : ℕ) → bit r y ≡ true → f y ≡ true
+each-ix-ok [] f h y s = absurd (false≢true s)
+each-ix-ok (true ∷ r) f h zero s = and-left (f zero) (each-ix r (λ i. f (suc i))) h
+each-ix-ok (true ∷ r) f h (suc y) s =
+    each-ix-ok r (λ i. f (suc i)) (and-right (f zero) (each-ix r (λ i. f (suc i))) h) y s
+each-ix-ok (false ∷ r) f h zero s = absurd (false≢true s)
+each-ix-ok (false ∷ r) f h (suc y) s = each-ix-ok r (λ i. f (suc i)) h y s
+
+abbrev pub rows-ix : Tb → (ℕ → ℕ → Bool) → Bool
+rows-ix [] f = true
+rows-ix (r ∷ l) f = each-ix r (f zero) && rows-ix l (λ i. f (suc i))
+
+pub rows-ix-ok : (l : Tb) (f : ℕ → ℕ → Bool) → rows-ix l f ≡ true → (x y : ℕ) → On l x y → f x y ≡ true
+rows-ix-ok [] f h x y s = absurd (none-on x y s)
+rows-ix-ok (r ∷ l) f h zero y s =
+    each-ix-ok r (f zero) (and-left (each-ix r (f zero)) (rows-ix l (λ i. f (suc i))) h) y s
+rows-ix-ok (r ∷ l) f h (suc x) y s =
+    rows-ix-ok l (λ i. f (suc i)) (and-right (each-ix r (f zero)) (rows-ix l (λ i. f (suc i))) h) x y s
+
+abbrev pub at-list : List ℕ → ℕ → ℕ
+at-list [] n = zero
+at-list (a ∷ l) zero = a
+at-list (a ∷ l) (suc n) = at-list l n
+
+abbrev pub witness : List (List ℕ) → ℕ → ℕ → ℕ
+witness [] x y = zero
+witness (r ∷ l) zero y = at-list r y
+witness (r ∷ l) (suc x) y = witness l x y
+
+-- y の後続がすべて c の後続か(表の列について)
+abbrev pub cover : List Tb → ℕ → ℕ → Bool
+cover [] y c = true
+cover (a ∷ l) y c = sub (nth a y) (nth a c) && cover l y c
+
+cover-tb : (d : Tb) (l : List Tb) (y c : ℕ) → cover l y c ≡ true → sub (nth d y) (nth d c) ≡ true
+    → (n z : ℕ) → On (tb d l n) y z → On (tb d l n) c z
+cover-tb d [] y c h g n z s = sub-ok (nth d y) (nth d c) g z s
+cover-tb d (a ∷ l) y c h g zero z s = sub-ok (nth a y) (nth a c) (and-left (sub (nth a y) (nth a c)) (cover l y c) h) z s
+cover-tb d (a ∷ l) y c h g (suc n) z s =
+    cover-tb d l y c (and-right (sub (nth a y) (nth a c)) (cover l y c) h) g n z s
+
+-- 7 つ以上の条件をまとめる
+abbrev pub all? : List Bool → Bool
+all? [] = true
+all? (b ∷ l) = b && all? l
+
+abbrev pub iv1? : Bits → Bits → Bool
+iv1? r s = not (meets r [] true) || meets s [] true
+
+abbrev pub iv2? : Tb → Bits → Bits → Bool
+iv2? o r g = each r o (λ t. sub t g)
+
+abbrev pub iv3? : Tabs → ℕ → ℕ → Bool
+iv3? m x y =
+    let c = witness m.cps x y in
+    (eqn x c || bit (nth m.nb x) c) && (bit (nth m.dn c) x && ((eqn c y || bit (nth m.nb c) y)
+      && (cover (m.om ∷ m.dn ∷ m.nb ∷ []) y c && (cover m.ones y c && cover m.twos y c))))
+
+abbrev pub O : Tabs → Tb
+O m = tb m.om m.ones zero
+
+abbrev pub conds : Tabs → List Bool
+conds m =
+    chain m.om m.ones ∷ chain2 m.om m.twos (tl m.ones) ∷ subT (O m) m.nb ∷ subT m.dn m.nb
+      ∷ compT m.nb m.nb m.nb ∷ compT m.nb (O m) (O m) ∷ compT (O m) m.nb (O m) ∷ compT m.dn m.nb m.dn
+      ∷ crossT (tb [] m.twos zero) (O m) m.dn ∷ both m.dn m.om iv1?
+      ∷ both m.dn m.om (λ r s. iv2? (O m) r (gather s m.dn)) ∷ rows-ix (tb [] m.twos zero) (iv3? m) ∷ []
+
+abbrev pub frame? : Tabs → Bool
+frame? m = all? (conds m)
+
+abbrev sel : List Bool → ℕ → Bool
+sel [] n = true
+sel (b ∷ l) zero = b
+sel (b ∷ l) (suc n) = sel l n
+
+sel-ok : (l : List Bool) → all? l ≡ true → (n : ℕ) → sel l n ≡ true
+sel-ok [] h n = refl
+sel-ok (b ∷ l) h zero = and-left b (all? l) h
+sel-ok (b ∷ l) h (suc n) = sel-ok l (and-right b (all? l) h) n
+
+-- 表の決めるフレーム
+abbrev pub Rel : Tabs → Mod → ℕ → ℕ → Type 0
+Rel m (dia (one (fin n))) x y = On (tb m.om m.ones n) x y
+Rel m (dia (one ω)) x y = On m.om x y
+Rel m (dia (two n)) x y = On (tb [] m.twos n) x y
+Rel m down x y = On m.dn x y
+Rel m nabla x y = (x ≡ y) ⊎ On m.nb x y
+
+abbrev pub frame : Tabs → Frame Mod
+frame m = record { World = ℕ; Rel = Rel m }
+
+abbrev pub val : (m : Tabs) → Valuation (frame m)
+val m x p = ⊥
+
+mod _ (m : Tabs) (h : frame? m ≡ true) where
+  k : (n : ℕ) → sel (conds m) n ≡ true
+  k = sel-ok (conds m) h
+
+  abbrev t : ℕ → Tb
+  t = tb m.om m.ones
+
+  abbrev u : ℕ → Tb
+  u = tb [] m.twos
+
+  okp : (n : ℕ) → okP (t n) (t (suc n)) ≡ true
+  okp = chain-ok m.om m.ones (k 0)
+
+  okw : okP m.om m.om ≡ true
+  okw = chain-end m.om m.ones (k 0)
+
+  om-in : (n x y : ℕ) → On m.om x y → On (t n) x y
+  om-in = chain-om m.om m.ones (k 0)
+
+  okq : (n : ℕ) → Q (u n) (u (suc n)) (t (suc n)) (t (suc (suc n)))
+  okq n = subst (λ a. Q (u n) (u (suc n)) a (t (suc (suc n)))) (tl-tb m.om m.ones n)
+      (subst (λ a. Q (u n) (u (suc n)) (tb m.om (tl m.ones) n) a) (tl-tb m.om m.ones (suc n))
+        (chain2-ok m.om m.twos (tl m.ones) (k 1) n))
+
+  -- okP の 3 つの成分
+  p1 : (a b : Tb) → okP a b ≡ true → (x y : ℕ) → On b x y → On a x y
+  p1 a b e = subT-ok b a (and-left (subT b a) (compT a a a && crossT b a a) e)
+  p2 : (a b : Tb) → okP a b ≡ true → (x y z : ℕ) → On a x y → On a y z → On a x z
+  p2 a b e = compT-ok a a a (and-left (compT a a a) (crossT b a a) (and-right (subT b a) (compT a a a && crossT b a a) e))
+  p3 : (a b : Tb) → okP a b ≡ true → (x y z : ℕ) → On b x y → On a x z → On a y z
+  p3 a b e = crossT-ok b a a (and-right (compT a a a) (crossT b a a) (and-right (subT b a) (compT a a a && crossT b a a) e))
+
+  -- 添字の大きい関係は小さい関係に入る
+  t-add : (i n x y : ℕ) → On (t (i + n)) x y → On (t n) x y
+  t-add zero n x y s = subst (λ j. On (t j) x y) (zero-add n) s
+  t-add (suc i) n x y s = t-add i n x y (p1 (t (i + n)) (t (suc (i + n))) (okp (i + n)) x y (subst (λ j. On (t j) x y) (suc-add i n) s))
+
+  u-add : (i n x y : ℕ) → On (u (i + n)) x y → On (u n) x y
+  u-add zero n x y s = subst (λ j. On (u j) x y) (zero-add n) s
+  u-add (suc i) n x y s = u-add i n x y ((okq (i + n)).q1 x y (subst (λ j. On (u j) x y) (suc-add i n) s))
+
+  t-le : (a b : ℕ) → a ≤ b → (x y : ℕ) → On (t b) x y → On (t a) x y
+  t-le a b l x y s = let d = le_dest l in t-add d.0 a x y (subst (λ j. On (t j) x y) (sym d.1 ∙ add_comm a d.0) s)
+
+  u-le : (a b : ℕ) → a ≤ b → (x y : ℕ) → On (u b) x y → On (u a) x y
+  u-le a b l x y s = let d = le_dest l in u-add d.0 a x y (subst (λ j. On (u j) x y) (sym d.1 ∙ add_comm a d.0) s)
+
+  -- ⟨a⟩ の関係は、rank の同じ R¹ に入る。rank が β より真に大きければ R¹_{β+1} に入る
+  into-one : (a : Dia) (x y : ℕ) → Rel m (dia a) x y → Rel m (dia (one (rk a))) x y
+  into-one (one r) x y s = s
+  into-one (two n) x y s = (okq n).q2 x y s
+
+  above : (r : Rank) (n x y : ℕ) → Push (fin n) r → Rel m (dia (one r)) x y → On (t (suc n)) x y
+  above (fin i) n x y p s = t-le (suc n) i p x y s
+  above ω n x y p s = om-in (suc n) x y s
+
+  to-O : (a : Dia) (x y : ℕ) → Rel m (dia a) x y → On (t zero) x y
+  to-O a x y s = go (rk a) (into-one a x y s)
+    where
+      go : (r : Rank) → Rel m (dia (one r)) x y → On (t zero) x y
+      go (fin i) s = t-le zero i zero-le x y s
+      go ω s = om-in zero x y s
+
+  c1a : (r s : Rank) (x y : ℕ) → Below s r → Rel m (dia (one r)) x y → Rel m (dia (one s)) x y
+  c1a (fin i) (fin j) x y p s = t-le j i (le_of_lt p) x y s
+  c1a ω (fin j) x y p s = om-in j x y s
+  c1a r ω x y p s = absurd p
+
+  c21 : (a b : Dia) (x y z : ℕ) → rk a ≡ rk b → Rel m (dia a) x y → Rel m (dia b) y z → Rel m (dia b) x z
+  c21 a b x y z e s g = go b (subst (λ r. Rel m (dia (one r)) x y) e (into-one a x y s)) g
+    where
+      go : (b : Dia) → Rel m (dia (one (rk b))) x y → Rel m (dia b) y z → Rel m (dia b) x z
+      go (one (fin i)) s g = p2 (t i) (t (suc i)) (okp i) x y z s g
+      go (one ω) s g = p2 m.om m.om okw x y z s g
+      go (two n) s g = (okq n).q3 x y z s g
+
+  c31 : (a b : Dia) (x y z : ℕ) → Push (rk b) (rk a) → Rel m (dia a) x y → Rel m (dia b) x z → Rel m (dia b) y z
+  c31 a (one (fin i)) x y z p s g = p3 (t i) (t (suc i)) (okp i) x y z (above (rk a) i x y p (into-one a x y s)) g
+  c31 a (two n) x y z p s g = (okq n).q4 x y z (above (rk a) (suc n) x y p (into-one a x y s)) g
+  c31 a (one ω) x y z p s g = go (rk a) p (into-one a x y s)
+    where
+      go : (r : Rank) → Push ω r → Rel m (dia (one r)) x y → On m.om y z
+      go (fin i) p s = absurd p
+      go ω p s = p3 m.om m.om okw x y z s g
+
+  c4 : (x y : ℕ) → On (t zero) x y → On m.nb x y
+  c4 = subT-ok (O m) m.nb (k 2)
+
+  c41 : (x y : ℕ) → On m.dn x y → (z : ℕ) × On m.om x z
+  c41 x y s =
+      let r = nth m.dn x in
+      let q : iv1? r (nth m.om x) ≡ true = both-ok m.dn m.om iv1? (k 9) x y s in
+      let a : meets r [] true ≡ true = meets-from r [] true y s refl in
+      let b = meets-to (nth m.om x) [] true (elim (or-elim (not (meets r [] true)) (meets (nth m.om x) [] true) q) [
+          | inl p ↦ absurd (false≢true (sym (ap not a) ∙ p))
+          | inr p ↦ p ])
+      in (b.0, b.1)
+
+  c42 : (x y z : ℕ) → On m.dn x y → On (t zero) y z → (d : ℕ) × On m.om x d × On m.dn d z
+  c42 x y z s g =
+      gather-ok (nth m.om x) m.dn z
+        (sub-ok (nth (O m) y) (gather (nth m.om x) m.dn)
+          (each-ok (nth m.dn x) (O m) (λ b. sub b (gather (nth m.om x) m.dn))
+            (both-ok m.dn m.om (λ r s. iv2? (O m) r (gather s m.dn)) (k 10) x y s) y s) z g)
+
+  base : IsBase (frame m)
+  base = record {
+    i1a = c1a; i1b = λ i j x y p s. u-le i j (le_of_lt p) x y s; i2 = λ n x y s. into-one (two n) x y s;
+    i3 = λ x. inl refl; i4 = λ r x y s. inr (c4 x y (to-O (one r) x y s)); i5 = λ x y s. inr (subT-ok m.dn m.nb (k 3) x y s);
+    ii1 = c21; ii2 = c22;
+    ii3 = λ r x y z s g. c23 x y z s (to-O (one r) y z g);
+    ii4 = λ r x y z s g. c24 x y z (to-O (one r) x y s) g;
+    ii5 = c25; iii1 = c31;
+    iii2 = λ n b x y z s g. crossT-ok (u zero) (O m) m.dn (k 8) x y z (u-le zero n zero-le x y s) (to-O b x z g);
+    iv1 = c41; iv2 = λ r x y z s g. c42 x y z s (to-O (one r) y z g) }
+    where
+      c22 : (x y z : ℕ) → Rel m nabla x y → Rel m nabla y z → Rel m nabla x z
+      c22 x y z (inl e) g = subst (λ w. Rel m nabla w z) (sym e) g
+      c22 x y z (inr s) (inl e) = inr (subst (On m.nb x) e s)
+      c22 x y z (inr s) (inr g) = inr (compT-ok m.nb m.nb m.nb (k 4) x y z s g)
+      c23 : (x y z : ℕ) → Rel m nabla x y → On (t zero) y z → On (t zero) x z
+      c23 x y z (inl e) g = subst (λ w. On (t zero) w z) (sym e) g
+      c23 x y z (inr s) g = compT-ok m.nb (O m) (O m) (k 5) x y z s g
+      c24 : (x y z : ℕ) → On (t zero) x y → Rel m nabla y z → On (t zero) x z
+      c24 x y z s (inl e) = subst (On (t zero) x) e s
+      c24 x y z s (inr g) = compT-ok (O m) m.nb (O m) (k 6) x y z s g
+      c25 : (x y z : ℕ) → On m.dn x y → Rel m nabla y z → On m.dn x z
+      c25 x y z s (inl e) = subst (On m.dn x) e s
+      c25 x y z s (inr g) = compT-ok m.dn m.nb m.dn (k 7) x y z s g
+
+  eq-or : (x y : ℕ) → (eqn x y || bit (nth m.nb x) y) ≡ true → Rel m nabla x y
+  eq-or x y q = elim (or-elim (eqn x y) (bit (nth m.nb x) y) q) [ inl p ↦ inl (eqn-sound x y p) | inr p ↦ inr p ]
+
+  c43 : (n x y : ℕ) → On (u n) x y
+      → (c : ℕ) × Rel m nabla x c × On m.dn c x
+        × ((j : Mod) (z : ℕ) → Rel m j y z → Rel m j c z) × ((p : ℕ) → ⊥ → ⊥)
+  c43 n x y s =
+      let c = witness m.cps x y in
+      let q : iv3? m x y ≡ true = rows-ix-ok (u zero) (iv3? m) (k 11) x y (u-le zero n zero-le x y s) in
+      let A = eqn x c || bit (nth m.nb x) c in
+      let B = bit (nth m.dn c) x in
+      let C = eqn c y || bit (nth m.nb c) y in
+      let E1 = cover (m.om ∷ m.dn ∷ m.nb ∷ []) y c in
+      let E2 = cover m.ones y c in
+      let E3 = cover m.twos y c in
+      let q1 = and-right A (B && (C && (E1 && (E2 && E3)))) q in
+      let q2 = and-right B (C && (E1 && (E2 && E3))) q1 in
+      let q3 = and-right C (E1 && (E2 && E3)) q2 in
+      let q4 = and-right E1 (E2 && E3) q3 in
+      (c, eq-or x c (and-left A (B && (C && (E1 && (E2 && E3)))) q), and-left B (C && (E1 && (E2 && E3))) q1,
+        succ c (eq-or c y (and-left C (E1 && (E2 && E3)) q2)) (and-left E1 (E2 && E3) q3) (and-left E2 E3 q4) (and-right E2 E3 q4),
+        λ p e. e)
+    where
+      succ : (c : ℕ) → Rel m nabla c y → cover (m.om ∷ m.dn ∷ m.nb ∷ []) y c ≡ true → cover m.ones y c ≡ true
+          → cover m.twos y c ≡ true → (j : Mod) (z : ℕ) → Rel m j y z → Rel m j c z
+      succ c g e1 e2 e3 (dia (one (fin i))) z s = cover-tb m.om m.ones y c e2
+          (and-left (sub (nth m.om y) (nth m.om c)) (cover (m.dn ∷ m.nb ∷ []) y c) e1) i z s
+      succ c g e1 e2 e3 (dia (one ω)) z s = cover-tb [] (m.om ∷ m.dn ∷ m.nb ∷ []) y c e1 refl 0 z s
+      succ c g e1 e2 e3 (dia (two i)) z s = cover-tb [] m.twos y c e3 refl i z s
+      succ c g e1 e2 e3 down z s = cover-tb [] (m.om ∷ m.dn ∷ m.nb ∷ []) y c e1 refl 1 z s
+      succ c g e1 e2 e3 nabla z (inl e) = subst (λ w. Rel m nabla c w) e g
+      succ c g e1 e2 e3 nabla z (inr s) = inr (cover-tb [] (m.om ∷ m.dn ∷ m.nb ∷ []) y c e1 refl 2 z s)
+
+  pub isBI : IsBI (frame m) (val m)
+  isBI = record { base = base; iv3 = c43 }
+
+-- 式が真の点の集合(列と、範囲の外での値)
+abbrev pub out : Spf Mod → Bool
+out ⊤ = true
+out (atom p) = false
+out (a ⋏ b) = out a && out b
+out (⟨ dia a ⟩ b) = false
+out (⟨ down ⟩ b) = false
+out (⟨ nabla ⟩ b) = out b || false
+
+abbrev pub table : Tabs → Mod → Tb
+table m (dia (one (fin n))) = tb m.om m.ones n
+table m (dia (one ω)) = m.om
+table m (dia (two n)) = tb [] m.twos n
+table m down = m.dn
+table m nabla = m.nb
+
+abbrev pub truth : Tabs → Spf Mod → Bits
+truth m ⊤ = []
+truth m (atom p) = []
+truth m (a ⋏ b) = inter (truth m a) (out a) (truth m b) (out b)
+truth m (⟨ dia a ⟩ b) = hits (table m (dia a)) (truth m b) (out b)
+truth m (⟨ down ⟩ b) = hits m.dn (truth m b) (out b)
+truth m (⟨ nabla ⟩ b) = join (truth m b) (out b) (hits m.nb (truth m b) (out b)) false
+
+abbrev pub at : Tabs → Spf Mod → ℕ → Bool
+at m a x = bitd (out a) (truth m a) x
+
+plain : (m : Tabs) (a : Dia) (x y : ℕ) → On (table m (dia a)) x y → Rel m (dia a) x y
+plain m (one (fin n)) x y s = s
+plain m (one ω) x y s = s
+plain m (two n) x y s = s
+
+unplain : (m : Tabs) (a : Dia) (x y : ℕ) → Rel m (dia a) x y → On (table m (dia a)) x y
+unplain m (one (fin n)) x y s = s
+unplain m (one ω) x y s = s
+unplain m (two n) x y s = s
+
+pub truth-to : (m : Tabs) (a : Spf Mod) (x : ℕ) → at m a x ≡ true → Forces (frame m) (val m) x a
+truth-to m ⊤ x p = tt
+truth-to m (atom q) x p = false≢true p
+truth-to m (a ⋏ b) x p =
+    let q : (at m a x && at m b x) ≡ true = sym (inter-ok (truth m a) (out a) (truth m b) (out b) x) ∙ p
+    in (truth-to m a x (and-left (at m a x) (at m b x) q), truth-to m b x (and-right (at m a x) (at m b x) q))
+truth-to m (⟨ dia a ⟩ b) x p =
+    let h = meets-to (nth (table m (dia a)) x) (truth m b) (out b)
+          (sym (hits-ok (table m (dia a)) (truth m b) (out b) x) ∙ p)
+    in (h.0, plain m a x h.0 h.1, truth-to m b h.0 h.2)
+truth-to m (⟨ down ⟩ b) x p =
+    let h = meets-to (nth m.dn x) (truth m b) (out b) (sym (hits-ok m.dn (truth m b) (out b) x) ∙ p)
+    in (h.0, h.1, truth-to m b h.0 h.2)
+truth-to m (⟨ nabla ⟩ b) x p =
+    elim (or-elim (at m b x) (bit (hits m.nb (truth m b) (out b)) x)
+        (sym (join-ok (truth m b) (out b) (hits m.nb (truth m b) (out b)) false x) ∙ p)) [
+      | inl q ↦ (x, inl refl, truth-to m b x q)
+      | inr q ↦ let h = meets-to (nth m.nb x) (truth m b) (out b) (sym (hits-ok m.nb (truth m b) (out b) x) ∙ q)
+          in (h.0, inr h.1, truth-to m b h.0 h.2) ]
+
+pub truth-from : (m : Tabs) (a : Spf Mod) (x : ℕ) → Forces (frame m) (val m) x a → at m a x ≡ true
+truth-from m ⊤ x s = refl
+truth-from m (atom q) x s = absurd s
+truth-from m (a ⋏ b) x s =
+    inter-ok (truth m a) (out a) (truth m b) (out b) x
+      ∙ ∧-intro (at m a x) (at m b x) (truth-from m a x s.0) (truth-from m b x s.1)
+truth-from m (⟨ dia a ⟩ b) x s =
+    hits-ok (table m (dia a)) (truth m b) (out b) x
+      ∙ meets-from (nth (table m (dia a)) x) (truth m b) (out b) s.0 (unplain m a x s.0 s.1) (truth-from m b s.0 s.2)
+truth-from m (⟨ down ⟩ b) x s =
+    hits-ok m.dn (truth m b) (out b) x
+      ∙ meets-from (nth m.dn x) (truth m b) (out b) s.0 s.1 (truth-from m b s.0 s.2)
+truth-from m (⟨ nabla ⟩ b) x (y, inl e, s) =
+    join-ok (truth m b) (out b) (hits m.nb (truth m b) (out b)) false x
+      ∙ or-left (at m b x) (bit (hits m.nb (truth m b) (out b)) x)
+          (subst (λ w. at m b w ≡ true) (sym e) (truth-from m b y s))
+truth-from m (⟨ nabla ⟩ b) x (y, inr g, s) =
+    join-ok (truth m b) (out b) (hits m.nb (truth m b) (out b)) false x
+      ∙ or-right (at m b x) (bit (hits m.nb (truth m b) (out b)) x)
+          (hits-ok m.nb (truth m b) (out b) x
+            ∙ meets-from (nth m.nb x) (truth m b) (out b) y g (truth-from m b y s))
+
+-- 反例の検査:フレームの条件が成り立ち、根 0 で A が真、B が偽
+abbrev pub refute : Tabs → Spf Mod → Spf Mod → Bool
+refute m a b = at m a zero && (not (at m b zero) && frame? m)
+
+not-true : (b : Bool) → not b ≡ true → b ≡ true → ⊥
+not-true true p q = false≢true p
+not-true false p q = false≢true q
+
+pub unprovable : (m : Tabs) (a b : Spf Mod) → refute m a b ≡ true → ¬ (BIω a b)
+unprovable m a b p d =
+    let q = and-right (at m a zero) (not (at m b zero) && frame? m) p
+    in not-true (at m b zero) (and-left (not (at m b zero)) (frame? m) q)
+         (truth-from m b zero (sound (frame m) (val m) (isBI m (and-right (not (at m b zero)) (frame? m) q)) d zero
+           (truth-to m a zero (and-left (at m a zero) (not (at m b zero) && frame? m) p))))

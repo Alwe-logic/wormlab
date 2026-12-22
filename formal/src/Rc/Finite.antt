@@ -1,0 +1,165 @@
+-- 有限の探索と飽和。Rc.Complete の判定手続きで使う道具で、RC には依らない。
+-- 飽和:候補の有限列の上で、一段の規則 One で出る候補がある限り加えていく。残りの候補の数が毎回 1 減るので止まる。
+from std.HLevel use Discrete
+from std.List use List, [], length, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use suc, suc-ne-zero, suc_inj, zero, ℕ
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+infix 20 ◌∈◌
+-- 列の元であること(どこにあるかも込みのデータ)
+abbrev pub ◌∈◌ : {X : Type 0} → X → List X → Type 0
+x ∈ [] = ⊥
+x ∈ (y ∷ l) = (x ≡ y) ⊎ x ∈ l
+
+pub in-left : {X : Type 0} (x : X) (l m : List X) → x ∈ l → x ∈ (l ++ m)
+in-left x [] m h = absurd h
+in-left x (y ∷ l) m (inl p) = inl p
+in-left x (y ∷ l) m (inr h) = inr (in-left x l m h)
+
+pub in-right : {X : Type 0} (x : X) (l m : List X) → x ∈ m → x ∈ (l ++ m)
+in-right x [] m h = h
+in-right x (y ∷ l) m h = inr (in-right x l m h)
+
+pub in-split : {X : Type 0} (l m : List X) (x : X) → x ∈ (l ++ m) → x ∈ l ⊎ x ∈ m
+in-split [] m x h = inr h
+in-split (y ∷ l) m x (inl p) = inl (inl p)
+in-split (y ∷ l) m x (inr h) = elim (in-split l m x h) [ inl i ↦ inl (inr i) | inr i ↦ inr i ]
+
+pub in-map : {X Y : Type 0} (f : X → Y) (x : X) (l : List X) → x ∈ l → f x ∈ map f l
+in-map f x [] h = absurd h
+in-map f x (y ∷ l) (inl p) = inl (ap f p)
+in-map f x (y ∷ l) (inr h) = inr (in-map f x l h)
+
+-- 直積の列
+abbrev pub pairs : {X Y : Type 0} → List X → List Y → List (X × Y)
+pairs [] m = []
+pairs (x ∷ l) m = map (λ y. (x, y)) m ++ pairs l m
+
+pub in-pairs :
+    {X Y : Type 0} (x : X) (y : Y) (l : List X) (m : List Y) → x ∈ l → y ∈ m → (x, y) ∈ pairs l m
+in-pairs x y [] m h g = absurd h
+in-pairs {X} {Y} x y (z ∷ l) m (inl p) g =
+    in-left (x, y) (map (λ y. (z, y)) m) (pairs l m)
+      (subst (λ (t : X). (x, y) ∈ map (λ (y : Y). (t, y)) m) p (in-map (λ y. (x, y)) y m g))
+in-pairs x y (z ∷ l) m (inr h) g =
+    in-right (x, y) (map (λ y. (z, y)) m) (pairs l m) (in-pairs x y l m h g)
+
+-- 判定の組み合わせ
+unfoldable pub dec-pair : {P Q : Type 0} → Dec P → Dec Q → Dec (P × Q)
+dec-pair (yes p) (yes q) = yes (p, q)
+dec-pair (yes p) (no n) = no λ h. n h.1
+dec-pair (no n) d = no λ h. n h.0
+
+unfoldable pub dec-sum : {P Q : Type 0} → Dec P → Dec Q → Dec (P ⊎ Q)
+dec-sum (yes p) d = yes (inl p)
+dec-sum (no n) (yes q) = yes (inr q)
+dec-sum (no n) (no m) = no λ h. elim h [ inl p ↦ n p | inr q ↦ m q ]
+
+unfoldable pub dec-imp : {P Q : Type 0} → Dec P → Dec Q → Dec (P → Q)
+dec-imp d (yes q) = yes λ p. q
+dec-imp (yes p) (no m) = no λ f. m (f p)
+dec-imp (no n) (no m) = yes λ p. absurd (n p)
+
+unfoldable pub in-dec : {X : Type 0} → Discrete X → (x : X) (l : List X) → Dec (x ∈ l)
+in-dec d x [] = no λ h. h
+in-dec d x (y ∷ l) = dec-sum (d x y) (in-dec d x l)
+
+-- 列の上の「ある」と「すべて」
+unfoldable pub any-dec : {X : Type 0} (P : X → Type 0)
+    → ((x : X) → Dec (P x))
+    → (l : List X) → Dec ((x : X) × x ∈ l × P x)
+any-dec P d [] = no λ h. h.1
+any-dec {X} P d (y ∷ l) = go (d y) (any-dec P d l)
+  where
+    go : Dec (P y) → Dec ((x : X) × x ∈ l × P x) → Dec ((x : X) × x ∈ (y ∷ l) × P x)
+    go (yes p) e = yes (y, inl refl, p)
+    go (no n) (yes h) = yes (h.0, inr h.1, h.2)
+    go (no n) (no m) = no λ h. elim h.1 [ inl p ↦ n (subst P p h.2) | inr q ↦ m (h.0, q, h.2) ]
+
+unfoldable pub all-dec : {X : Type 0} (P : X → Type 0)
+    → ((x : X) → Dec (P x))
+    → (l : List X) → Dec ((x : X) → x ∈ l → P x)
+all-dec P d [] = yes λ x h. absurd h
+all-dec {X} P d (y ∷ l) = go (d y) (all-dec P d l)
+  where
+    go : Dec (P y) → Dec ((x : X) → x ∈ l → P x) → Dec ((x : X) → x ∈ (y ∷ l) → P x)
+    go (no n) e = no λ h. n (h y (inl refl))
+    go (yes p) (no m) = no λ h. m λ x q. h x (inr q)
+    go (yes p) (yes f) = yes λ x h. elim h [ inl q ↦ subst P (sym q) p | inr q ↦ f x q ]
+
+mod _ {X : Type 0} (One : List X → X → Type 0) (one? : (D : List X) (x : X) → Dec (One D x)) where
+  -- 候補 R から、いま一段で出るものを 1 つ取り出す
+  unfoldable pub pick : (D R : List X)
+      → ((x : X) × One D x
+          × (R' : List X) × (length R ≡ suc (length R'))
+          × ((z : X) → z ∈ R → (z ≡ x) ⊎ z ∈ R'))
+        ⊎ ((x : X) → x ∈ R → ¬ One D x)
+  pick D [] = inr λ x h. absurd h
+  pick D (x ∷ R) = go (one? D x) (pick D R)
+    where
+      go :
+          Dec (One D x)
+          → ((y : X) × One D y
+              × (R' : List X) × (length R ≡ suc (length R'))
+              × ((z : X) → z ∈ R → (z ≡ y) ⊎ z ∈ R'))
+            ⊎ ((y : X) → y ∈ R → ¬ One D y)
+          → ((y : X) × One D y
+              × (R' : List X) × (length (x ∷ R) ≡ suc (length R'))
+              × ((z : X) → z ∈ (x ∷ R) → (z ≡ y) ⊎ z ∈ R'))
+            ⊎ ((y : X) → y ∈ (x ∷ R) → ¬ One D y)
+      go (yes o) s = inl (x, o, R, refl, λ z h. h)
+      go (no n) (inl t) = inl (t.0, t.1, x ∷ t.2, ap suc t.3,
+          λ z h. elim h [
+            | inl p ↦ inr (inl p)
+            | inr q ↦ elim (t.4 z q) [ inl r ↦ inl r | inr r ↦ inr (inr r) ]
+          ])
+      go (no n) (inr g) = inr λ y h. elim h [ inl p ↦ λ o. n (subst (One D) p o) | inr q ↦ g y q ]
+
+  mod _ (P : X → Type 0)
+      (snd : (D : List X) → ((x : X) → x ∈ D → P x) → (x : X) → One D x → P x) where
+    -- D₀ から始めて飽和した D。D の元はすべて P をみたし、候補のうち D から一段で出るものは D にある
+    unfoldable pub run : (n : ℕ) (D₀ R : List X)
+        → length R ≡ n
+        → ((x : X) → x ∈ D₀ → P x)
+        → (D : List X) × ((x : X) → x ∈ D → P x) × ((x : X) → (x ∈ R ⊎ x ∈ D₀) → x ∈ D ⊎ ¬ One D x)
+    run zero D₀ R e p = go (pick D₀ R)
+      where
+        go :
+            ((x : X) × One D₀ x
+                × (R' : List X) × (length R ≡ suc (length R'))
+                × ((z : X) → z ∈ R → (z ≡ x) ⊎ z ∈ R'))
+              ⊎ ((x : X) → x ∈ R → ¬ One D₀ x)
+            → (D : List X) × ((x : X) → x ∈ D → P x)
+              × ((x : X) → (x ∈ R ⊎ x ∈ D₀) → x ∈ D ⊎ ¬ One D x)
+        go (inl t) = absurd (suc-ne-zero (length t.2) (sym t.3 ∙ e))
+        go (inr g) = (D₀, p, λ x h. elim h [ inl r ↦ inr (g x r) | inr d ↦ inl d ])
+    run (suc n) D₀ R e p = go (pick D₀ R) λ x R' o q.
+        run n (x ∷ D₀) R' q λ y h. elim h [ inl r ↦ subst P (sym r) (snd D₀ p x o) | inr d ↦ p y d ]
+      where
+        go :
+            ((x : X) × One D₀ x
+                × (R' : List X) × (length R ≡ suc (length R'))
+                × ((z : X) → z ∈ R → (z ≡ x) ⊎ z ∈ R'))
+              ⊎ ((x : X) → x ∈ R → ¬ One D₀ x)
+            → ((x : X) (R' : List X)
+                → One D₀ x
+                → length R' ≡ n
+                → (D : List X) × ((y : X) → y ∈ D → P y)
+                  × ((y : X) → (y ∈ R' ⊎ y ∈ (x ∷ D₀)) → y ∈ D ⊎ ¬ One D y))
+            → (D : List X) × ((x : X) → x ∈ D → P x)
+              × ((x : X) → (x ∈ R ⊎ x ∈ D₀) → x ∈ D ⊎ ¬ One D x)
+        go (inr g) rec = (D₀, p, λ x h. elim h [ inl r ↦ inr (g x r) | inr d ↦ inl d ])
+        go (inl t) rec =
+            let s = rec t.0 t.2 t.1 (suc_inj (sym t.3 ∙ e)) in
+            (s.0, s.1,
+              λ x h. elim h [
+                | inr d ↦ s.2 x (inr (inr d))
+                | inl r ↦ elim (t.4 x r) [ inl q ↦ s.2 x (inr (inl q)) | inr q ↦ s.2 x (inl q) ]
+              ])
+
+    unfoldable pub saturate :
+        (R : List X) → (D : List X) × ((x : X) → x ∈ D → P x) × ((x : X) → x ∈ R → One D x → x ∈ D)
+    saturate R =
+        let s = run (length R) [] R refl λ x h. absurd h in
+        (s.0, s.1, λ x r o. elim (s.2 x (inl r)) [ inl d ↦ d | inr n ↦ absurd (n o) ])

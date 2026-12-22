@@ -1,0 +1,159 @@
+-- 有限個の語 l の類を並べた線形順序 S(bwc.md §3)。S の元 s ごとに代表 rep s を l の中から 1 つ選ぶ。
+-- S は「l から同じ類の重複を除いた列」の位置で、大小は代表の類の大小。並べ替えはしない(線形順序であることには要らない)。
+-- 語であることは使わないので、任意の型 X と類の写像 f : X → Λ で述べる。使うときは X = 𝔅、f = O.cls。
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Order use IsLinear
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+pub record Ranking {X Λ : Type 0} (lt : Λ → Λ → Type 0) (f : X → Λ) (l : List X) : Type 1 where
+  pub S : Type 0
+  pub less : S → S → Type 0
+  pub linear : IsLinear less
+  pub rep : S → X
+  pub idx : X → S
+  pub rep-in : (s : S) → rep s ∈ l
+  pub mono : (s t : S) → less s t → lt (f (rep s)) (f (rep t))
+  pub idx-cls : (x : X) → x ∈ l → f (rep (idx x)) ≡ f x
+
+-- 列の位置
+data Pos {X : Type 0} : List X → Type 0 where
+  top : {x : X} {l : List X} → Pos (x ∷ l)
+  pop : {x : X} {l : List X} → Pos l → Pos (x ∷ l)
+
+at : {X : Type 0} {l : List X} → Pos l → X
+at (top {x}) = x
+at (pop i) = at i
+
+mod _ {X Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (f : X → Λ) where
+  -- 類が x と同じ位置を探す
+  find : (l : List X) (x : X)
+      → ((i : Pos l) × (f (at i) ≡ f x)) ⊎ ((i : Pos l) → ¬ (f (at i) ≡ f x))
+  unfolding at
+  find [] x = inr λ i e. elim i [ ]
+  find (y ∷ l) x = go (L.tri (f y) (f x)) (find l x)
+    where
+      miss : ¬ (f y ≡ f x) → ((i : Pos l) → ¬ (f (at i) ≡ f x))
+          → (i : Pos (y ∷ l)) → ¬ (f (at i) ≡ f x)
+      miss n h top e = n e
+      miss n h (pop i) e = h i e
+
+      go : (lt (f y) (f x) ⊎ ((f y ≡ f x) ⊎ lt (f x) (f y)))
+          → ((i : Pos l) × (f (at i) ≡ f x)) ⊎ ((i : Pos l) → ¬ (f (at i) ≡ f x))
+          → ((i : Pos (y ∷ l)) × (f (at i) ≡ f x)) ⊎ ((i : Pos (y ∷ l)) → ¬ (f (at i) ≡ f x))
+      go (inr (inl e)) r = inl (top, e)
+      go (inl p) (inl r) = inl (pop r.0, r.1)
+      go (inl p) (inr h) = inr (miss (λ e. L.irrefl (f x) (subst (λ k. lt k (f x)) e p)) h)
+      go (inr (inr p)) (inl r) = inl (pop r.0, r.1)
+      go (inr (inr p)) (inr h) = inr (miss (λ e. L.irrefl (f x) (subst (λ k. lt (f x) k) e p)) h)
+
+  -- 重複を除いた列
+  record Dedup (l : List X) : Type 0 where
+    list : List X
+    inside : (i : Pos list) → at i ∈ l
+    distinct : (i j : Pos list) → f (at i) ≡ f (at j) → i ≡ j
+    cover : (x : X) → x ∈ l → (i : Pos list) × (f (at i) ≡ f x)
+
+  dedup : (l : List X) → Dedup l
+  unfolding at
+  dedup [] = record {
+    list = [];
+    inside = λ i. elim i [ ];
+    distinct = λ i j e. elim i [ ];
+    cover = λ x m. elim m [ ] }
+  dedup (y ∷ l) = go (dedup l)
+    where
+      go : Dedup l → Dedup (y ∷ l)
+      go D = put (find D.list y)
+        where
+          old : ((i : Pos D.list) × (f (at i) ≡ f y))
+              → (x : X) → x ∈ y ∷ l → (i : Pos D.list) × (f (at i) ≡ f x)
+          old r x here = r
+          old r x (there m) = D.cover x m
+
+          new-in : (i : Pos (y ∷ D.list)) → at i ∈ y ∷ l
+          new-in top = here
+          new-in (pop i) = there (D.inside i)
+
+          new-distinct : ((i : Pos D.list) → ¬ (f (at i) ≡ f y))
+              → (i j : Pos (y ∷ D.list)) → f (at i) ≡ f (at j) → i ≡ j
+          new-distinct h top top e = refl
+          new-distinct h top (pop j) e = absurd (h j (sym e))
+          new-distinct h (pop i) top e = absurd (h i e)
+          new-distinct h (pop i) (pop j) e = ap pop (D.distinct i j e)
+
+          new-cover : (x : X) → x ∈ y ∷ l → (i : Pos (y ∷ D.list)) × (f (at i) ≡ f x)
+          new-cover x here = (top, refl)
+          new-cover x (there m) = (pop (D.cover x m).0, (D.cover x m).1)
+
+          put : ((i : Pos D.list) × (f (at i) ≡ f y)) ⊎ ((i : Pos D.list) → ¬ (f (at i) ≡ f y))
+              → Dedup (y ∷ l)
+          put (inl r) = record {
+            list = D.list;
+            inside = λ i. there (D.inside i);
+            distinct = D.distinct;
+            cover = old r }
+          put (inr h) = record {
+            list = y ∷ D.list;
+            inside = new-in;
+            distinct = new-distinct h;
+            cover = new-cover }
+
+  -- l が空でなければ(元 d がある)Ranking がある
+  pub ranking : (l : List X) (d : X) → d ∈ l → Ranking lt f l
+  ranking l d dl = record {
+    S = Pos D.list;
+    less = λ i j. lt (f (at i)) (f (at j));
+    linear = record {
+      irrefl = λ i. L.irrefl (f (at i));
+      trans = λ i j k. L.trans (f (at i)) (f (at j)) (f (at k));
+      tri = λ i j. same i j (L.tri (f (at i)) (f (at j))) };
+    rep = at;
+    idx = λ x. pick x (find D.list x);
+    rep-in = D.inside;
+    mono = λ s t p. p;
+    idx-cls = λ x m. right x m (find D.list x) }
+    where
+      D : Dedup l
+      D = dedup l
+
+      same : (i j : Pos D.list)
+          → (lt (f (at i)) (f (at j)) ⊎ ((f (at i) ≡ f (at j)) ⊎ lt (f (at j)) (f (at i))))
+          → (lt (f (at i)) (f (at j)) ⊎ ((i ≡ j) ⊎ lt (f (at j)) (f (at i))))
+      same i j (inl p) = inl p
+      same i j (inr (inl e)) = inr (inl (D.distinct i j e))
+      same i j (inr (inr p)) = inr (inr p)
+
+      pick : (x : X) → ((i : Pos D.list) × (f (at i) ≡ f x)) ⊎ ((i : Pos D.list) → ¬ (f (at i) ≡ f x))
+          → Pos D.list
+      pick x (inl r) = r.0
+      pick x (inr h) = (D.cover d dl).0
+
+      right : (x : X) → x ∈ l
+          → (r : ((i : Pos D.list) × (f (at i) ≡ f x)) ⊎ ((i : Pos D.list) → ¬ (f (at i) ≡ f x)))
+          → f (at (pick x r)) ≡ f x
+      right x m (inl r) = r.1
+      right x m (inr h) = absurd (h (D.cover x m).0 (D.cover x m).1)
+
+-- l の元の上では、idx は類の大小を保ち、反映する
+pub agree : {X Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (f : X → Λ) (l : List X)
+    (R : Ranking lt f l) (x y : X) → x ∈ l → y ∈ l → lt (f x) (f y) ↔ R.less (R.idx x) (R.idx y)
+agree {X} {Λ} {lt} L f l R x y mx my = (to (R.linear.tri (R.idx x) (R.idx y)), from')
+  where
+    from' : R.less (R.idx x) (R.idx y) → lt (f x) (f y)
+    from' p = subst (λ k. lt k (f y)) (R.idx-cls x mx)
+      (subst (λ k. lt (f (R.rep (R.idx x))) k) (R.idx-cls y my) (R.mono (R.idx x) (R.idx y) p))
+
+    back : R.less (R.idx y) (R.idx x) → lt (f y) (f x)
+    back p = subst (λ k. lt k (f x)) (R.idx-cls y my)
+      (subst (λ k. lt (f (R.rep (R.idx y))) k) (R.idx-cls x mx) (R.mono (R.idx y) (R.idx x) p))
+
+    to : (R.less (R.idx x) (R.idx y) ⊎ ((R.idx x ≡ R.idx y) ⊎ R.less (R.idx y) (R.idx x)))
+        → lt (f x) (f y) → R.less (R.idx x) (R.idx y)
+    to (inl p) q = p
+    to (inr (inl e)) q = absurd (L.irrefl (f y) (subst (λ k. lt k (f y)) same q))
+      where
+        same : f x ≡ f y
+        same = sym (R.idx-cls x mx) ∙ (ap (λ s. f (R.rep s)) e ∙ R.idx-cls y my)
+    to (inr (inr p)) q = absurd (L.irrefl (f x) (L.trans (f x) (f y) (f x) q (back p)))

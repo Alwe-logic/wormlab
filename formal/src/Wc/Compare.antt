@@ -1,0 +1,224 @@
+-- worm の三分律を、導出を返す関数として示す。v ⊢ μw, w と v は同値, w ⊢ μv のどれかの導出が必ず得られる。
+-- 出典:head/body 分解は [FD] D. Fernández-Duque, Worms and spiders, arXiv:1605.08867, Def 3.11, Thm 3.17。
+-- 導出の組み立ては [dABJ, Lemma 5.3](arXiv:1803.10543)と wc.rs の Prover::prove_lt。
+-- RC の事実(非反射性など)は使わない。
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use suc, zero, ℕ
+from std.Path use refl, subst, sym, ◌≡◌
+from wormlab.Order use IsLinear
+from wormlab.Wc.Basic use
+    Above, Le, Over, each, in-left, in-right, in-split, le-le, lower, lt-or-le, prefix, suffix
+from wormlab.Wc.Derivation use A1, A2, Cut, Nec, R3, WDer
+from wormlab.Wc.Syntax use Worm, here, there, ◌∈◌
+
+-- ◁ と ⊴ と ≡(headbody.rs の記法)。w ◁_μ v :⟺ v ⊢ μw
+abbrev pub Equiv : {Λ : Type 0} → (Λ → Λ → Type 0) → Worm Λ → Worm Λ → Type 0
+Equiv lt w v = WDer lt v w × WDer lt w v
+
+abbrev pub Below : {Λ : Type 0} → (Λ → Λ → Type 0) → Λ → Worm Λ → Worm Λ → Type 0
+Below lt μ w v = WDer lt v (μ ∷ w)
+
+-- 分解 w = h t の尾 t:n が無ければ空、あれば n b
+pub data Tail {Λ : Type 0} (n : Λ) : Worm Λ → Type 0 where
+  none : Tail n []
+  body : (b : Worm Λ) → Tail n (n ∷ b)
+
+-- h は n より大きい文字の最長の先頭部分
+pub data Split {Λ : Type 0} (lt : Λ → Λ → Type 0) (n : Λ) : Worm Λ → Type 0 where
+  parts : (h t : Worm Λ) → Over lt n h → Tail n t → Split lt n (h ++ t)
+
+-- 長さが n 以下(再帰の燃料)
+pub data Short {Λ : Type 0} : ℕ → Worm Λ → Type 0 where
+  nil : {n : ℕ} → Short n []
+  cons : {n : ℕ} {x : Λ} {a : Worm Λ} → Short n a → Short (suc n) (x ∷ a)
+
+pub short-suc : {Λ : Type 0} {n : ℕ} {a : Worm Λ} → Short n a → Short (suc n) a
+short-suc nil = nil
+short-suc (cons s) = cons (short-suc s)
+
+pub short-left : {Λ : Type 0} {n : ℕ} (h : Worm Λ) {t : Worm Λ} → Short n (h ++ t) → Short n h
+short-left [] s = nil
+short-left (x ∷ h) (cons s) = cons (short-left h s)
+
+pub short-right : {Λ : Type 0} {n : ℕ} (h : Worm Λ) {t : Worm Λ} → Short n (h ++ t) → Short n t
+short-right [] s = s
+short-right (x ∷ h) (cons s) = short-suc (short-right h s)
+
+pub short-head : {Λ : Type 0} {n : ℕ} (h : Worm Λ) {x : Λ} {b : Worm Λ}
+    → Short (suc n) (h ++ (x ∷ b))
+    → Short n h
+short-head [] s = nil
+short-head {n = suc n} (y ∷ h) (cons s) = cons (short-head h s)
+short-head {n = zero} [ y ] (cons s) = elim s [ ]
+short-head {n = zero} (y ∷ z ∷ h) (cons s) = elim s [ ]
+
+pub short-body : {Λ : Type 0} {n : ℕ} (h : Worm Λ) {x : Λ} {b : Worm Λ}
+    → Short (suc n) (h ++ (x ∷ b))
+    → Short n b
+short-body h s = elim (short-right h s) [ cons p ↦ p ]
+
+pub short-self : {Λ : Type 0} (a : Worm Λ) → (n : ℕ) × Short n a
+short-self [] = (zero, nil)
+short-self (x ∷ a) = let r = short-self a in (suc r.0, cons r.1)
+
+-- 比較の結果。k は w か v に現れる文字なので、μ が全体の下界なら μ まで下げられる
+pub data Cmp {Λ : Type 0} (lt : Λ → Λ → Type 0) (w v : Worm Λ) : Type 0 where
+  less : (k : Λ) → (k ∈ w) ⊎ (k ∈ v) → WDer lt v (k ∷ w) → Cmp lt w v
+  same : WDer lt v w → WDer lt w v → Cmp lt w v
+  more : (k : Λ) → (k ∈ w) ⊎ (k ∈ v) → WDer lt w (k ∷ v) → Cmp lt w v
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  -- 最小の文字
+  pub least : (x : Λ) (a : Worm Λ) → (n : Λ) × (n ∈ x ∷ a) × Above lt n (x ∷ a)
+  least x [] = (x, here, each (Le lt x) (inr refl) λ y m. elim m [ ])
+  least x (y ∷ a) =
+      let r = least y a in
+      elim (lt-or-le L x r.0) [
+        | inl p ↦ (x, here, each (Le lt x) (inr refl) λ z q. le-le L (inl p) (r.2 z q))
+        | inr p ↦ (r.0, there r.1, each (Le lt r.0) p r.2)
+      ]
+
+  split-cons : {n x : Λ} {a : Worm Λ} → lt n x → Split lt n a → Split lt n (x ∷ a)
+  split-cons {n} {x} p (parts h t o k) = parts (x ∷ h) t (each (lt n) p o) k
+
+  pub split : (n : Λ) (a : Worm Λ) → Above lt n a → Split lt n a
+  split n [] p = parts [] [] (λ x m. elim m [ ]) none
+  split n (x ∷ a) p = elim (p x here) [
+    | inl q ↦ split-cons q (split n a λ y m. p y (there m))
+    | inr e ↦ subst (λ y. Split lt n (y ∷ a)) e (parts [] (n ∷ a) (λ y m. elim m [ ]) (body a))
+  ]
+
+  -- R3 を尾が空の場合も含めて使う形
+  pub join : {n : Λ} {a : Worm Λ} (h : Worm Λ) {t : Worm Λ}
+      → Over lt n h
+      → Tail n t
+      → WDer lt a h
+      → WDer lt a t
+      → WDer lt a (h ++ t)
+  join {a} h o none d e = subst (λ s. WDer lt a s) (sym (std.List.append-nil h)) d
+  join h o (body b) d e = R3 d e o
+
+  -- 頭の比較と、反対側の尾がそれぞれ出ることから全体の比較を組み立てる
+  finish : {n : Λ} (hw tw hv tv : Worm Λ)
+      → Over lt n hw
+      → Tail n tw
+      → Over lt n hv
+      → Tail n tv
+      → WDer lt (hv ++ tv) tw
+      → WDer lt (hw ++ tw) tv
+      → Cmp lt hw hv
+      → Cmp lt (hw ++ tw) (hv ++ tv)
+  finish {n} hw tw hv tv ow kw ov kv bw bv (less k m d) =
+      less k (elim m [ inl p ↦ inl (in-left tw p) | inr p ↦ inr (in-left tv p) ])
+        (join (k ∷ hw) (each (lt n) (elim m [ inl p ↦ ow k p | inr p ↦ ov k p ]) ow) kw
+          (Cut (prefix hv tv) d) bw)
+  finish hw tw hv tv ow kw ov kv bw bv (same d e) =
+      same (join hw ow kw (Cut (prefix hv tv) d) bw) (join hv ov kv (Cut (prefix hw tw) e) bv)
+  finish {n} hw tw hv tv ow kw ov kv bw bv (more k m d) =
+      more k (elim m [ inl p ↦ inl (in-left tw p) | inr p ↦ inr (in-left tv p) ])
+        (join (k ∷ hv) (each (lt n) (elim m [ inl p ↦ ow k p | inr p ↦ ov k p ]) ov) kv
+          (Cut (prefix hw tw) d) bv)
+
+  -- Thm 3.17 の (a):v の尾が n b のとき、w と b の比較から、v ⊢ n w か w ⊢ n b
+  side : {n : Λ} (w h b : Worm Λ)
+      → Above lt n w
+      → Above lt n (h ++ (n ∷ b))
+      → Cmp lt w b
+      → WDer lt (h ++ (n ∷ b)) (n ∷ w) ⊎ WDer lt w (n ∷ b)
+  side {n} w h b aw av (less k m d) = inl (
+      Cut (suffix h b λ x p. av x (in-left (n ∷ b) p)) (
+        Cut
+          (Nec (Cut d (lower w (elim m [ inl p ↦ aw k p | inr p ↦ av k (in-right h (there p)) ]))))
+          A2))
+  side {n} w h b aw av (same d e) = inl (Cut (suffix h b λ x p. av x (in-left (n ∷ b) p)) (Nec d))
+  side {n} w h b aw av (more k m d) =
+      inr (Cut d (lower b (elim m [ inl p ↦ aw k p | inr p ↦ av k (in-right h (there p)) ])))
+
+  flip : {w v : Worm Λ} → Cmp lt w v → Cmp lt v w
+  flip (less k m d) = more k (std.Logic.⊎_swap m) d
+  flip (same d e) = same e d
+  flip (more k m d) = less k (std.Logic.⊎_swap m) d
+
+  -- 尾が空なら w ⊢ ⊤ でよい
+  side-tail : {n : Λ} (w h t : Worm Λ)
+      → Above lt n w
+      → Above lt n (h ++ t)
+      → Tail n t
+      → ((b : Worm Λ) → t ≡ n ∷ b → Cmp lt w b)
+      → WDer lt (h ++ t) (n ∷ w) ⊎ WDer lt w t
+  side-tail w h _ aw av none r = inr A1
+  side-tail w h _ aw av (body b) r = side w h b aw av (r b refl)
+
+  step : (i j : ℕ) {n : Λ} {w v : Worm Λ}
+      → Above lt n w
+      → Above lt n v
+      → (n ∈ w) ⊎ (n ∈ v)
+      → Short (suc i) w
+      → Short (suc j) v
+      → ((a b : Worm Λ) → Short i a → Short (suc j) b → Cmp lt a b)
+      → ((a b : Worm Λ) → Short (suc i) a → Short j b → Cmp lt a b)
+      → Split lt n w
+      → Split lt n v
+      → Cmp lt w v
+  step i j {n} aw av m sw sv ri rj (parts hw tw ow kw) (parts hv tv ov kv) =
+      elim (side-tail (hw ++ tw) hv tv aw av kv
+        λ b e. rj (hw ++ tw) b sw (short-body hv (subst (λ t. Short (suc j) (hv ++ t)) e sv))) [
+          | inl d ↦ less n m d
+          | inr bv ↦
+              elim (side-tail (hv ++ tv) hw tw av aw kw λ b e.
+                flip (
+                  ri b (hv ++ tv) (short-body hw (subst (λ t. Short (suc i) (hw ++ t)) e sw)) sv)) [
+                    | inl d ↦ more n m d
+                    | inr bw ↦ finish hw tw hv tv ow kw ov kv bw bv (heads kw kv m sw sv)
+                  ]
+        ]
+    where
+      heads : {s t : Worm Λ}
+          → Tail n s
+          → Tail n t
+          → (n ∈ hw ++ s) ⊎ (n ∈ hv ++ t)
+          → Short (suc i) (hw ++ s)
+          → Short (suc j) (hv ++ t)
+          → Cmp lt hw hv
+      heads (body b) l m sw sv = ri hw hv (short-head hw sw) (short-left hv sv)
+      heads none (body b) m sw sv = rj hw hv (short-left hw sw) (short-head hv sv)
+      heads none none m sw sv = absurd (
+          L.irrefl n (elim m [
+            | inl p ↦ elim (in-split hw p) [ inl q ↦ ow n q | inr q ↦ elim q [ ] ]
+            | inr p ↦ elim (in-split hv p) [ inl q ↦ ov n q | inr q ↦ elim q [ ] ]
+          ]))
+
+  cmp-short : (i j : ℕ) (w v : Worm Λ) → Short i w → Short j v → Cmp lt w v
+  cmp-short i j [] [] s t = same A1 A1
+  cmp-short i j [] (y ∷ v) s t = less y (inr here) (Nec A1)
+  cmp-short i j (x ∷ w) [] s t = more x (inl here) (Nec A1)
+  cmp-short (suc i) (suc j) (x ∷ w) (y ∷ v) s t =
+      let r = least x (w ++ (y ∷ v)) in
+      let aw : Above lt r.0 (x ∷ w) = λ z m. r.2 z (in-left (y ∷ v) m) in
+      let av : Above lt r.0 (y ∷ v) = λ z m. r.2 z (in-right (x ∷ w) m) in
+      step i j aw av (in-split (x ∷ w) r.1) s t (λ a b p q. cmp-short i (suc j) a b p q)
+        (λ a b p q. cmp-short (suc i) j a b p q) (split r.0 (x ∷ w) aw) (split r.0 (y ∷ v) av)
+  cmp-short zero j (x ∷ w) (y ∷ v) s t = elim s [ ]
+  cmp-short (suc i) zero (x ∷ w) (y ∷ v) s t = elim t [ ]
+
+  pub cmp : (w v : Worm Λ) → Cmp lt w v
+  cmp w v = let r = short-self w in let s = short-self v in cmp-short r.0 s.0 w v r.1 s.1
+
+  lower-cmp : (μ : Λ) {w v : Worm Λ}
+      → Above lt μ w
+      → Above lt μ v
+      → Cmp lt w v
+      → Below lt μ w v ⊎ (Equiv lt w v ⊎ Below lt μ v w)
+  lower-cmp μ {w} aw av (less k m d) =
+      inl (Cut d (lower w (elim m [ inl p ↦ aw k p | inr p ↦ av k p ])))
+  lower-cmp μ aw av (same d e) = inr (inl (d, e))
+  lower-cmp μ {v = v} aw av (more k m d) =
+      inr (inr (Cut d (lower v (elim m [ inl p ↦ aw k p | inr p ↦ av k p ]))))
+
+  -- 主定理:w ◁_μ v, w ≡ v, v ◁_μ w のどれかの導出
+  pub compare : (μ : Λ) (w v : Worm Λ)
+      → Above lt μ w
+      → Above lt μ v
+      → Below lt μ w v ⊎ (Equiv lt w v ⊎ Below lt μ v w)
+  compare μ w v aw av = lower-cmp μ aw av (cmp w v)

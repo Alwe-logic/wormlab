@@ -1,0 +1,163 @@
+-- 文字が自然数の worm の battle(worm.rs の battle_step・battle)。
+--   next(⊤, m) = ⊤、next(0B, m) = B、
+--   next(hXU, m) = (h−1)X を m + 1 回並べて U(X の文字は h 以上、U は空か先頭が h 未満)
+from std.Bool use Bool, false, true
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌≡◌
+from wormlab.Battle.Expand use reps, same, smaller
+from wormlab.Ord.Arith use one
+from wormlab.Ord.Fund use times, times-nf
+from wormlab.Ord.Main use lt-iff
+from wormlab.Ord.Term use Lt, NF, T, h0, hd, tl
+from wormlab.Ord.Wf use Ac, accessible, nf-desc
+from wormlab.Ord.Worm use Good, o, o-nf
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Syntax use ⟨◌⟩◌
+from wormlab.Wc.Basic use Le, each
+from wormlab.Wc.Derivation use A1, A2, A3, Cut, Nec, R3, WDer
+from wormlab.Wc.Syntax use Worm, here, spf, there, ◌∈◌
+from wormlab.Wc.ToRc use to-rc
+
+-- ---------------------------------------------------------------- 定義
+
+-- h ≤ x
+abbrev pub ge : ℕ → ℕ → Bool
+ge zero x = true
+ge (suc h) zero = false
+ge (suc h) (suc x) = ge h x
+
+abbrev pub if : {A : Type 0} → Bool → A → A → A
+if true a b = a
+if false a b = b
+
+-- 文字が h 以上の最長の先頭部分と、その残り
+abbrev pub front : ℕ → Worm ℕ → Worm ℕ
+front h [] = []
+front h (x ∷ w) = if (ge h x) (x ∷ front h w) []
+
+abbrev pub back : ℕ → Worm ℕ → Worm ℕ
+back h [] = []
+back h (x ∷ w) = if (ge h x) (back h w) (x ∷ w)
+
+abbrev pub next : Worm ℕ → ℕ → Worm ℕ
+next [] m = []
+next (zero ∷ w) m = w
+next (suc h ∷ w) m = reps (suc m) (h ∷ front (suc h) w) (back (suc h) w)
+
+-- Runs w j k:すでに j ステップ進んだ所の worm が w のとき、あとちょうど k ステップで ⊤ に着く
+-- (次のステップは next(w, j + 1)。はじめからの battle は j = 0)
+pub data Runs : Worm ℕ → ℕ → ℕ → Type 0 where
+  dead : {j : ℕ} → Runs [] j zero
+  step : {x : ℕ} {w : Worm ℕ} {j k : ℕ} → Runs (next (x ∷ w) (suc j)) (suc j) k → Runs (x ∷ w) j (suc k)
+
+-- ---------------------------------------------------------------- 1 ステップで <₀ が下がる
+
+zle : (x : ℕ) → zero ≤ x
+zle x = std.Nat.zero-le
+
+ge-le : (h x : ℕ) → ge h x ≡ true → h ≤ x
+ge-le zero x e = zle x
+ge-le (suc h) zero e = absurd (std.Bool.false≢true e)
+ge-le (suc h) (suc x) e = std.Nat.suc-le-suc_iff.1 (ge-le h x e)
+
+pub joined : (h : ℕ) (w : Worm ℕ) → front h w ++ back h w ≡ w
+joined h [] = refl
+joined h (x ∷ w) = go (ge h x) (joined h w)
+  where
+    go : (b : Bool) → front h w ++ back h w ≡ w → if b (x ∷ front h w) [] ++ if b (back h w) (x ∷ w) ≡ x ∷ w
+    go true e = ap (λ t. x ∷ t) e
+    go false e = refl
+
+pub front-le : (h : ℕ) (w : Worm ℕ) → (x : ℕ) → x ∈ front h w → h ≤ x
+front-le h [] = λ x k. elim k [ ]
+front-le h (y ∷ w) = go (ge h y) refl (front-le h w)
+  where
+    go : (b : Bool) → ge h y ≡ b → ((x : ℕ) → x ∈ front h w → h ≤ x) → (x : ℕ) → x ∈ if b (y ∷ front h w) [] → h ≤ x
+    go true e f = each (λ x. h ≤ x) (ge-le h y e) f
+    go false e f = λ x k. elim k [ ]
+
+zero-low : (x : ℕ) → Le ◌<◌ zero x
+zero-low zero = inr refl
+zero-low (suc x) = inl (std.Nat.zero-lt-suc x)
+
+-- A ⊢ ⟨0⟩ next(A, m)(WC で)
+pub next-below : (x : ℕ) (w : Worm ℕ) (m : ℕ) → WDer ◌<◌ (x ∷ w) (zero ∷ next (x ∷ w) m)
+next-below zero w m = same (zero ∷ w)
+next-below (suc h) w m =
+    subst (λ t. WDer ◌<◌ (suc h ∷ t) (zero ∷ next (suc h ∷ w) m)) (joined (suc h) w)
+      (smaller zero (front (suc h) w) (back (suc h) w) (std.Nat.lt-suc_self h) (front-le (suc h) w)
+        (λ x k. zero-low x) (suc m))
+
+pub next-below-rc : (x : ℕ) (w : Worm ℕ) (m : ℕ) → Der ◌<◌ (spf (x ∷ w)) (⟨ zero ⟩ spf (next (x ∷ w) m))
+next-below-rc x w m = to-rc (next-below x w m)
+
+-- ---------------------------------------------------------------- 順序数の文字へ
+
+-- n = 1 + … + 1
+abbrev pub emb : ℕ → T
+emb n = times n one
+
+abbrev pub embs : Worm ℕ → Worm T
+embs [] = []
+embs (x ∷ w) = emb x ∷ embs w
+
+pub embs-app : (a b : Worm ℕ) → embs (a ++ b) ≡ embs a ++ embs b
+embs-app [] b = refl
+embs-app (x ∷ a) b = ap (λ t. emb x ∷ t) (embs-app a b)
+
+pub emb-nf : (n : ℕ) → NF (emb n)
+emb-nf n = times-nf n T.zero T.zero (tt, tt, tt, inl h0, tt)
+
+pub embs-good : (w : Worm ℕ) → Good (embs w)
+embs-good [] = λ x k. elim k [ ]
+embs-good (x ∷ w) = each NF (emb-nf x) (embs-good w)
+
+pub emb-mono : (m n : ℕ) → m < n → Lt (emb m) (emb n)
+emb-mono zero zero u = absurd (std.Nat.lt_irrefl zero u)
+emb-mono zero (suc n) u = hd h0
+emb-mono (suc m) zero u = absurd (std.Nat.not-suc-le-zero u)
+emb-mono (suc m) (suc n) u = tl refl refl (emb-mono m n (std.Nat.le_of_suc-le-suc u))
+
+in-embs : (P : T → Type 0) (w : Worm ℕ) → ((x : ℕ) → x ∈ w → P (emb x)) → (x : T) → x ∈ embs w → P x
+in-embs P [] g = λ x k. elim k [ ]
+in-embs P (y ∷ w) g = each P (g y here) (in-embs P w (λ x k. g x (there k)))
+
+pub embs-der : {a b : Worm ℕ} → WDer ◌<◌ a b → WDer Lt (embs a) (embs b)
+embs-der A1 = A1
+embs-der A2 = A2
+embs-der (A3 {m} {n} u) = A3 (emb-mono m n u)
+embs-der (Cut d e) = Cut (embs-der d) (embs-der e)
+embs-der (Nec d) = Nec (embs-der d)
+embs-der {a} (R3 {n} {b} {c} d e g) =
+    subst (WDer Lt (embs a)) (sym (embs-app b (n ∷ c)))
+      (R3 (embs-der d) (embs-der e) (in-embs (Lt (emb n)) b (λ x k. emb-mono n x (g x k))))
+
+-- 自然数の worm の順序数
+abbrev pub on : Worm ℕ → T
+on w = o (embs w)
+
+pub on-nf : (w : Worm ℕ) → NF (on w)
+on-nf w = o-nf (embs w) (embs-good w)
+
+-- o(next(A, m)) < o(A)
+pub next-lt : (x : ℕ) (w : Worm ℕ) (m : ℕ) → Lt (on (next (x ∷ w) m)) (on (x ∷ w))
+next-lt x w m =
+    (lt-iff (embs (next (x ∷ w) m)) (embs (x ∷ w)) (embs-good (next (x ∷ w) m)) (embs-good (x ∷ w))).0
+      (embs-der (next-below x w m))
+
+-- どの worm から、何ステップ目から始めても、battle は必ず ⊤ に着く
+pub battle-ends : (w : Worm ℕ) (j : ℕ) → (k : ℕ) × Runs w j k
+battle-ends w j = go (accessible (on w) (nf-desc (on w) (on-nf w))) w refl j
+  where
+    go : {x : T} → Ac x → (w : Worm ℕ) → on w ≡ x → (j : ℕ) → (k : ℕ) × Runs w j k
+    go a [] e j = (zero, dead)
+    go (Ac.ac f) (x ∷ w) e j =
+        let v = next (x ∷ w) (suc j) in
+        let r = go (f (on v) (nf-desc (on v) (on-nf v)) (subst (Lt (on v)) e (next-lt x w (suc j)))) v refl (suc j) in
+        (suc r.0, step r.1)
+
+pub runs-unique : {w : Worm ℕ} {j k l : ℕ} → Runs w j k → Runs w j l → k ≡ l
+runs-unique dead dead = refl
+runs-unique (step r) (step s) = ap suc (runs-unique r s)

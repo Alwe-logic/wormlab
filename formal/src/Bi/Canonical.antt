@@ -1,0 +1,289 @@
+-- RC_BIω の正準モデルと完全性。[PL, Thm 2.14]
+-- 論文と違う点:(1) 点は理論そのものでなく、理論を作る手順(St)なので、すべての点を考えるのに選択や排中律が要らない。
+-- (2) 条件 IV.3 の証人は、あとから貼り足す(Bi.Glue)。
+-- 型 L は「R² の行き先に R¹_ω のループを付けるか」のスイッチ。L が成り立つときは、⟨2⟩ の中身の
+-- いちばん外側に変数がない式だけを扱う([PL, Lemma 3.16] が要る)。
+from std.Nat use lt_trans, suc, suc-le-suc, zero, zero-le, ℕ, ◌<◌
+from std.Path use refl, subst, sym, ◌≡◌
+from wormlab.Bi.Derivation use BIω, Cut, Id, L1, L2, Md, R∧, Top, ax1a, ax1b, ax2, ax3, ax4, ax5, ax6, ax7, ax8, ax9, ax10, ax11, ax12, ax13, ax14
+from wormlab.Bi.Glue use glue, glue-isBI, glue-loop, glue-val
+from wormlab.Bi.Kripke use IsBI, IsBase
+from wormlab.Bi.Syntax use Below, Dia, Mod, Push, Rank, dia, down, fin, nabla, one, rk, two, ω
+from wormlab.Rc.Kripke use Frame, Valuation
+from wormlab.Rc.Syntax use atom, ⊤, ⟨◌⟩◌, Spf, ◌⋏◌
+
+abbrev O : Mod
+O = dia (one (fin zero))
+
+abbrev W : Mod
+W = dia (one ω)
+
+abbrev pub Two : Dia → Type 0
+Two (one r) = ⊥
+Two (two n) = Unit {0}
+
+-- 導出の道具
+one-rk : (a : Dia) (A : Spf Mod) → BIω (⟨ dia a ⟩ A) (⟨ dia (one (rk a)) ⟩ A)
+one-rk (one r) A = Id
+one-rk (two n) A = ax2
+
+one-low : (r : Rank) (A : Spf Mod) → BIω (⟨ dia (one r) ⟩ A) (⟨ O ⟩ A)
+one-low (fin zero) A = Id
+one-low (fin (suc n)) A = ax1a (suc-le-suc zero-le)
+one-low ω A = ax1a tt
+
+to-O : (a : Dia) (A : Spf Mod) → BIω (⟨ dia a ⟩ A) (⟨ O ⟩ A)
+to-O a A = Cut (one-rk a A) (one-low (rk a) A)
+
+push-le : (s r : Rank) (A : Spf Mod) → Push s r → BIω (⟨ dia (one r) ⟩ A) (⟨ dia (one s) ⟩ A)
+push-le (fin m) (fin n) A p = ax1a p
+push-le (fin m) ω A p = ax1a tt
+push-le ω (fin n) A p = absurd p
+push-le ω ω A p = Id
+
+-- 低い rank の ◇ は、外側の ◇ を落とせる
+drop : (a b : Dia) (A : Spf Mod) → Push (rk b) (rk a) → BIω (⟨ dia a ⟩ ⟨ dia b ⟩ A) (⟨ dia b ⟩ A)
+drop a b A p = Cut (one-rk a (⟨ dia b ⟩ A)) (Cut (push-le (rk b) (rk a) (⟨ dia b ⟩ A) p) (ax6 refl))
+
+push-trans : (t s r : Rank) → Push t s → Push s r → Push t r
+push-trans (fin i) (fin j) (fin k) p q = lt_trans p q
+push-trans (fin i) (fin j) ω p q = tt
+push-trans (fin i) ω (fin k) p q = absurd q
+push-trans (fin i) ω ω p q = tt
+push-trans ω (fin j) r p q = absurd p
+push-trans ω ω r p q = q
+
+below-push : (t s r : Rank) → Below s r → Push t s → Push t r
+below-push (fin i) (fin j) (fin k) p q = lt_trans q p
+below-push (fin i) (fin j) ω p q = tt
+below-push ω (fin j) r p q = absurd q
+below-push t ω r p q = absurd p
+
+push-ω : (r : Rank) → Push r ω
+push-ω (fin n) = tt
+push-ω ω = tt
+
+two-push : (a : Dia) → Two a → Push (fin zero) (rk a)
+two-push (one r) t = absurd t
+two-push (two n) t = suc-le-suc zero-le
+
+push-zero : (r : Rank) → Push r (fin zero) → ⊥
+push-zero (fin n) p = elim p [ ]
+push-zero ω p = p
+
+-- いちばん外側に変数がない式
+abbrev pub NoVar : Spf Mod → Type 0
+NoVar ⊤ = Unit {0}
+NoVar (atom p) = ⊥
+NoVar (A ⋏ B) = NoVar A × NoVar B
+NoVar (⟨ m ⟩ A) = Unit {0}
+
+-- [PL, Lemma 3.16] の中身:X ⊢ ↓A なら ⟨1⟩_ω X ∧ A ⊢ ⟨1⟩_ω(X ∧ A)
+absorb : (A : Spf Mod) → NoVar A → (X : Spf Mod) → BIω X (⟨ down ⟩ A) → BIω (⟨ W ⟩ X ⋏ A) (⟨ W ⟩ (X ⋏ A))
+absorb ⊤ n X d = L1 (Md W (R∧ Id Top))
+absorb (atom p) n X d = absurd n
+absorb (A ⋏ B) n X d =
+    Cut (R∧ (Cut (R∧ (L1 Id) (L2 (L1 Id))) (absorb A n.0 X (Cut d (Md down (L1 Id))))) (L2 (L2 Id)))
+      (Cut (absorb B n.1 (X ⋏ A) (L1 (Cut d (Md down (L2 Id)))))
+        (Md W (R∧ (L1 (L1 Id)) (R∧ (L1 (L2 Id)) (L2 Id)))))
+absorb (⟨ dia b ⟩ A) n X d = ax12 (push-ω (rk b))
+absorb (⟨ down ⟩ A) n X d = L1 (Md W (R∧ Id (Cut d (Cut (Md down ax5) ax10))))
+absorb (⟨ nabla ⟩ A) n X d = L1 (Md W (R∧ Id (Cut d (Cut ax5 ax7))))
+
+-- 理論
+pub record Closed (U : Spf Mod → Type 0) : Type 0 where
+  pub cl : (A B : Spf Mod) → U A → BIω A B → U B
+  pub tp : U ⊤
+  pub cj : (A B : Spf Mod) → U A → U B → U (A ⋏ B)
+
+-- 理論 U の点から ⟨a⟩ の行き先へ持ち込める式(公理 11・12)
+abbrev pub Inh : Dia → (Spf Mod → Type 0) → Spf Mod → Type 0
+Inh a U ⊤ = Unit {0}
+Inh a U (atom p) = ⊥
+Inh a U (A ⋏ B) = Inh a U A × Inh a U B
+Inh a U (⟨ dia b ⟩ A) = Push (rk b) (rk a) × U (⟨ dia b ⟩ A)
+Inh a U (⟨ down ⟩ A) = Two a × U (⟨ O ⟩ A)
+Inh a U (⟨ nabla ⟩ A) = ⊥
+
+inh-novar : (a : Dia) (U : Spf Mod → Type 0) (G : Spf Mod) → Inh a U G → NoVar G
+inh-novar a U ⊤ i = tt
+inh-novar a U (atom p) i = absurd i
+inh-novar a U (A ⋏ B) i = (inh-novar a U A i.0, inh-novar a U B i.1)
+inh-novar a U (⟨ m ⟩ A) i = tt
+
+bring : (a : Dia) (U : Spf Mod → Type 0) → Closed U → (G X : Spf Mod) → Inh a U G
+    → U (⟨ dia a ⟩ X) → U (⟨ dia a ⟩ (X ⋏ G))
+bring a U c ⊤ X i h = c.cl (⟨ dia a ⟩ X) (⟨ dia a ⟩ (X ⋏ ⊤)) h (Md (dia a) (R∧ Id Top))
+bring a U c (atom p) X i h = absurd i
+bring a U c (A ⋏ B) X i h =
+    c.cl (⟨ dia a ⟩ ((X ⋏ A) ⋏ B)) (⟨ dia a ⟩ (X ⋏ (A ⋏ B))) (bring a U c B (X ⋏ A) i.1 (bring a U c A X i.0 h))
+      (Md (dia a) (R∧ (L1 (L1 Id)) (R∧ (L1 (L2 Id)) (L2 Id))))
+bring a U c (⟨ dia b ⟩ A) X i h =
+    c.cl (⟨ dia a ⟩ X ⋏ ⟨ dia b ⟩ A) (⟨ dia a ⟩ (X ⋏ ⟨ dia b ⟩ A)) (c.cj (⟨ dia a ⟩ X) (⟨ dia b ⟩ A) h i.1) (ax12 i.0)
+bring (one r) U c (⟨ down ⟩ A) X i h = absurd i.0
+bring (two n) U c (⟨ down ⟩ A) X i h =
+    c.cl (⟨ dia (two n) ⟩ X ⋏ ⟨ O ⟩ A) (⟨ dia (two n) ⟩ (X ⋏ ⟨ down ⟩ A)) (c.cj (⟨ dia (two n) ⟩ X) (⟨ O ⟩ A) h i.1) ax11
+bring a U c (⟨ nabla ⟩ A) X i h = absurd i
+
+-- 点:理論の作り方
+pub data St : Type 0 where
+  root : Spf Mod → St
+  kid : Mod → Spf Mod → St → St
+  inter : St → St → St
+
+abbrev pub D : St → Spf Mod → Type 0
+D (root A) B = BIω A B
+D (kid (dia a) A x) B = (G : Spf Mod) × Inh a (D x) G × BIω (A ⋏ G) B
+D (kid down A x) B = BIω A B
+D (kid nabla A x) B = BIω A B
+D (inter x z) B = (G : Spf Mod) × (C : Spf Mod) × Inh (one ω) (D x) G × D z C × BIω (⟨ down ⟩ C ⋏ G) B
+
+der-closed : (A : Spf Mod) → Closed (BIω A)
+der-closed A = record { cl = λ B C d e. Cut d e; tp = Top; cj = λ B C d e. R∧ d e }
+
+pub d-closed : (x : St) → Closed (D x)
+d-closed (root A) = der-closed A
+d-closed (kid (dia a) A x) = record {
+  cl = λ B C d e. (d.0, d.1, Cut d.2 e);
+  tp = (⊤, tt, Top);
+  cj = λ B C d e. (d.0 ⋏ e.0, (d.1, e.1),
+    R∧ (Cut (R∧ (L1 Id) (L2 (L1 Id))) d.2) (Cut (R∧ (L1 Id) (L2 (L2 Id))) e.2)) }
+d-closed (kid down A x) = der-closed A
+d-closed (kid nabla A x) = der-closed A
+d-closed (inter x z) = record {
+  cl = λ B C d e. (d.0, d.1, d.2, d.3, Cut d.4 e);
+  tp = (⊤, ⊤, tt, (d-closed z).tp, Top);
+  cj = λ B C d e. (d.0 ⋏ e.0, d.1 ⋏ e.1, (d.2, e.2), (d-closed z).cj d.1 e.1 d.3 e.3,
+    R∧ (Cut (R∧ (L1 (Md down (L1 Id))) (L2 (L1 Id))) d.4)
+      (Cut (R∧ (L1 (Md down (L2 Id))) (L2 (L2 Id))) e.4)) }
+
+-- x の式を導出で弱める
+pub ded : (x : St) {A B : Spf Mod} → D x A → BIω A B → D x B
+ded x {A} {B} h d = (d-closed x).cl A B h d
+
+mod _ (L : Type 0) where
+  pub record Step (a : Dia) (x y : St) : Type 0 where
+    pub k1 : (A : Spf Mod) → D y A → D x (⟨ dia a ⟩ A)
+    pub k2 : (b : Dia) (A : Spf Mod) → Push (rk b) (rk a) → D x (⟨ dia b ⟩ A) → D y (⟨ dia b ⟩ A)
+    pub k3 : Two a → (A : Spf Mod) → D x (⟨ O ⟩ A) → D y (⟨ down ⟩ A)
+    pub k4 : Two a → L → (A : Spf Mod) → D y A → D y (⟨ W ⟩ A)
+
+  abbrev pub Rel : Mod → St → St → Type 0
+  Rel (dia a) x y = Step a x y
+  Rel down x y = (A : Spf Mod) → D y A → D x (⟨ down ⟩ A)
+  Rel nabla x y = (A : Spf Mod) → D y A → D x (⟨ nabla ⟩ A)
+
+  abbrev pub F : Frame Mod
+  F = record { World = St; Rel = Rel }
+
+  -- R¹_1 の辺は k1 だけでよい
+  low-step : (x y : St) → ((A : Spf Mod) → D y A → D x (⟨ O ⟩ A)) → Step (one (fin zero)) x y
+  low-step x y h = record {
+    k1 = h; k2 = λ b A p d. absurd (push-zero (rk b) p); k3 = λ t A d. absurd t; k4 = λ t l A d. absurd t }
+
+  -- ⟨a⟩A ∈ x なら、A をもつ後続がある
+  pub kid-step : (a : Dia) (A : Spf Mod) (x : St) → D x (⟨ dia a ⟩ A) → (Two a → L → NoVar A)
+      → Step a x (kid (dia a) A x)
+  kid-step a A x h n = record {
+    k1 = λ B d. ded x (bring a (D x) (d-closed x) d.0 A d.1 h) (Md (dia a) d.2);
+    k2 = λ b B p d. (⟨ dia b ⟩ B, (p, d), L2 Id);
+    k3 = three;
+    k4 = λ t l B d. loop t (n t l) B d }
+    where
+      three : Two a → (B : Spf Mod) → D x (⟨ O ⟩ B) → D (kid (dia a) A x) (⟨ down ⟩ B)
+      three t B d = (⟨ down ⟩ B, (t, d), L2 Id)
+      loop : Two a → NoVar A → (B : Spf Mod) → D (kid (dia a) A x) B → D (kid (dia a) A x) (⟨ W ⟩ B)
+      loop t v B d =
+          let y : St = kid (dia a) A x in
+          let C : Spf Mod = A ⋏ d.0 in
+          let e : D x (⟨ dia a ⟩ C) = bring a (D x) (d-closed x) d.0 A d.1 h in
+          let g : D x (⟨ O ⟩ ⟨ O ⟩ C) = ded x ((d-closed x).cj (⟨ dia a ⟩ C) (⟨ O ⟩ C) e (ded x e (to-O a C)))
+                (Cut (ax12 (two-push a t)) (Cut (Md (dia a) (L2 Id)) (to-O a (⟨ O ⟩ C)))) in
+          ded y ((d-closed y).cj (⟨ W ⟩ ⟨ down ⟩ C) C (ded y (three t (⟨ O ⟩ C) g) ax14) (d.0, d.1, Id))
+            (Cut (absorb C (v, inh-novar a (D x) d.0 d.1) (⟨ down ⟩ C) Id) (Md W (L2 d.2)))
+
+  f1a : (r s : Rank) (x y : St) → Below s r → Step (one r) x y → Step (one s) x y
+  f1a r s x y p h = record {
+    k1 = λ A d. ded x (h.k1 A d) (ax1a p);
+    k2 = λ b A q d. h.k2 b A (below-push (rk b) s r p q) d;
+    k3 = λ t A d. absurd t; k4 = λ t l A d. absurd t }
+
+  f1b : (m n : ℕ) (x y : St) → m < n → Step (two n) x y → Step (two m) x y
+  f1b m n x y p h = record {
+    k1 = λ A d. ded x (h.k1 A d) (ax1b p);
+    k2 = λ b A q d. h.k2 b A (below-push (rk b) (fin (suc m)) (fin (suc n)) (suc-le-suc p) q) d;
+    k3 = λ t A d. h.k3 tt A d; k4 = λ t l A d. h.k4 tt l A d }
+
+  f2 : (n : ℕ) (x y : St) → Step (two n) x y → Step (one (rk (two n))) x y
+  f2 n x y h = record {
+    k1 = λ A d. ded x (h.k1 A d) ax2;
+    k2 = λ b A q d. h.k2 b A q d;
+    k3 = λ t A d. absurd t; k4 = λ t l A d. absurd t }
+
+  f21 : (a b : Dia) (x y z : St) → rk a ≡ rk b → Step a x y → Step b y z → Step b x z
+  f21 a b x y z e h g = record {
+    k1 = λ A d. ded x (h.k1 (⟨ dia b ⟩ A) (g.k1 A d)) (ax6 e);
+    k2 = λ c A q d. g.k2 c A q (h.k2 c A (subst (Push (rk c)) (sym e) q) d);
+    k3 = λ t A d. g.k3 t A (h.k2 (one (fin zero)) A (subst (Push (fin zero)) (sym e) (two-push b t)) d);
+    k4 = λ t l A d. g.k4 t l A d }
+
+  f31 : (a b : Dia) (x y z : St) → Push (rk b) (rk a) → Step a x y → Step b x z → Step b y z
+  f31 a b x y z p h g = record {
+    k1 = λ A d. h.k2 b A p (g.k1 A d);
+    k2 = λ c A q d. g.k2 c A q (ded x (h.k1 (⟨ dia c ⟩ A) d) (drop a c A (push-trans (rk c) (rk b) (rk a) q p)));
+    k3 = λ t A d. g.k3 t A (ded x (h.k1 (⟨ O ⟩ A) d)
+      (drop a (one (fin zero)) A (push-trans (fin zero) (rk b) (rk a) (two-push b t) p)));
+    k4 = λ t l A d. g.k4 t l A d }
+
+  f32 : (n : ℕ) (b : Dia) (x y z : St) → Step (two n) x y → Step b x z → Rel down y z
+  f32 n b x y z h g A d = h.k3 tt A (ded x (g.k1 A d) (to-O b A))
+
+  v1 : (x y : St) → Rel down x y → (z : St) × Step (one ω) x z
+  v1 x y h = (kid W ⊤ x, kid-step (one ω) ⊤ x (ded x (h ⊤ (d-closed y).tp) ax13) (λ t l. absurd t))
+
+  v2 : (r : Rank) (x y z : St) → Rel down x y → Step (one r) y z → (d : St) × Step (one ω) x d × Rel down d z
+  v2 r x y z h g = (inter x z, step, λ A d. (⊤, A, tt, d, L1 Id))
+    where
+      step : Step (one ω) x (inter x z)
+      step = record {
+        k1 = λ A d. ded x (bring (one ω) (D x) (d-closed x) d.0 (⟨ down ⟩ d.1) d.2
+            (ded x (h (⟨ O ⟩ d.1) (ded y (g.k1 d.1 d.3) (one-low r d.1))) ax14)) (Md W d.4);
+        k2 = λ b A p d. (⟨ dia b ⟩ A, ⊤, (p, d), (d-closed z).tp, L2 Id);
+        k3 = λ t A d. absurd t; k4 = λ t l A d. absurd t }
+
+  pub isBase : IsBase F
+  isBase = record {
+    i1a = f1a; i1b = f1b; i2 = f2; i3 = λ x A d. ded x d ax3;
+    i4 = λ r x y h A d. ded x (h.k1 A d) (Cut (one-low r A) ax4);
+    i5 = λ x y h A d. ded x (h A d) ax5;
+    ii1 = f21; ii2 = λ x y z h g A d. ded x (h (⟨ nabla ⟩ A) (g A d)) ax7;
+    ii3 = λ r x y z h g. low-step x z (λ A d.
+      ded x (h (⟨ dia (one r) ⟩ A) (g.k1 A d)) (Cut (Md nabla (one-low r A)) ax8));
+    ii4 = λ r x y z h g. low-step x z (λ A d. ded x (h.k1 (⟨ nabla ⟩ A) (g A d)) (Cut (one-low r (⟨ nabla ⟩ A)) ax9));
+    ii5 = λ x y z h g A d. ded x (h (⟨ nabla ⟩ A) (g A d)) ax10;
+    iii1 = f31; iii2 = f32; iv1 = v1; iv2 = v2 }
+
+  abbrev pub V : Valuation F
+  V x p = D x (atom p)
+
+  abbrev pub M : Frame Mod
+  M = glue F isBase
+
+  abbrev pub VM : Valuation M
+  VM = glue-val F isBase V
+
+  pub isBI : IsBI M VM
+  isBI = glue-isBI F isBase V
+
+  pub loop : L → (n : ℕ) (u v : M.World) → M.Rel (dia (two n)) u v → M.Rel (dia (one ω)) v v
+  loop l = glue-loop F isBase (λ n x y h. record {
+    k1 = λ A d. h.k4 tt l A d; k2 = λ b A p d. d; k3 = λ t A d. absurd t; k4 = λ t m A d. absurd t })
+
+-- [PL, Lemma 3.16]
+pub lemma-loop : (n : ℕ) (A : Spf Mod) → NoVar A
+    → BIω (⟨ dia (two n) ⟩ A) (⟨ dia (two n) ⟩ (A ⋏ ⟨ W ⟩ A))
+lemma-loop n A v =
+    let x : St = root (⟨ dia (two n) ⟩ A) in
+    let s = kid-step (Unit {0}) (two n) A x Id (λ t l. v) in
+    let d = s.k4 tt tt A (⊤, tt, L1 Id) in
+    Cut (bring (two n) (D x) (d-closed x) d.0 A d.1 Id) (Md (dia (two n)) (R∧ (L1 Id) d.2))

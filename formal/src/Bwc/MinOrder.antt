@@ -1,0 +1,79 @@
+-- WordOrder の仕様の余り:線形順序 lt と (★) だけから、same([a] = [b] ⟺ 同値)と bottom([⊤] = {⊤})は出る。
+from std.List use [], map, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Path use refl, subst, subst₂, sym, ◌≡◌
+from wormlab.Bc.Order use WordOrder
+from wormlab.Bc.Syntax use word
+from wormlab.Bwc.Syntax use ⊤, ⟨◌⟩◌, 𝔅
+from wormlab.Bwc.Theorems use as-spf, letters
+from wormlab.Order use IsLinear
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Irrefl use irreflexive
+from wormlab.Rc.Syntax use Spf, rename
+from wormlab.Wc.Basic use Above, Le, each, ⊤⊬
+from wormlab.Wc.Compare use Below, Equiv
+from wormlab.Wc.Syntax use Worm, spf
+from wormlab.Wc.Theorems use trichotomy, wc-iff-rc
+from wormlab.Wc.ToRc use to-rc
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (cls : 𝔅 → Λ)
+    (star : (a b : 𝔅) → lt (cls b) (cls a)
+      ↔ Der lt (rename cls (word a)) (Spf.⟨◌⟩◌ (cls ⊤) (rename cls (word b)))) where
+  abbrev hat : 𝔅 → Spf Λ
+  hat a = rename cls (word a)
+
+  abbrev worm : 𝔅 → Worm Λ
+  worm a = map cls (letters a)
+
+  -- [⊤] は最小
+  least : (x : 𝔅) → Le lt (cls ⊤) (cls x)
+  least x = go (L.tri (cls ⊤) (cls x))
+    where
+      go : (lt (cls ⊤) (cls x) ⊎ ((cls ⊤ ≡ cls x) ⊎ lt (cls x) (cls ⊤))) → Le lt (cls ⊤) (cls x)
+      go (inl p) = inl p
+      go (inr (inl e)) = inr e
+      go (inr (inr p)) =
+          absurd (⊤⊬ ((wc-iff-rc L [] (cls ⊤ ∷ worm x)).1
+            (subst (λ t. Der lt Spf.⊤ (Spf.⟨◌⟩◌ (cls ⊤) t)) (as-spf cls x) ((star ⊤ x).0 p))))
+
+  above : (a : 𝔅) → Above lt (cls ⊤) (worm a)
+  above ⊤ y m = elim m [ ]
+  above (⟨ x ⟩ c) y m = each (Le lt (cls ⊤)) (least x) (above c) y m
+
+  -- WC の導出を語の形に戻す
+  up : (a b : 𝔅) → Der lt (spf (worm a)) (spf (worm b)) → Der lt (hat a) (hat b)
+  up a b d = subst₂ (Der lt) (sym (as-spf cls a)) (sym (as-spf cls b)) d
+
+  no-loop : (a : 𝔅) → ¬ (Der lt (hat a) (Spf.⟨◌⟩◌ (cls ⊤) (hat a)))
+  no-loop a = subst (λ t. ¬ (Der lt t (Spf.⟨◌⟩◌ (cls ⊤) t))) (sym (as-spf cls a)) (irreflexive L (worm a) (cls ⊤))
+
+  below : (a b : 𝔅) → Below lt (cls ⊤) (worm a) (worm b) → lt (cls a) (cls b)
+  below a b d =
+      (star b a).1 (subst₂ (λ s t. Der lt s (Spf.⟨◌⟩◌ (cls ⊤) t))
+        (sym (as-spf cls b)) (sym (as-spf cls a)) (to-rc d))
+
+  same : (a b : 𝔅) → (cls a ≡ cls b) ↔ (Der lt (hat a) (hat b) × Der lt (hat b) (hat a))
+  same a b = (λ e. to e (trichotomy L (cls ⊤) (worm a) (worm b) (above a) (above b)),
+      λ d. back d (L.tri (cls a) (cls b)))
+    where
+      to : cls a ≡ cls b
+          → Below lt (cls ⊤) (worm a) (worm b) ⊎ (Equiv lt (worm a) (worm b) ⊎ Below lt (cls ⊤) (worm b) (worm a))
+          → Der lt (hat a) (hat b) × Der lt (hat b) (hat a)
+      to e (inl p) = absurd (L.irrefl (cls b) (subst (λ k. lt k (cls b)) e (below a b p)))
+      to e (inr (inl q)) = (up a b (to-rc q.1), up b a (to-rc q.0))
+      to e (inr (inr p)) = absurd (L.irrefl (cls b) (subst (λ k. lt (cls b) k) e (below b a p)))
+
+      back : Der lt (hat a) (hat b) × Der lt (hat b) (hat a)
+          → (lt (cls a) (cls b) ⊎ ((cls a ≡ cls b) ⊎ lt (cls b) (cls a))) → cls a ≡ cls b
+      back d (inl p) = absurd (no-loop a (Der.Cut d.0 ((star b a).0 p)))
+      back d (inr (inl e)) = e
+      back d (inr (inr p)) = absurd (no-loop b (Der.Cut d.1 ((star a b).0 p)))
+
+  bottom : (a : 𝔅) → cls a ≡ cls ⊤ → a ≡ ⊤
+  bottom ⊤ e = refl
+  bottom (⟨ x ⟩ c) e =
+      absurd (⊤⊬ ((wc-iff-rc L [] (worm (⟨ x ⟩ c))).1
+        (subst (λ t. Der lt Spf.⊤ t) (as-spf cls (⟨ x ⟩ c)) ((same (⟨ x ⟩ c) ⊤).0 e).1)))
+
+  pub from-star : WordOrder
+  from-star = record { Λ = Λ; lt = lt; linear = L; cls = cls; star = star; same = same; bottom = bottom }

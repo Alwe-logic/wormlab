@@ -1,0 +1,287 @@
+-- 括弧語の順序 Λ と訳 τ の構成。論文 §6.2 の Def 6.7・Prop 6.8・Def 6.9・Cor 6.10(★)。
+-- 論文は入れ子 ≤ n の語の集合 𝔅_n の上で順序 ≺_n を作り、伸びていくことを同時帰納法で示す。
+-- ここでは 𝔅 全体の上の真偽値の関係 less_n を作る(燃料 n):
+--   less_0 = 常に偽、less_{n+1} b a = 「RC_{Λ_n} で a^{τ_n} ⊢ ⟨[⊤]_n⟩ b^{τ_n}」の判定、Λ_n = 𝔅 / 比較不能。
+-- どの less_n も 𝔅 全体の strict weak order で ⊤ が最小(Stage)。だから同時帰納法は要らない。
+-- 安定性:入れ子 ≤ n の語の上では less_n と less_m(m ≥ n)は一致する(stable)。使うのは保存性 Rc.Transport.transport だけ。
+-- 極限 less b a = less_{max (nest b) (nest a)} b a は一段の構成 step の不動点で、そこから (★) が出る。
+from std.Bool use Bool, decide, decide_iff, false, true
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Nat use suc, zero, ℕ
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Quot use exists_rep
+from wormlab.Bc.Letters use tr, tr-irrefl, tr-no-both, tr-tri
+from wormlab.Bc.Order use WordOrder
+from wormlab.Bc.Quotient use
+    Classes, IsWeak, bool-ext, cl, clash, clt, effective, quotient-least, quotient-linear, split
+from wormlab.Bc.Syntax use max, nest, word
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Order use IsLinear
+from wormlab.Rc.Complete use dec
+from wormlab.Rc.Derivation use Cut, Der, Four, Mono, Nec, Top
+from wormlab.Rc.Syntax use Spf, ⟨◌⟩◌
+from wormlab.Rc.Transport use Occurs, here, transport, under
+
+-- 一段の順序:strict weak order で、⊤ より小さい語はない
+pub record Stage : Type 0 where
+  pub less : 𝔅 → 𝔅 → Bool
+  pub weak : IsWeak less
+  pub low : (a : 𝔅) → less a 𝔅.⊤ ≡ false
+
+mod _ (S : Stage) where
+  abbrev pub Lam : Type 0
+  Lam = Classes S.less
+
+  abbrev pub lam-lt : Lam → Lam → Type 0
+  lam-lt = clt S.weak
+
+  abbrev pub c : 𝔅 → Lam
+  c = cl S.less
+
+  pub lam-lin : IsLinear lam-lt
+  lam-lin = quotient-linear S.weak
+
+  pub lam-least : (x : Lam) → lam-lt (c 𝔅.⊤) x ⊎ (c 𝔅.⊤ ≡ x)
+  lam-least = quotient-least S.weak 𝔅.⊤ S.low
+
+  -- a^τ ⊢ ⟨0⟩ b^τ
+  abbrev pub Under : 𝔅 → 𝔅 → Type 0
+  Under b a = Der lam-lt (tr c a) (⟨ c 𝔅.⊤ ⟩ tr c b)
+
+  next : 𝔅 → 𝔅 → Bool
+  next b a = decide (dec lam-lin (tr c a) (⟨ c 𝔅.⊤ ⟩ tr c b))
+
+  next-iff : (b a : 𝔅) → (next b a ≡ true) ↔ Under b a
+  unfolding next
+  next-iff b a = decide_iff (dec lam-lin (tr c a) (⟨ c 𝔅.⊤ ⟩ tr c b))
+
+  next-false : (b a : 𝔅) → ¬ (Under b a) → next b a ≡ false
+  next-false b a n = elim (split (next b a)) [ inl p ↦ absurd (n ((next-iff b a).0 p)) | inr p ↦ p ]
+
+  under-trans : (x y z : 𝔅) → Under x y → Under y z → Under x z
+  under-trans x y z p q = Cut q (Cut (Nec p) Four)
+
+  -- 次の段もまた Stage。論文 Prop 6.8 の帰納の一歩で、三分律と非反射性(論文 Fact 6.3・6.4)を使う
+  pub step : Stage
+  step = record {
+    less = next;
+    weak = record {
+      irrefl = λ x. next-false x x (tr-irrefl lam-lin c x (c 𝔅.⊤));
+      trans = λ x y z p q.
+          (next-iff x z).1 (under-trans x y z ((next-iff x y).0 p) ((next-iff y z).0 q));
+      cotrans = λ x y z h. co x y z ((next-iff x z).0 h) (tr-tri lam-lin c (c 𝔅.⊤) lam-least x y) };
+    low = λ a. next-false a 𝔅.⊤ λ d. tr-no-both lam-lin c 𝔅.⊤ a (c 𝔅.⊤) d Top }
+    where
+      co : (x y z : 𝔅) → Under x z
+          → Under x y ⊎ ((Der lam-lt (tr c y) (tr c x) × Der lam-lt (tr c x) (tr c y)) ⊎ Under y x)
+          → (next x y ≡ true) ⊎ (next y z ≡ true)
+      co x y z h (inl p) = inl ((next-iff x y).1 p)
+      co x y z h (inr (inl e)) = inr ((next-iff y z).1 (Cut h (Nec e.1)))
+      co x y z h (inr (inr q)) = inr ((next-iff y z).1 (under-trans y x z q h))
+
+  pub step-iff : (b a : 𝔅) → (step.less b a ≡ true) ↔ Under b a
+  unfolding step
+  step-iff = next-iff
+
+-- 入れ子 ≤ n(論文の 𝔅_n)を、語の再帰で言ったもの
+abbrev pub Bnd : ℕ → 𝔅 → Type 0
+Bnd n 𝔅.⊤ = Unit {0}
+Bnd zero (𝔅.⟨◌⟩◌ x a) = ⊥
+Bnd (suc n) (𝔅.⟨◌⟩◌ x a) = Bnd n x × Bnd (suc n) a
+
+pub bnd-left : (m n : ℕ) (a : 𝔅) → Bnd m a → Bnd (max m n) a
+bnd-left m n 𝔅.⊤ h = tt
+bnd-left zero n (𝔅.⟨◌⟩◌ x a) h = absurd h
+bnd-left (suc m) zero (𝔅.⟨◌⟩◌ x a) h = h
+bnd-left (suc m) (suc n) (𝔅.⟨◌⟩◌ x a) h = (bnd-left m n x h.0, bnd-left (suc m) (suc n) a h.1)
+
+pub bnd-right : (m n : ℕ) (a : 𝔅) → Bnd n a → Bnd (max m n) a
+bnd-right m n 𝔅.⊤ h = tt
+bnd-right m zero (𝔅.⟨◌⟩◌ x a) h = absurd h
+bnd-right zero (suc n) (𝔅.⟨◌⟩◌ x a) h = h
+bnd-right (suc m) (suc n) (𝔅.⟨◌⟩◌ x a) h = (bnd-right m n x h.0, bnd-right (suc m) (suc n) a h.1)
+
+bnd-suc : (n : ℕ) (a : 𝔅) → Bnd n a → Bnd (suc n) a
+bnd-suc n 𝔅.⊤ h = tt
+bnd-suc zero (𝔅.⟨◌⟩◌ x a) h = absurd h
+bnd-suc (suc n) (𝔅.⟨◌⟩◌ x a) h = (bnd-suc n x h.0, bnd-suc (suc n) a h.1)
+
+pub bnd-nest : (a : 𝔅) → Bnd (nest a) a
+bnd-nest 𝔅.⊤ = tt
+bnd-nest (𝔅.⟨◌⟩◌ x a) = cons (nest x) (nest a) (bnd-nest x) (bnd-nest a)
+  where
+    cons : (m k : ℕ) → Bnd m x → Bnd k a → Bnd (max (suc m) k) (𝔅.⟨◌⟩◌ x a)
+    cons m zero h g = (h, bnd-right (suc m) zero a g)
+    cons m (suc k) h g = (bnd-left m k x h, bnd-right (suc m) (suc k) a g)
+
+-- 語 a に現れる番号はすべて P
+abbrev Letters : (𝔅 → Type 0) → 𝔅 → Type 0
+Letters P a = (x : 𝔅) → Occurs x (word a) → P x
+
+pub letters-bnd : (n : ℕ) (a : 𝔅) → Bnd (suc n) a → Letters (Bnd n) a
+letters-bnd n 𝔅.⊤ h x o = elim o [ ]
+letters-bnd n (𝔅.⟨◌⟩◌ y a) h x here = h.0
+letters-bnd n (𝔅.⟨◌⟩◌ y a) h x (under o) = letters-bnd n a h.1 x o
+
+-- 番号の大小が一致すれば、次の段も一致する(保存性 = 論文 Prop 6.5 (lem:cons))
+abbrev Agree : (𝔅 → Type 0) → Stage → Stage → Type 0
+Agree P S S' = (x y : 𝔅) → P x → P y → S.less x y ≡ S'.less x y
+
+mod _ (P : 𝔅 → Type 0) (p0 : P 𝔅.⊤) where
+  under-move : (S S' : Stage) → Agree P S S' → (b a : 𝔅) → Letters P b → Letters P a
+      → Under S b a → Under S' b a
+  under-move S S' e b a lb la =
+      transport (lam-lin S) (lam-lin S') (c S) (c S') (word a) (⟨ 𝔅.⊤ ⟩ word b)
+        λ x y ox oy. (λ h. sym (e x y (p x ox) (p y oy)) ∙ h, λ h. e x y (p x ox) (p y oy) ∙ h)
+    where
+      p : (x : 𝔅) → Occurs x (word a) ⊎ Occurs x (⟨ 𝔅.⊤ ⟩ word b) → P x
+      p x (inl o) = la x o
+      p x (inr here) = p0
+      p x (inr (under o)) = lb x o
+
+  step-agree : (S S' : Stage) → Agree P S S' → (b a : 𝔅) → Letters P b → Letters P a
+      → (step S).less b a ≡ (step S').less b a
+  step-agree S S' e b a lb la = bool-ext ((step S).less b a) ((step S').less b a)
+      (λ h. (step-iff S' b a).1 (under-move S S' e b a lb la ((step-iff S b a).0 h)))
+      (λ h. (step-iff S b a).1
+        (under-move S' S (λ x y px py. sym (e x y px py)) b a lb la ((step-iff S' b a).0 h)))
+
+-- less_0 = 常に偽
+abbrev never : Stage
+never = record {
+  less = λ b a. false;
+  weak = record {
+    irrefl = λ x. refl;
+    trans = λ x y z p q. p;
+    cotrans = λ x y z p. inl p };
+  low = λ a. refl }
+
+pub stage : ℕ → Stage
+stage zero = never
+stage (suc n) = step (stage n)
+
+-- 段 n と段 m は、両方の範囲に入る語の上で一致する(論文 Prop 6.8 の「≺_{n+1} は ≺_n を延ばす」)
+pub stable : (n m : ℕ) (b a : 𝔅) → Bnd n b → Bnd m b → Bnd n a → Bnd m a
+    → (stage n).less b a ≡ (stage m).less b a
+unfolding stage
+stable zero m 𝔅.⊤ 𝔅.⊤ h h' g g' = sym ((stage m).weak.irrefl 𝔅.⊤)
+stable zero m 𝔅.⊤ (𝔅.⟨◌⟩◌ x a) h h' g g' = absurd g
+stable zero m (𝔅.⟨◌⟩◌ y b) a h h' g g' = absurd h
+stable (suc n) zero 𝔅.⊤ 𝔅.⊤ h h' g g' = (stage (suc n)).weak.irrefl 𝔅.⊤
+stable (suc n) zero 𝔅.⊤ (𝔅.⟨◌⟩◌ x a) h h' g g' = absurd g'
+stable (suc n) zero (𝔅.⟨◌⟩◌ y b) a h h' g g' = absurd h'
+stable (suc n) (suc m) b a h h' g g' =
+    step-agree (λ x. Bnd n x × Bnd m x) (tt, tt) (stage n) (stage m)
+      (λ x y p q. stable n m x y p.0 p.1 q.0 q.1) b a
+      (λ x o. (letters-bnd n b h x o, letters-bnd m b h' x o))
+      (λ x o. (letters-bnd n a g x o, letters-bnd m a g' x o))
+
+-- 極限 ≺ = ⋃ ≺_n
+pub prec : 𝔅 → 𝔅 → Bool
+prec b a = (stage (max (nest b) (nest a))).less b a
+
+pub prec-stage : (n : ℕ) (b a : 𝔅) → Bnd n b → Bnd n a → prec b a ≡ (stage n).less b a
+unfolding prec
+prec-stage n b a h g =
+    stable (max (nest b) (nest a)) n b a (bnd-left (nest b) (nest a) b (bnd-nest b)) h
+      (bnd-right (nest b) (nest a) a (bnd-nest a)) g
+
+-- 3 つの語に共通の段
+common : (x y z : 𝔅) → (n : ℕ) × Bnd n x × Bnd n y × Bnd n z
+common x y z = (max (max (nest x) (nest y)) (nest z),
+    bnd-left (max (nest x) (nest y)) (nest z) x (bnd-left (nest x) (nest y) x (bnd-nest x)),
+    bnd-left (max (nest x) (nest y)) (nest z) y (bnd-right (nest x) (nest y) y (bnd-nest y)),
+    bnd-right (max (nest x) (nest y)) (nest z) z (bnd-nest z))
+
+pub limit : Stage
+limit = record {
+  less = prec;
+  weak = record {
+    irrefl = λ x. prec-stage (nest x) x x (bnd-nest x) (bnd-nest x) ∙ (stage (nest x)).weak.irrefl x;
+    trans = λ x y z p q.
+        let k : (n : ℕ) × Bnd n x × Bnd n y × Bnd n z = common x y z in
+        prec-stage k.0 x z k.1 k.3
+          ∙ (stage k.0).weak.trans x y z
+            (sym (prec-stage k.0 x y k.1 k.2) ∙ p) (sym (prec-stage k.0 y z k.2 k.3) ∙ q);
+    cotrans = λ x y z p.
+        let k : (n : ℕ) × Bnd n x × Bnd n y × Bnd n z = common x y z in
+        elim ((stage k.0).weak.cotrans x y z (sym (prec-stage k.0 x z k.1 k.3) ∙ p)) [
+          | inl q ↦ inl (prec-stage k.0 x y k.1 k.2 ∙ q)
+          | inr q ↦ inr (prec-stage k.0 y z k.2 k.3 ∙ q)
+        ] };
+  low = λ a. prec-stage (nest a) a 𝔅.⊤ (bnd-nest a) tt ∙ (stage (nest a)).low a }
+
+-- 極限は step の不動点
+pub limit-fix : (b a : 𝔅) → limit.less b a ≡ (step limit).less b a
+unfolding limit stage
+limit-fix b a =
+    let n : ℕ = max (nest b) (nest a) in
+    let hb : Bnd n b = bnd-left (nest b) (nest a) b (bnd-nest b) in
+    let ha : Bnd n a = bnd-right (nest b) (nest a) a (bnd-nest a) in
+    prec-stage (suc n) b a (bnd-suc n b hb) (bnd-suc n a ha)
+      ∙ step-agree (Bnd n) tt (stage n) limit (λ x y p q. sym (prec-stage n x y p q)) b a
+        (letters-bnd n b (bnd-suc n b hb)) (letters-bnd n a (bnd-suc n a ha))
+
+-- (★) の前半。論文 Cor 6.10
+pub limit-star : (a b : 𝔅) → (limit.less b a ≡ true) ↔ Under limit b a
+limit-star a b =
+    (λ h. (step-iff limit b a).0 (sym (limit-fix b a) ∙ h),
+      λ d. limit-fix b a ∙ (step-iff limit b a).1 d)
+
+-- a ⊢ b なら b ⊢ ⟨0⟩a ではない
+pub limit-off : (a b : 𝔅) → Der (lam-lt limit) (tr (c limit) a) (tr (c limit) b) → limit.less a b ≡ false
+limit-off a b d = elim (split (limit.less a b)) [
+  | inl p ↦ absurd (tr-no-both (lam-lin limit) (c limit) b a (c limit 𝔅.⊤) ((limit-star b a).0 p) d)
+  | inr p ↦ p
+]
+
+pub limit-same : (a b : 𝔅) → (c limit a ≡ c limit b)
+    ↔ (Der (lam-lt limit) (tr (c limit) a) (tr (c limit) b)
+      × Der (lam-lt limit) (tr (c limit) b) (tr (c limit) a))
+limit-same a b =
+    (λ e. go ((effective limit.weak a b).0 e)
+        (tr-tri (lam-lin limit) (c limit) (c limit 𝔅.⊤) (lam-least limit) b a),
+      λ d. (effective limit.weak a b).1 (limit-off a b d.0, limit-off b a d.1))
+  where
+    go : (limit.less a b ≡ false) × (limit.less b a ≡ false)
+        → Under limit b a
+          ⊎ ((Der (lam-lt limit) (tr (c limit) a) (tr (c limit) b)
+              × Der (lam-lt limit) (tr (c limit) b) (tr (c limit) a)) ⊎ Under limit a b)
+        → Der (lam-lt limit) (tr (c limit) a) (tr (c limit) b)
+          × Der (lam-lt limit) (tr (c limit) b) (tr (c limit) a)
+    go e (inl u) = absurd (clash ((limit-star a b).1 u) e.1)
+    go e (inr (inl d)) = d
+    go e (inr (inr u)) = absurd (clash ((limit-star b a).1 u) e.0)
+
+-- ⊤ は ⊤ 以外のどの語よりも小さい
+pub limit-bottom : (x a : 𝔅) → limit.less 𝔅.⊤ (𝔅.⟨◌⟩◌ x a) ≡ true
+limit-bottom x a = (limit-star (𝔅.⟨◌⟩◌ x a) 𝔅.⊤).1 (go (lam-least limit (c limit x)))
+  where
+    go : lam-lt limit (c limit 𝔅.⊤) (c limit x) ⊎ (c limit 𝔅.⊤ ≡ c limit x)
+        → Under limit 𝔅.⊤ (𝔅.⟨◌⟩◌ x a)
+    go (inl p) = Cut (Mono p) (Nec Top)
+    go (inr p) = subst (λ k. Der (lam-lt limit) (⟨ k ⟩ tr (c limit) a) (⟨ c limit 𝔅.⊤ ⟩ Spf.⊤)) p (Nec Top)
+
+-- 論文 Def 6.9 の (Λ, <) と [·]。(★)・最小元つき
+abbrev pub order : WordOrder
+order = record {
+  Λ = Lam limit;
+  lt = lam-lt limit;
+  linear = lam-lin limit;
+  cls = c limit;
+  star = limit-star;
+  same = limit-same;
+  bottom = bot }
+  where
+    bot : (a : 𝔅) → c limit a ≡ c limit 𝔅.⊤ → a ≡ 𝔅.⊤
+    bot 𝔅.⊤ e = refl
+    bot (𝔅.⟨◌⟩◌ x a) e =
+        absurd (clash (limit-bottom x a) ((effective limit.weak (𝔅.⟨◌⟩◌ x a) 𝔅.⊤).0 e).1)
+
+pub least : (a : 𝔅) → a ≢ 𝔅.⊤ → order.lt (order.cls 𝔅.⊤) (order.cls a)
+least 𝔅.⊤ n = absurd (n refl)
+least (𝔅.⟨◌⟩◌ x a) n = limit-bottom x a
+
+-- Λ の元はどれも、ある語の類(代表を選ぶ関数ではなく、あることだけ)
+pub cover : (x : order.Λ) → ∥ ((a : 𝔅) × (order.cls a ≡ x)) ∥₁
+cover = exists_rep

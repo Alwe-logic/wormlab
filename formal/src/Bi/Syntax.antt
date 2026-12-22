@@ -1,0 +1,64 @@
+-- Pakhomov–Lazar の反映計算 RC_BI・RC_BIω の言語(仕様)。
+-- [PL] F. Pakhomov, V. Lazar, A reflection calculus for bar induction and the linearity of consistency strength ordering,
+--      arXiv:2610.20115v1, Def 2.1・2.5
+-- 式は Spf(⊤・変数・∧・モダリティ)で、モダリティの型を取り替える。添字は 0 からに直してある:
+--   one (fin n) = ⟨1⟩_{n+1}、one ω = ⟨1⟩_ω、two n = ⟨2⟩_{n+2}
+from std.Nat use suc, ℕ, ◌<◌
+from wormlab.Rc.Syntax use Spf, rename
+
+-- rank。fin n は添字 n + 1
+pub data Rank : Type 0 where
+  fin : ℕ → Rank
+  ω : Rank
+
+pub data Dia : Type 0 where
+  one : Rank → Dia
+  two : ℕ → Dia
+
+abbrev pub rk : Dia → Rank
+rk (one r) = r
+rk (two n) = fin (suc n)
+
+pub data Mod : Type 0 where
+  dia : Dia → Mod
+  down : Mod
+  nabla : Mod
+
+-- β < α
+abbrev pub Below : Rank → Rank → Type 0
+Below (fin m) (fin n) = m < n
+Below (fin m) ω = Unit {0}
+Below ω r = ⊥
+
+-- β < α または α = β = ω(公理 12 とフレーム条件 III.1 の条件)
+abbrev pub Push : Rank → Rank → Type 0
+Push (fin m) (fin n) = m < n
+Push (fin m) ω = Unit {0}
+Push ω (fin n) = ⊥
+Push ω ω = Unit {0}
+
+-- RC_BI の言語:⟨1⟩_ω がない
+pub data DiaF : Type 0 where
+  one : ℕ → DiaF
+  two : ℕ → DiaF
+
+abbrev pub rkF : DiaF → ℕ
+rkF (one n) = n
+rkF (two n) = suc n
+
+pub data ModF : Type 0 where
+  dia : DiaF → ModF
+  down : ModF
+  nabla : ModF
+
+abbrev pub emb-dia : DiaF → Dia
+emb-dia (one n) = Dia.one (fin n)
+emb-dia (two n) = Dia.two n
+
+abbrev pub emb : ModF → Mod
+emb (dia a) = Mod.dia (emb-dia a)
+emb down = Mod.down
+emb nabla = Mod.nabla
+
+abbrev pub embed : Spf ModF → Spf Mod
+embed = rename emb

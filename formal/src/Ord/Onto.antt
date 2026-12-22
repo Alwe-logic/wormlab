@@ -1,0 +1,282 @@
+-- Γ₀ 未満のどの順序数も、ある括弧語の値になる(transfinite.rs の inv・bracket.rs の from_ordinal に当たる)。
+--   K(a) = 1 + o*(a) とおくと K(a()b) = K(b) + K(a)、K(1↑a) = ω^{o*(a)}。
+--   正規形 φ(a, b) + c は、a = 0 なら 1↑、a > 0 なら ω^a↑ で作れる
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌≡◌, ◌∙◌
+from wormlab.Bwc.Syntax use 𝔅, ◌⋅◌
+from wormlab.Ord.Arith use Fix, Kind, add, esub, fx, glue-abs, glue-keep, hyp, kind, m1, one, phi, phi-case, phi-nf, sub
+from wormlab.Ord.Bracket use ostar, ostar-nf, ow, ow-good
+from wormlab.Ord.Laws use add-assoc, add-cancel, add-mono, add-nf, add-sub, add-zero
+from wormlab.Ord.Linear use linear, no-hd-zero, no-zero
+from wormlab.Ord.Main use drop-all, drop-mid, one-pos
+from wormlab.Ord.Term use Hd, Le, LeH, Lt, NF, NoFix, T, V, h0, h1, h2, h3, h4, hd
+from wormlab.Ord.Worm use Good, NoZero, o, o-nil, o-zero, shift, shift-law, zero-le
+from wormlab.Wc.Basic use each
+from wormlab.Wc.Compare use Short, Split, body, none, parts, short-self, split
+from wormlab.Wc.Syntax use Worm, here, there, ◌∈◌
+
+abbrev Dot : 𝔅
+Dot = 𝔅.⟨◌⟩◌ 𝔅.⊤ 𝔅.⊤
+
+one-nf : NF one
+one-nf = (tt, tt, tt, inl h0, tt)
+
+abbrev K : Worm T → T
+K w = add one (o w)
+
+-- ---------------------------------------------------------------- K(A 0 B) = K(B) + K(A)
+
+assoc : (a b c : Worm T) → (a ++ b) ++ c ≡ a ++ (b ++ c)
+assoc [] b c = refl
+assoc (x ∷ a) b c = ap (λ t. x ∷ t) (assoc a b c)
+
+k-zero : (h b : Worm T) → NoZero h → K (h ++ (T.zero ∷ b)) ≡ add (K b) (K h)
+k-zero h b k = ap (add one) (o-zero h b k) ∙ sym (add-assoc one (o b) (K h))
+
+app-nil : (a : Worm T) → a ++ [] ≡ a
+app-nil [] = refl
+app-nil (x ∷ a) = ap (λ t. x ∷ t) (app-nil a)
+
+short-tail : {n : ℕ} (h : Worm T) {x : T} {c : Worm T} → Short (suc n) (h ++ (x ∷ c)) → Short n c
+short-tail h s = drop-all [] h (drop-mid h s)
+
+k-split : (b : Worm T) (n : ℕ)
+    → ((c : Worm T) → Short n c → K (c ++ (T.zero ∷ b)) ≡ add (K b) (K c))
+    → {a : Worm T} → Split Lt T.zero a → Short (suc n) a → K (a ++ (T.zero ∷ b)) ≡ add (K b) (K a)
+k-split b n ih (parts h [] k none) s =
+    ap K (assoc h [] (T.zero ∷ b)) ∙ (k-zero h b k ∙ ap (λ t. add (K b) (K t)) (sym (app-nil h)))
+k-split b n ih (parts h (z ∷ c) k (body c')) s =
+    ap K (assoc h (T.zero ∷ c') (T.zero ∷ b))
+      ∙ (k-zero h (c' ++ (T.zero ∷ b)) k
+        ∙ (ap (λ t. add t (K h)) (ih c' (short-tail h s))
+          ∙ (add-assoc (K b) (K c') (K h) ∙ ap (add (K b)) (sym (k-zero h c' k)))))
+
+k-app-n : (n : ℕ) (b a : Worm T) → Short n a → K (a ++ (T.zero ∷ b)) ≡ add (K b) (K a)
+k-app-n zero b [] s = k-zero [] b (λ x m. elim m [ ])
+k-app-n zero b (x ∷ a) s = elim s [ ]
+k-app-n (suc n) b a s = k-split b n (k-app-n n b) (split linear T.zero a (λ x m. zero-le x)) s
+
+k-app : (a b : Worm T) → K (a ++ (T.zero ∷ b)) ≡ add (K b) (K a)
+k-app a b = let r = short-self a in k-app-n r.0 b a r.1
+
+-- ---------------------------------------------------------------- 括弧語での言い換え
+
+ow-app : (a b : 𝔅) → ow (a ⋅ b) ≡ ow a ++ ow b
+ow-app 𝔅.⊤ b = refl
+ow-app (𝔅.⟨◌⟩◌ x a) b = ap (λ t. ostar x ∷ t) (ow-app a b)
+
+abbrev Kb : 𝔅 → T
+Kb a = K (ow a)
+
+kb-app : (a b : 𝔅) → Kb (a ⋅ 𝔅.⟨◌⟩◌ 𝔅.⊤ b) ≡ add (Kb b) (Kb a)
+kb-app a b = ap K (ow-app a (𝔅.⟨◌⟩◌ 𝔅.⊤ b) ∙ ap (λ t. ow a ++ (t ∷ ow b)) o-nil) ∙ k-app (ow a) (ow b)
+
+abbrev Val : T → Type 0
+Val x = (a : 𝔅) × (ostar a ≡ x)
+
+abbrev Real : T → Type 0
+Real x = (a : 𝔅) × (Kb a ≡ x)
+
+kb-top : Kb 𝔅.⊤ ≡ one
+kb-top = ap (add one) o-nil ∙ add-zero one one-nf
+
+-- a() の値は 1 + o*(a)
+plus1 : (x : 𝔅) → (y : 𝔅) × (ostar y ≡ add one (ostar x))
+plus1 x = (x ⋅ Dot, add-cancel one (ostar (x ⋅ Dot)) (add one (ostar x)) (kb-app x 𝔅.⊤ ∙ ap (λ t. add t (Kb x)) kb-top))
+
+val-of : (x : T) → Real x → Val x
+val-of x r = let p = plus1 r.0 in (p.0, p.1 ∙ r.1)
+
+-- ---------------------------------------------------------------- 文字の引き上げ
+
+abbrev up : T → Worm T → Worm T
+up l [] = []
+up l (x ∷ w) = add l x ∷ up l w
+
+le-self : (l x : T) → NF l → Le l (add l x)
+le-self l x n = elim (zero-le x) [
+    | inl u ↦ inl (subst (λ t. Lt t (add l x)) (add-zero l n) (add-mono l T.zero x u))
+    | inr e ↦ inr (sym (add-zero l n) ∙ ap (add l) e) ]
+
+sub-add : (l x : T) → NF l → NF x → sub l (add l x) ≡ x
+sub-add l x n k = add-cancel l (sub l (add l x)) x (add-sub l (add l x) n (add-nf l x n k) (le-self l x n))
+
+up-facts : (l : T) (w : Worm T) → NF l → Good w → (y : T) → y ∈ up l w → NF y × Le l y
+up-facts l [] n g = λ y k. elim k [ ]
+up-facts l (x ∷ w) n g = each (λ y. NF y × Le l y) (add-nf l x n (g x here), le-self l x n) (up-facts l w n (λ y k. g y (there k)))
+
+shift-up : (l : T) (w : Worm T) → NF l → Good w → shift l (up l w) ≡ w
+shift-up l [] n g = refl
+shift-up l (x ∷ w) n g = ap₂ ◌∷◌ (sub-add l x n (g x here)) (shift-up l w n (λ y k. g y (there k)))
+
+o-up : (l : T) (w : Worm T) → NF l → Good w → o (up l w) ≡ hyp l (o w)
+o-up l w n g =
+    shift-law l (up l w) n (λ y k. (up-facts l w n g y k).0) (λ y k. (up-facts l w n g y k).1)
+      ∙ ap (λ t. hyp l (o t)) (shift-up l w n g)
+
+raise-b : (l : T) → ((x : 𝔅) → (y : 𝔅) × (ostar y ≡ add l (ostar x))) → (w : 𝔅) → (v : 𝔅) × (ow v ≡ up l (ow w))
+raise-b l f 𝔅.⊤ = (𝔅.⊤, refl)
+raise-b l f (𝔅.⟨◌⟩◌ x w) =
+    let y = f x in
+    let v = raise-b l f w in (𝔅.⟨◌⟩◌ y.0 v.0, ap₂ ◌∷◌ y.1 v.1)
+
+raise-val : (l : T) → NF l → ((x : 𝔅) → (y : 𝔅) × (ostar y ≡ add l (ostar x))) → (w : 𝔅)
+    → (v : 𝔅) × (ostar v ≡ hyp l (ostar w))
+raise-val l n f w = let v = raise-b l f w in (v.0, ap o v.1 ∙ o-up l (ow w) n (ow-good w))
+
+-- ---------------------------------------------------------------- 主項
+
+no-fix-phi : (a b : T) → NoFix a b → phi a b ≡ V a b T.zero
+no-fix-phi a b f = elim (phi-case a b) [ inl p ↦ p.1 | inr p ↦ absurd (bad b p.0 f) ]
+  where
+    bad : (b : T) → Fix a b → NoFix a b → ⊥
+    bad b (fx u) f = f u
+
+-- 1 より大きい先頭をもつ数は 1 + を吸収する
+one-abs : (x : T) → Hd one x → add one x ≡ x
+unfolding add
+one-abs x h = glue-abs T.zero T.zero x h
+
+one-phi : (x : T) → add one (hyp one x) ≡ phi T.zero x
+unfolding hyp esub phi
+one-phi T.zero = add-zero one one-nf
+one-phi (V a b c) = one-abs (phi T.zero (V a b c)) (elim (phi-case T.zero (V a b c)) [
+    | inl s ↦ subst (Hd one) (sym s.1) (h2 refl (hd h0))
+    | inr s ↦ subst (Hd one) (sym s.1) (go (V a b c) s.0) ])
+  where
+    go : (b : T) → Fix T.zero b → Hd one b
+    go b (fx u) = h1 u h0
+
+-- ω^x を K でとる語
+omega : (x : T) → Val x → Real (phi T.zero x)
+omega x r =
+    let v = raise-val one one-nf plus1 r.0 in
+    (v.0, ap (add one) (v.1 ∙ ap (hyp one) r.1) ∙ one-phi x)
+
+nonzero-phi : (a : T) → Lt T.zero a → Hd one (phi T.zero a)
+nonzero-phi T.zero u = absurd (no-zero u)
+nonzero-phi (V a b c) u = elim (phi-case T.zero (V a b c)) [
+    | inl s ↦ subst (Hd one) (sym s.1) (h2 refl (hd h0))
+    | inr s ↦ subst (Hd one) (sym s.1) (go (V a b c) s.0) ]
+  where
+    go : (b : T) → Fix T.zero b → Hd one b
+    go b (fx u) = h1 u h0
+
+-- 有限の数 1 + c を K でとる語
+num : (c : T) → NF c → LeH c one → Real (V T.zero T.zero c)
+unfolding add
+num T.zero n l = (𝔅.⊤, kb-top)
+num (V p q r) n l =
+    let e = small p q r l in
+    let r' = num r n.2 (subst₂ (λ i j. LeH r (V i j T.zero)) e.0 e.1 n.3) in
+    (r'.0 ⋅ Dot, kb-app r'.0 𝔅.⊤ ∙ (ap₂ add kb-top r'.1
+      ∙ (glue-keep T.zero T.zero (V T.zero T.zero r) (inr (refl, refl))
+        ∙ ap₂ (λ i j. V T.zero T.zero (V i j r)) (sym e.0) (sym e.1))))
+  where
+    small : (p q r : T) → LeH (V p q r) one → (p ≡ T.zero) × (q ≡ T.zero)
+    small p q r (inr s) = s
+    small p q r (inl (h1 u v)) = absurd (no-zero u)
+    small p q r (inl (h2 e w)) = absurd (no-zero w)
+    small p q r (inl (h3 u w)) = absurd (no-hd-zero w)
+    small p q r (inl (h4 u s)) = absurd s
+
+-- 0 でない値は K でもとれる
+kreal : (x : 𝔅) → Lt T.zero (ostar x) → Real (ostar x)
+kreal x u = go (ostar x) (kind (ostar x)) refl (ostar-nf x) u
+  where
+    go : (l : T) → Kind l → ostar x ≡ l → NF l → Lt T.zero l → Real l
+    go l Kind.nil e n u = absurd (no-zero u)
+    go l (Kind.fin c) e n u = num c n.2 n.3
+    go l (Kind.big h m) e n u = (x, ap (add one) e ∙ one-abs l h)
+
+-- λ ↦ ω^a + λ(a > 0)
+plus-omega : (a : T) → NF a → Lt T.zero a → Val a → (x : 𝔅) → (y : 𝔅) × (ostar y ≡ add (phi T.zero a) (ostar x))
+plus-omega a n u r x = elim (zero-le (ostar x)) [
+    | inl p ↦
+        let k = kreal x p in
+        (k.0 ⋅ 𝔅.⟨◌⟩◌ 𝔅.⊤ w.0,
+          add-cancel one (ostar (k.0 ⋅ 𝔅.⟨◌⟩◌ 𝔅.⊤ w.0)) (add l (ostar x))
+            (kb-app k.0 w.0 ∙ (ap₂ add w.1 k.1
+              ∙ (ap (λ t. add t (ostar x)) (sym absorb) ∙ add-assoc one l (ostar x)))))
+    | inr e ↦ (w.0, add-cancel one (ostar w.0) (add l (ostar x))
+        (w.1 ∙ (sym absorb ∙ ap (add one) (sym (add-zero l ln) ∙ ap (add l) e)))) ]
+  where
+    l : T
+    l = phi T.zero a
+    w : Real (phi T.zero a)
+    w = omega a r
+    ln : NF (phi T.zero a)
+    ln = phi-nf T.zero a tt n
+    absorb : add one (phi T.zero a) ≡ phi T.zero a
+    absorb = one-abs (phi T.zero a) (nonzero-phi a u)
+
+-- e^{ω^a}(x) = e_a(x)(a > 0)
+hyp-omega : (a x : T) → Lt T.zero a → hyp (phi T.zero a) x ≡ esub a x
+unfolding hyp
+hyp-omega a x u = elim (phi-case T.zero a) [
+    | inl s ↦ ap (λ t. hyp t x) s.1
+    | inr s ↦ ap (λ t. hyp t x) s.1 ∙ go a s.0 ]
+  where
+    go : (a : T) → Fix T.zero a → hyp a x ≡ esub a x
+    go a (fx {p} {q} u) = pos p q u
+      where
+        pos : (p q : T) → Lt T.zero p → hyp (V p q T.zero) x ≡ esub (V p q T.zero) x
+        pos T.zero q u = absurd (no-zero u)
+        pos (V i j k) q u = refl
+
+m1-one : (b : T) → NF b → m1 (add one b) ≡ b
+unfolding m1 add
+m1-one b n = go b (kind b) n
+  where
+    go : (b : T) → Kind b → NF b → m1 (add one b) ≡ b
+    go b Kind.nil n = ap m1 (add-zero one one-nf)
+    go b (Kind.fin c) n = ap m1 (glue-keep T.zero T.zero (V T.zero T.zero c) (inr (refl, refl)))
+    go b (Kind.big h e) n = ap m1 (one-abs b h) ∙ e
+
+esub-one : (a b : T) → Lt T.zero a → NF b → esub a (add one b) ≡ phi a b
+unfolding esub
+esub-one T.zero b u n = absurd (no-zero u)
+esub-one (V i j k) b u n = go (add one b) (one-pos b) ∙ ap (phi (V i j k)) (m1-one b n)
+  where
+    go : (x : T) → Lt T.zero x → esub (V i j k) x ≡ phi (V i j k) (m1 x)
+    go T.zero u = absurd (no-zero u)
+    go (V p q r) u = refl
+
+principal : (a b : T) → NF a → NF b → NoFix a b → Val a → Val b → Real (V a b T.zero)
+principal T.zero b na nb f ra rb = let r = omega b rb in (r.0, r.1 ∙ no-fix-phi T.zero b f)
+principal (V i j k) b na nb f ra rb =
+    let a = V i j k in
+    let l = phi T.zero a in
+    let w = plus1 rb.0 in
+    let v = raise-val l (phi-nf T.zero a tt na) (plus-omega a na (hd h0) ra) w.0 in
+    let e : ostar v.0 ≡ V a b T.zero
+          = v.1 ∙ (ap (hyp l) (w.1 ∙ ap (add one) rb.1)
+              ∙ (hyp-omega a (add one b) (hd h0) ∙ (esub-one a b (hd h0) nb ∙ no-fix-phi a b f))) in
+    (v.0, ap (add one) e ∙ one-abs (V a b T.zero) (h1 (hd h0) h0))
+
+-- ---------------------------------------------------------------- 全部の数
+
+abbrev Res : T → Type 0
+Res T.zero = Unit {0}
+Res (V a b c) = Real (V a b c)
+
+value : (x : T) → Res x → Val x
+value T.zero r = (𝔅.⊤, o-nil)
+value (V a b c) r = val-of (V a b c) r
+
+real : (x : T) → NF x → Res x
+unfolding add
+real T.zero n = tt
+real (V a b c) n =
+    join c (real c n.2) n.3 (principal a b n.0 n.1 n.4 (value a (real a n.0)) (value b (real b n.1)))
+  where
+    join : (c : T) → Res c → LeH c (V a b T.zero) → Real (V a b T.zero) → Real (V a b c)
+    join T.zero r l p = p
+    join (V i j k) r l p =
+        (r.0 ⋅ 𝔅.⟨◌⟩◌ 𝔅.⊤ p.0, kb-app r.0 p.0 ∙ (ap₂ add p.1 r.1 ∙ glue-keep a b (V i j k) l))
+
+pub onto : (x : T) → NF x → (a : 𝔅) × (ostar a ≡ x)
+onto x n = value x (real x n)
+

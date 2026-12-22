@@ -1,0 +1,544 @@
+-- 計算する判定器(文字は自然数)。wc.rs の Decider と同じ再帰([dABJ, Lemma 4.5] の分解と head/body 比較)。
+-- 比較は、段 n(文字はすべて n 以上)で w = h0 n h1 n … n hk、v = g0 n g1 n … n gm と割り、
+-- 接尾の対 (hi n … hk, gj n … gm) の表を行ごとに埋める。headbody.rs のメモに当たり、同じ対を 2 度比べない。
+from std.Bool use Bool, false, false≢true, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Nat use
+    add_comm, eq-or-lt_of_le, le-add_right, le_refl, le_trans, lt-suc_self, lt_irrefl,
+    lt_of_lt_of_le, suc, suc-add, suc-le-suc, zero, zero-le, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Cert use and-left, and-right, ∧-intro
+from wormlab.Order use nat-linear
+from wormlab.Rc.Check use eqn, eqn-sound, ltn, ltn-sound
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Syntax use ⟨◌⟩◌
+from wormlab.Wc.Basic use Above, Over, absorb, each, lower, prefix, suffix
+from wormlab.Wc.Compare use Equiv, Short, Tail, body, cons, join, nil, none, short-right
+from wormlab.Wc.Decide use Low, end, low, refute
+from wormlab.Wc.Derivation use A1, A2, A3, Cut, Nec, R3, WDer
+from wormlab.Wc.Syntax use Worm, here, spf, there, ◌∈◌
+
+-- w は v より小さい / 同値 / 大きい
+pub data Ord : Type 0 where
+  lt eq gt : Ord
+
+-- 尾を切り離した worm。g ▹ t は g n t
+infixr 60 ◌▹◌
+pub data Segs : Type 0 where
+  last : Worm ℕ → Segs
+  ◌▹◌ : Worm ℕ → Segs → Segs
+
+abbrev pub cons-seg : ℕ → Segs → Segs
+cons-seg x (last h) = last (x ∷ h)
+cons-seg x (h ▹ s) = (x ∷ h) ▹ s
+
+abbrev pub segs : ℕ → Worm ℕ → Segs
+segs n [] = last []
+segs n (x ∷ a) = elim (eqn n x) [ true ↦ [] ▹ segs n a | false ↦ cons-seg x (segs n a) ]
+
+-- Thm 3.17 の 1 段。c1 = (w と b(v)), c2 = (b(w) と v), c3 = (h(w) と h(v))
+abbrev pub cell : Ord → Ord → Ord → Ord
+cell lt c2 c3 = lt
+cell eq c2 c3 = lt
+cell gt lt c3 = c3
+cell gt eq c3 = gt
+cell gt gt c3 = gt
+
+abbrev pub first : List Ord → Ord
+first [] = lt
+first (c ∷ r) = c
+
+abbrev pub others : List Ord → List Ord
+others [] = []
+others (c ∷ r) = r
+
+-- c を計算してから列に足す
+abbrev pub push : Ord → List Ord → List Ord
+push lt r = lt ∷ r
+push eq r = eq ∷ r
+push gt r = gt ∷ r
+
+-- w = h n s の行。p は s の行(n が無ければ [])
+abbrev pub row : (Worm ℕ → Worm ℕ → Ord) → Worm ℕ → Segs → List Ord → List Ord
+row rec h (last g) p = push (cell gt (first p) (rec h g)) []
+row rec h (g ▹ t) p = elim (row rec h t (others p)) [
+  | [] ↦ []
+  | c ∷ r ↦ push (cell c (first p) (rec h g)) (c ∷ r)
+]
+
+abbrev pub table : (Worm ℕ → Worm ℕ → Ord) → Segs → Segs → List Ord
+table rec (last h) t = row rec h t []
+table rec (h ▹ s) t = row rec h t (table rec s t)
+
+abbrev pub cmpb : ℕ → ℕ → Worm ℕ → Worm ℕ → Ord
+cmpb f n [] [] = eq
+cmpb f n [] (y ∷ v) = lt
+cmpb f n (x ∷ w) [] = gt
+cmpb zero n (x ∷ w) (y ∷ v) = eq
+cmpb (suc f) n (x ∷ w) (y ∷ v) = first (table (cmpb f (suc n)) (segs n (x ∷ w)) (segs n (y ∷ v)))
+
+abbrev pub maxn : ℕ → ℕ → ℕ
+maxn m n = elim (ltn m n) [ true ↦ n | false ↦ m ]
+
+abbrev pub top : Worm ℕ → ℕ
+top [] = zero
+top (x ∷ a) = maxn x (top a)
+
+-- α 以上の文字の最長の先頭部分と、その残り
+abbrev pub upper : ℕ → Worm ℕ → Worm ℕ
+upper α [] = []
+upper α (x ∷ a) = elim (ltn x α) [ true ↦ [] | false ↦ x ∷ upper α a ]
+
+abbrev pub remain : ℕ → Worm ℕ → Worm ℕ
+remain α [] = []
+remain α (x ∷ a) = elim (ltn x α) [ true ↦ x ∷ a | false ↦ remain α a ]
+
+abbrev pub is-lt : Ord → Bool
+is-lt lt = true
+is-lt eq = false
+is-lt gt = false
+
+-- f は比較の燃料、n は b の長さ
+abbrev pub decb-fuel : ℕ → ℕ → Worm ℕ → Worm ℕ → Bool
+decb-fuel f n a [] = true
+decb-fuel f zero a (α ∷ b) = false
+decb-fuel f (suc n) a (α ∷ b) =
+    is-lt (cmpb f α (upper α b) (upper α a)) && decb-fuel f n a (remain α b)
+
+abbrev pub len : Worm ℕ → ℕ
+len [] = zero
+len (x ∷ a) = suc (len a)
+
+abbrev pub decb : Worm ℕ → Worm ℕ → Bool
+decb a b = decb-fuel (suc (maxn (top a) (top b))) (len b) a b
+
+-- 以下、正しさの証明。
+
+-- 判定 c の意味(段 n)
+abbrev pub Is : ℕ → Ord → Worm ℕ → Worm ℕ → Type 0
+Is n lt w v = WDer ◌<◌ v (n ∷ w)
+Is n eq w v = Equiv ◌<◌ w v
+Is n gt w v = WDer ◌<◌ w (n ∷ v)
+
+abbrev glue : ℕ → Segs → Worm ℕ
+glue n (last h) = h
+glue n (h ▹ s) = h ++ (n ∷ glue n s)
+
+abbrev All : (ℕ → Type 0) → Worm ℕ → Type 0
+All P a = (x : ℕ) → x ∈ a → P x
+
+abbrev AllS : (ℕ → Type 0) → Segs → Type 0
+AllS P (last h) = All P h
+AllS P (h ▹ s) = All P h × AllS P s
+
+glue-cons : (n x : ℕ) (s : Segs) → glue n (cons-seg x s) ≡ x ∷ glue n s
+glue-cons n x (last h) = refl
+glue-cons n x (h ▹ s) = refl
+
+segs-glue : (n : ℕ) (a : Worm ℕ) → glue n (segs n a) ≡ a
+segs-glue n [] = refl
+segs-glue n (x ∷ a) = go (segs-glue n a) (eqn n x) refl
+  where
+    go :
+        glue n (segs n a) ≡ a
+        → (b : Bool) → eqn n x ≡ b
+        → glue n (elim b [ true ↦ [] ▹ segs n a | false ↦ cons-seg x (segs n a) ]) ≡ x ∷ a
+    go ih true e = ap₂ (λ k r. k ∷ r) (eqn-sound n x e) ih
+    go ih false e = glue-cons n x (segs n a) ∙ ap (λ r. x ∷ r) ih
+
+eqn-refl : (n : ℕ) → eqn n n ≡ true
+eqn-refl zero = refl
+eqn-refl (suc n) = eqn-refl n
+
+cons-all : {P : ℕ → Type 0} {x : ℕ} (s : Segs) → P x → AllS P s → AllS P (cons-seg x s)
+cons-all {P} (last h) p q = each P p q
+cons-all {P} (h ▹ s) p q = (each P p q.0, q.1)
+
+segs-all :
+    {P : ℕ → Type 0} {n : ℕ} (a : Worm ℕ) → ((x : ℕ) → x ∈ a → (n ≡ x) ⊎ P x) → AllS P (segs n a)
+segs-all [] p = λ x m. elim m [ ]
+segs-all {P} {n} (x ∷ a) p = go (segs-all a λ y m. p y (there m)) (eqn n x) refl
+  where
+    go :
+        AllS P (segs n a)
+        → (b : Bool) → eqn n x ≡ b
+        → AllS P (elim b [ true ↦ [] ▹ segs n a | false ↦ cons-seg x (segs n a) ])
+    go ih true e = (λ y m. elim m [ ], ih)
+    go ih false e =
+        cons-all (segs n a)
+          (elim (p x here) [
+            | inr q ↦ q
+            | inl q ↦ absurd (false≢true (sym e ∙ subst (λ y. eqn n y ≡ true) q (eqn-refl n)))
+          ])
+          ih
+
+-- c1 と c2 から出る導出
+abbrev Left : ℕ → Ord → Worm ℕ → Worm ℕ → Worm ℕ → Type 0
+Left n lt w v tv = WDer ◌<◌ v (n ∷ w)
+Left n eq w v tv = WDer ◌<◌ v (n ∷ w)
+Left n gt w v tv = WDer ◌<◌ w tv
+
+abbrev Right : ℕ → Ord → Worm ℕ → Worm ℕ → Worm ℕ → Type 0
+Right n lt w v tw = WDer ◌<◌ v tw
+Right n eq w v tw = WDer ◌<◌ w (n ∷ v)
+Right n gt w v tw = WDer ◌<◌ w (n ∷ v)
+
+over-above : {n : ℕ} {h : Worm ℕ} → Over ◌<◌ n h → Above ◌<◌ n h
+over-above o x m = inl (o x m)
+
+left-ok : {n : ℕ} (c : Ord) (w g b : Worm ℕ)
+    → Over ◌<◌ n g
+    → Is n c w b
+    → Left n c w (g ++ (n ∷ b)) (n ∷ b)
+left-ok lt w g b o d = absorb (suffix g b (over-above o)) d
+left-ok eq w g b o e = Cut (suffix g b (over-above o)) (Nec e.0)
+left-ok gt w g b o d = d
+
+right-ok : {n : ℕ} (c : Ord) (h b v : Worm ℕ)
+    → Over ◌<◌ n h
+    → Is n c b v
+    → Right n c (h ++ (n ∷ b)) v (n ∷ b)
+right-ok lt h b v o d = d
+right-ok eq h b v o e = Cut (suffix h b (over-above o)) (Nec e.1)
+right-ok gt h b v o d = absorb (suffix h b (over-above o)) d
+
+head-ok : {n : ℕ} (c : Ord) (h tw g tv : Worm ℕ)
+    → Over ◌<◌ n h
+    → Tail n tw
+    → Over ◌<◌ n g
+    → Tail n tv
+    → WDer ◌<◌ (h ++ tw) tv
+    → WDer ◌<◌ (g ++ tv) tw
+    → Is (suc n) c h g
+    → Is n c (h ++ tw) (g ++ tv)
+head-ok {n} lt h tw g tv oh kw og kv wt vt d =
+    Cut
+      (join nat-linear (suc n ∷ h) (each (λ x. n < x) (lt-suc_self n) oh) kw (Cut (prefix g tv) d)
+        vt)
+      (A3 (lt-suc_self n))
+head-ok eq h tw g tv oh kw og kv wt vt e = (join nat-linear h oh kw (Cut (prefix g tv) e.0) vt,
+    join nat-linear g og kv (Cut (prefix h tw) e.1) wt)
+head-ok {n} gt h tw g tv oh kw og kv wt vt d =
+    Cut
+      (join nat-linear (suc n ∷ g) (each (λ x. n < x) (lt-suc_self n) og) kv (Cut (prefix h tw) d)
+        wt)
+      (A3 (lt-suc_self n))
+
+cell-ok : {n : ℕ} (c1 c2 c3 : Ord) (h tw g tv : Worm ℕ)
+    → Over ◌<◌ n h
+    → Tail n tw
+    → Over ◌<◌ n g
+    → Tail n tv
+    → Left n c1 (h ++ tw) (g ++ tv) tv
+    → Right n c2 (h ++ tw) (g ++ tv) tw
+    → Is (suc n) c3 h g
+    → Is n (cell c1 c2 c3) (h ++ tw) (g ++ tv)
+cell-ok lt c2 c3 h tw g tv oh kw og kv l r d = l
+cell-ok eq c2 c3 h tw g tv oh kw og kv l r d = l
+cell-ok gt lt c3 h tw g tv oh kw og kv l r d = head-ok c3 h tw g tv oh kw og kv l r d
+cell-ok gt eq c3 h tw g tv oh kw og kv l r d = r
+cell-ok gt gt c3 h tw g tv oh kw og kv l r d = r
+
+-- 行の各成分が、w と t の各接尾との比較として正しい
+data RowOk (n : ℕ) (w : Worm ℕ) : Segs → List Ord → Type 0 where
+  one : {g : Worm ℕ} {c : Ord} → Is n c w g → RowOk n w (last g) [ c ]
+  more : {g : Worm ℕ} {t : Segs} {c : Ord} {r : List Ord}
+      → Is n c w (g ++ (n ∷ glue n t))
+      → RowOk n w t r
+      → RowOk n w (g ▹ t) (c ∷ r)
+
+first-ok :
+    {n : ℕ} {w : Worm ℕ} {t : Segs} {r : List Ord} → RowOk n w t r → Is n (first r) w (glue n t)
+first-ok (one d) = d
+first-ok (more d q) = d
+
+no-empty : {n : ℕ} {w : Worm ℕ} (t : Segs) → RowOk n w t [] → ⊥
+no-empty t q = elim q [ ]
+
+-- p(下の行)から読む c2 が、t の各接尾で正しい
+abbrev Under : ℕ → Worm ℕ → Worm ℕ → Segs → List Ord → Type 0
+Under n w tw (last g) p = Right n (first p) w g tw
+Under n w tw (g ▹ t) p = Right n (first p) w (g ++ (n ∷ glue n t)) tw × Under n w tw t (others p)
+
+under-none : {n : ℕ} (w : Worm ℕ) (t : Segs) → Under n w [] t []
+under-none w (last g) = A1
+under-none w (g ▹ t) = (A1, under-none w t)
+
+under-body : {n : ℕ} (h b : Worm ℕ)
+    → Over ◌<◌ n h
+    → {t : Segs} {p : List Ord} → RowOk n b t p
+    → Under n (h ++ (n ∷ b)) (n ∷ b) t p
+under-body h b o (one {g} {c} d) = right-ok c h b g o d
+under-body {n} h b o (more {g} {t} {c} d q) =
+    (right-ok c h b (g ++ (n ∷ glue n t)) o d, under-body h b o q)
+
+push-eq : (c : Ord) (r : List Ord) → push c r ≡ c ∷ r
+push-eq lt r = refl
+push-eq eq r = refl
+push-eq gt r = refl
+
+mod _ {P : ℕ → Type 0} {n : ℕ} (Po : (x : ℕ) → P x → n < x) (rec : Worm ℕ → Worm ℕ → Ord)
+    (rec-ok : (h g : Worm ℕ) → All P h → All P g → Is (suc n) (rec h g) h g) where
+  over : {h : Worm ℕ} → All P h → Over ◌<◌ n h
+  over a x m = Po x (a x m)
+
+  row-ok : (h tw : Worm ℕ)
+      → All P h
+      → Tail n tw
+      → (t : Segs) → AllS P t
+      → (p : List Ord) → Under n (h ++ tw) tw t p
+      → RowOk n (h ++ tw) t (row rec h t p)
+  row-ok h tw ah kw (last g) ag p u =
+      let c = cell gt (first p) (rec h g) in
+      subst (RowOk n (h ++ tw) (last g)) (sym (push-eq c [])) (
+        one (
+          subst (Is n c (h ++ tw)) (std.List.append-nil g) (
+            cell-ok gt (first p) (rec h g) h tw g [] (over ah) kw (over ag) none A1
+              (subst (λ v. Right n (first p) (h ++ tw) v tw) (sym (std.List.append-nil g)) u)
+              (rec-ok h g ah ag))))
+  row-ok h tw ah kw (g ▹ t) ag p u =
+      go (row rec h t (others p)) (row-ok h tw ah kw t ag.1 (others p) u.1)
+    where
+      c1-ok : (c : Ord)
+          → Is n c (h ++ tw) (glue n t)
+          → Left n c (h ++ tw) (g ++ (n ∷ glue n t)) (n ∷ glue n t)
+      c1-ok c d = left-ok c (h ++ tw) g (glue n t) (over ag.0) d
+
+      cell-row : (c : Ord) (r : List Ord)
+          → Is n c (h ++ tw) (glue n t)
+          → RowOk n (h ++ tw) t (c ∷ r)
+          → RowOk n (h ++ tw) (g ▹ t) (push (cell c (first p) (rec h g)) (c ∷ r))
+      cell-row c r d q =
+          subst (RowOk n (h ++ tw) (g ▹ t)) (sym (push-eq (cell c (first p) (rec h g)) (c ∷ r))) (
+            more
+              (cell-ok c (first p) (rec h g) h tw g (n ∷ glue n t) (over ah) kw (over ag.0)
+                (body (glue n t)) (c1-ok c d) u.0 (rec-ok h g ah ag.0))
+              q)
+
+      go : (r : List Ord)
+          → RowOk n (h ++ tw) t r
+          → RowOk n
+              (h ++ tw)
+              (g ▹ t)
+              (elim r [ [] ↦ [] | c ∷ r' ↦ push (cell c (first p) (rec h g)) (c ∷ r') ])
+      go [] q = absurd (no-empty t q)
+      go (c ∷ r) q = cell-row c r (first-ok q) q
+
+  table-ok : (s t : Segs) → AllS P s → AllS P t → RowOk n (glue n s) t (table rec s t)
+  table-ok (last h) t av at =
+      subst (λ w. RowOk n w t (row rec h t [])) (std.List.append-nil h)
+        (row-ok h [] av none t at [] (under-none (h ++ []) t))
+  table-ok (h ▹ s) t av at =
+      row-ok h (n ∷ glue n s) av.0 (body (glue n s)) t at (table rec s t)
+        (under-body h (glue n s) (over av.0) (table-ok s t av.1 at))
+
+-- cmpb の正しさ。文字は n 以上 m 未満で、m ≤ n + f。
+cmpb-ok : (f n m : ℕ)
+    → m ≤ n + f
+    → (w v : Worm ℕ) → All (λ x. (n ≤ x) × (x < m)) w
+    → All (λ x. (n ≤ x) × (x < m)) v
+    → Is n (cmpb f n w v) w v
+cmpb-ok f n m b [] [] pw pv = (A1, A1)
+cmpb-ok f n m b [] (y ∷ v) pw pv =
+    Cut (Nec A1) (lower [] (elim (eq-or-lt_of_le (pv y here).0) [ inl e ↦ inr e | inr q ↦ inl q ]))
+cmpb-ok f n m b (x ∷ w) [] pw pv =
+    Cut (Nec A1) (lower [] (elim (eq-or-lt_of_le (pw x here).0) [ inl e ↦ inr e | inr q ↦ inl q ]))
+cmpb-ok zero n m b (x ∷ w) (y ∷ v) pw pv =
+    absurd (lt_irrefl x (le_trans (pw x here).1 (le_trans b (pw x here).0)))
+cmpb-ok (suc f) n m b (x ∷ w) (y ∷ v) pw pv =
+    subst (λ r. Is n c r (y ∷ v)) (segs-glue n (x ∷ w))
+      (subst (λ r. Is n c (glue n (segs n (x ∷ w))) r) (segs-glue n (y ∷ v))
+        (first-ok (
+          table-ok {P = λ x. (n < x) × (x < m)} {n = n} (λ x p. p.0) (cmpb f (suc n))
+            (λ h g ph pg. cmpb-ok f (suc n) m (subst (λ k. m ≤ k) (sym (suc-add n f)) b) h g ph pg)
+            (segs n (x ∷ w)) (segs n (y ∷ v)) (segs-all (x ∷ w) (up pw))
+            (segs-all (y ∷ v) (up pv)))))
+  where
+    c : Ord
+    c = cmpb (suc f) n (x ∷ w) (y ∷ v)
+
+    up : {a : Worm ℕ}
+        → All (λ x. (n ≤ x) × (x < m)) a
+        → (z : ℕ) → z ∈ a
+        → (n ≡ z) ⊎ ((n < z) × (z < m))
+    up p z k = elim (eq-or-lt_of_le (p z k).0) [ inl e ↦ inl e | inr q ↦ inr (q, (p z k).1) ]
+
+ltn-false : (m n : ℕ) → ltn m n ≡ false → n ≤ m
+ltn-false m zero p = zero-le
+ltn-false zero (suc n) p = absurd (false≢true (sym p))
+ltn-false (suc m) (suc n) p = suc-le-suc (ltn-false m n p)
+
+maxn-ok : (m n : ℕ) → (m ≤ maxn m n) × (n ≤ maxn m n)
+maxn-ok m n = go (ltn m n) refl
+  where
+    go : (b : Bool)
+        → ltn m n ≡ b
+        → (m ≤ elim b [ true ↦ n | false ↦ m ]) × (n ≤ elim b [ true ↦ n | false ↦ m ])
+    go true e = (std.Nat.le_of_suc-le (ltn-sound m n e), le_refl n)
+    go false e = (le_refl m, ltn-false m n e)
+
+top-ok : (a : Worm ℕ) (x : ℕ) → x ∈ a → x ≤ top a
+top-ok [] y m = elim m [ ]
+top-ok (x ∷ a) _ here = (maxn-ok x (top a)).0
+top-ok (x ∷ a) y (there m) = le_trans (top-ok a y m) (maxn-ok x (top a)).1
+
+upper-remain : (α : ℕ) (a : Worm ℕ) → upper α a ++ remain α a ≡ a
+upper-remain α [] = refl
+upper-remain α (x ∷ a) = go (upper-remain α a) (ltn x α)
+  where
+    go :
+        upper α a ++ remain α a ≡ a
+        → (b : Bool)
+        → elim b [ true ↦ [] | false ↦ x ∷ upper α a ]
+            ++ elim b [ true ↦ x ∷ a | false ↦ remain α a ]
+          ≡ x ∷ a
+    go ih true = refl
+    go ih false = ap (λ r. x ∷ r) ih
+
+upper-ok : (α : ℕ) (a : Worm ℕ) → All (λ x. (α ≤ x) × (x ∈ a)) (upper α a)
+upper-ok α [] = λ x m. elim m [ ]
+upper-ok α (x ∷ a) = go (upper-ok α a) (ltn x α) refl
+  where
+    go :
+        All (λ y. (α ≤ y) × (y ∈ a)) (upper α a)
+        → (b : Bool) → ltn x α ≡ b
+        → All (λ y. (α ≤ y) × (y ∈ x ∷ a)) (elim b [ true ↦ [] | false ↦ x ∷ upper α a ])
+    go ih true e = λ y m. elim m [ ]
+    go ih false e =
+        each (λ y. (α ≤ y) × (y ∈ x ∷ a)) (ltn-false x α e, here)
+          λ y m. ((ih y m).0, there (ih y m).1)
+
+remain-ok : (α : ℕ) (a : Worm ℕ) → Low ◌<◌ α (remain α a)
+remain-ok α [] = end
+remain-ok α (x ∷ a) = go (remain-ok α a) (ltn x α) refl
+  where
+    go :
+        Low ◌<◌ α (remain α a)
+        → (b : Bool) → ltn x α ≡ b
+        → Low ◌<◌ α (elim b [ true ↦ x ∷ a | false ↦ remain α a ])
+    go ih true e = low x a (ltn-sound x α e)
+    go ih false e = ih
+
+upper-above : (α : ℕ) (a : Worm ℕ) → Above ◌<◌ α (upper α a)
+upper-above α a x m = elim (eq-or-lt_of_le (upper-ok α a x m).0) [ inl e ↦ inr e | inr q ↦ inl q ]
+
+len-short : (a : Worm ℕ) → Short (len a) a
+len-short [] = nil
+len-short (x ∷ a) = cons (len-short a)
+
+is-lt-ok : {n : ℕ} {w v : Worm ℕ} (c : Ord) → is-lt c ≡ true → Is n c w v → WDer ◌<◌ v (n ∷ w)
+is-lt-ok lt p d = d
+is-lt-ok eq p d = absurd (false≢true p)
+is-lt-ok gt p d = absurd (false≢true p)
+
+-- 比較が lt でなければ α w ⊢ α v
+not-lt : {n : ℕ} {w v : Worm ℕ} (c : Ord) → Is n c w v → (is-lt c ≡ true) ⊎ WDer ◌<◌ (n ∷ w) (n ∷ v)
+not-lt lt d = inl refl
+not-lt eq d = inr (Nec d.1)
+not-lt gt d = inr (Cut (Nec d) A2)
+
+mod _ (f : ℕ) (a : Worm ℕ) (pa : (x : ℕ) → x ∈ a → x < f) where
+  heads : (α : ℕ) (b : Worm ℕ)
+      → ((x : ℕ) → x ∈ b → x < f)
+      → Is α (cmpb f α (upper α b) (upper α a)) (upper α b) (upper α a)
+  heads α b pb =
+      cmpb-ok f α f (subst (λ k. f ≤ k) (add_comm f α) (le-add_right f α)) (upper α b) (upper α a)
+        (λ x m. ((upper-ok α b x m).0, pb x (upper-ok α b x m).1))
+        λ x m. ((upper-ok α a x m).0, pa x (upper-ok α a x m).1)
+
+  remain-in : (α : ℕ) (b : Worm ℕ) (x : ℕ) → x ∈ remain α b → x ∈ b
+  remain-in α b x m =
+      subst (λ r. x ∈ r) (upper-remain α b) (wormlab.Wc.Basic.in-right (upper α b) m)
+
+  remain-short : (α : ℕ) (b : Worm ℕ) {n : ℕ} → Short n b → Short n (remain α b)
+  remain-short α b {n} s =
+      short-right (upper α b) (subst (λ r. Short n r) (sym (upper-remain α b)) s)
+
+  a⊢upper : (α : ℕ) → WDer ◌<◌ a (upper α a)
+  a⊢upper α =
+      subst (λ r. WDer ◌<◌ r (upper α a)) (upper-remain α a) (prefix (upper α a) (remain α a))
+
+  over-low : (α : ℕ) (b : Worm ℕ) {β : ℕ} → β < α → Over ◌<◌ β (α ∷ upper α b)
+  over-low α b {β} q = each (λ x. β < x) q λ x m. lt_of_lt_of_le q (upper-ok α b x m).0
+
+  glue-low : (α : ℕ) (b : Worm ℕ) {r : Worm ℕ}
+      → Low ◌<◌ α r
+      → WDer ◌<◌ a (α ∷ upper α b)
+      → WDer ◌<◌ a r
+      → WDer ◌<◌ a (α ∷ (upper α b ++ r))
+  glue-low α b end d e = subst (λ r. WDer ◌<◌ a (α ∷ r)) (sym (std.List.append-nil (upper α b))) d
+  glue-low α b (low β c q) d e = R3 d e (over-low α b q)
+
+  sound-fuel :
+      (n : ℕ) (b : Worm ℕ) → ((x : ℕ) → x ∈ b → x < f) → decb-fuel f n a b ≡ true → WDer ◌<◌ a b
+  sound-fuel n [] pb p = A1
+  sound-fuel zero (α ∷ b) pb p = absurd (false≢true p)
+  sound-fuel (suc n) (α ∷ b) pb p =
+      let c = is-lt (cmpb f α (upper α b) (upper α a)) in
+      let r = decb-fuel f n a (remain α b) in
+      let pb' : (x : ℕ) → x ∈ b → x < f = λ x m. pb x (there m) in
+      subst (λ s. WDer ◌<◌ a (α ∷ s)) (upper-remain α b)
+        (glue-low α b (remain-ok α b)
+          (Cut (a⊢upper α)
+            (is-lt-ok (cmpb f α (upper α b) (upper α a)) (and-left c r p) (heads α b pb')))
+          (sound-fuel n (remain α b) (λ x m. pb' x (remain-in α b x m)) (and-right c r p)))
+
+  mod _ (to-rc : (a b : Worm ℕ) → WDer ◌<◌ a b → Der ◌<◌ (spf a) (spf b))
+      (irreflexive : (a : Worm ℕ) (n : ℕ) → ¬ (Der ◌<◌ (spf a) (⟨ n ⟩ spf a))) where
+    remain⊢ : (α : ℕ) (b : Worm ℕ) {r : Worm ℕ} → Low ◌<◌ α r → WDer ◌<◌ (α ∷ (upper α b ++ r)) r
+    remain⊢ α b end = A1
+    remain⊢ α b (low β c q) = suffix (α ∷ upper α b) c (over-above (over-low α b q))
+
+    complete-fuel : (n : ℕ) (b : Worm ℕ)
+        → ((x : ℕ) → x ∈ b → x < f)
+        → Short n b
+        → Der ◌<◌ (spf a) (spf b)
+        → decb-fuel f n a b ≡ true
+    complete-fuel n [] pb s d = refl
+    complete-fuel zero (α ∷ b) pb s d = elim s [ ]
+    complete-fuel (suc n) (α ∷ b) pb (cons s) d =
+        let pb' : (x : ℕ) → x ∈ b → x < f = λ x m. pb x (there m) in
+        let split : Der ◌<◌ (spf a) (spf (α ∷ (upper α b ++ remain α b))) =
+          subst (λ r. Der ◌<◌ (spf a) (spf (α ∷ r))) (sym (upper-remain α b)) d in
+        ∧-intro (is-lt (cmpb f α (upper α b) (upper α a))) (decb-fuel f n a (remain α b))
+          (elim (not-lt (cmpb f α (upper α b) (upper α a)) (heads α b pb')) [
+            | inl e ↦ e
+            | inr w ↦ absurd (
+                refute nat-linear to-rc irreflexive α (upper α a) (remain α a) (upper α b)
+                  (upper-above α a) (remain-ok α a) w
+                  (subst (λ r. Der ◌<◌ (spf r) (spf (α ∷ upper α b))) (sym (upper-remain α a))
+                    (wormlab.Rc.Derivation.Cut split (
+                      to-rc (α ∷ (upper α b ++ remain α b)) (α ∷ upper α b)
+                        (prefix (α ∷ upper α b) (remain α b))))))
+          ])
+          (complete-fuel n (remain α b) (λ x m. pb' x (remain-in α b x m)) (remain-short α b s)
+            (wormlab.Rc.Derivation.Cut split
+              (to-rc (α ∷ (upper α b ++ remain α b)) (remain α b) (remain⊢ α b (remain-ok α b)))))
+
+bound-left : (a b : Worm ℕ) (x : ℕ) → x ∈ a → x < suc (maxn (top a) (top b))
+bound-left a b x m = suc-le-suc (le_trans (top-ok a x m) (maxn-ok (top a) (top b)).0)
+
+bound-right : (a b : Worm ℕ) (x : ℕ) → x ∈ b → x < suc (maxn (top a) (top b))
+bound-right a b x m = suc-le-suc (le_trans (top-ok b x m) (maxn-ok (top a) (top b)).1)
+
+-- 肯定の側は RC の事実を使わない
+pub decb-sound : (a b : Worm ℕ) → decb a b ≡ true → WDer ◌<◌ a b
+decb-sound a b p =
+    sound-fuel (suc (maxn (top a) (top b))) a (bound-left a b) (len b) b (bound-right a b) p
+
+mod _ (to-rc : (a b : Worm ℕ) → WDer ◌<◌ a b → Der ◌<◌ (spf a) (spf b))
+    (irreflexive : (a : Worm ℕ) (n : ℕ) → ¬ (Der ◌<◌ (spf a) (⟨ n ⟩ spf a))) where
+  pub decb-complete : (a b : Worm ℕ) → Der ◌<◌ (spf a) (spf b) → decb a b ≡ true
+  decb-complete a b d =
+      complete-fuel (suc (maxn (top a) (top b))) a (bound-left a b) to-rc irreflexive (len b) b
+        (bound-right a b) (len-short b) d
+
+  pub decb-iff : (a b : Worm ℕ) → (decb a b ≡ true) ↔ WDer ◌<◌ a b
+  decb-iff a b = (decb-sound a b, λ d. decb-complete a b (to-rc a b d))
+
+  pub decb-iff-rc : (a b : Worm ℕ) → (decb a b ≡ true) ↔ Der ◌<◌ (spf a) (spf b)
+  decb-iff-rc a b = (λ p. to-rc a b (decb-sound a b p), decb-complete a b)
+
+  pub decb-false : (a b : Worm ℕ) → decb a b ≡ false → ¬ (Der ◌<◌ (spf a) (spf b))
+  decb-false a b p d = false≢true (sym p ∙ decb-complete a b d)

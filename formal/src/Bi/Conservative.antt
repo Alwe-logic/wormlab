@@ -1,0 +1,156 @@
+-- RC_BIω は RC_BI の保存的拡大。[PL, Prop 2.6]
+-- ω を有限の添字に置き換える:右辺の ω を k にした式は、左辺の ω を十分大きい N にした式から RC_BI で導ける。
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Nat use le-max_left, le-max_right, le_refl, le_step, max, suc, suc-le-suc, zero, zero-le, ℕ, ◌<◌, ◌≤◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌≡◌, ◌∙◌
+from wormlab.Bi.Derivation use BI, BIω, Cut, Id, L1, L2, Md, R∧, Top, ax1a, ax1b, ax2, ax3, ax4, ax5, ax6, ax7, ax8, ax9, ax10, ax11, ax12, ax13, ax14, ax15
+from wormlab.Bi.Syntax use Dia, DiaF, Mod, ModF, Rank, Push, emb, emb-dia, embed, fin, rk, rkF, ω
+from wormlab.Rc.Syntax use atom, rename, ⊤, ⟨◌⟩◌, Spf, ◌⋏◌
+
+abbrev cut-rank : ℕ → Rank → ℕ
+cut-rank k (fin n) = n
+cut-rank k ω = k
+
+abbrev lower-dia : ℕ → Dia → DiaF
+lower-dia k (Dia.one r) = DiaF.one (cut-rank k r)
+lower-dia k (Dia.two n) = DiaF.two n
+
+abbrev lower : ℕ → Mod → ModF
+lower k (Mod.dia a) = ModF.dia (lower-dia k a)
+lower k Mod.down = ModF.down
+lower k Mod.nabla = ModF.nabla
+
+abbrev pub at : ℕ → Spf Mod → Spf ModF
+at k = rename (lower k)
+
+le-split : (m n : ℕ) → m ≤ n → (m < n) ⊎ (m ≡ n)
+le-split zero zero h = inr refl
+le-split zero (suc n) h = inl (suc-le-suc zero-le)
+le-split (suc m) zero h = elim h [ ]
+le-split (suc m) (suc n) (suc-le-suc h) = elim (le-split m n h) [ inl p ↦ inl (suc-le-suc p) | inr p ↦ inr (ap suc p) ]
+
+one-le : (A : Spf ModF) (m n : ℕ) → m ≤ n → BI (⟨ ModF.dia (DiaF.one n) ⟩ A) (⟨ ModF.dia (DiaF.one m) ⟩ A)
+one-le A m n h = elim (le-split m n h) [
+    | inl p ↦ BI.ax1a p
+    | inr p ↦ subst (λ i. BI (⟨ ModF.dia (DiaF.one n) ⟩ A) (⟨ ModF.dia (DiaF.one i) ⟩ A)) (sym p) BI.Id ]
+
+mod-le : (m : Mod) (A : Spf ModF) (k n : ℕ) → k ≤ n → BI (⟨ lower n m ⟩ A) (⟨ lower k m ⟩ A)
+mod-le (Mod.dia (Dia.one (fin i))) A k n h = BI.Id
+mod-le (Mod.dia (Dia.one ω)) A k n h = one-le A k n h
+mod-le (Mod.dia (Dia.two i)) A k n h = BI.Id
+mod-le Mod.down A k n h = BI.Id
+mod-le Mod.nabla A k n h = BI.Id
+
+-- ω の代わりの数を小さくすると弱くなる
+at-le : (A : Spf Mod) (k n : ℕ) → k ≤ n → BI (at n A) (at k A)
+at-le ⊤ k n h = BI.Id
+at-le (atom p) k n h = BI.Id
+at-le (A ⋏ B) k n h = BI.R∧ (BI.L1 (at-le A k n h)) (BI.L2 (at-le B k n h))
+at-le (⟨ m ⟩ A) k n h = BI.Cut (BI.Md (lower n m) (at-le A k n h)) (mod-le m (at k A) k n h)
+
+rk-lower : (k : ℕ) (a : Dia) → rkF (lower-dia k a) ≡ cut-rank k (rk a)
+rk-lower k (Dia.one r) = refl
+rk-lower k (Dia.two n) = refl
+
+-- 公理 12 の副条件は、左の ω を十分大きくすれば有限の副条件になる
+bound : (k : ℕ) (r s : Rank) → Push s r → (n : ℕ) × (k ≤ n) × (cut-rank k s < cut-rank n r)
+bound k (fin i) (fin j) p = (k, le_refl k, p)
+bound k (fin i) ω p = absurd p
+bound k ω s p = (suc (max k (cut-rank k s)), le_step (le-max_left k (cut-rank k s)), suc-le-suc (le-max_right k (cut-rank k s)))
+
+bound-dia : (k : ℕ) (a b : Dia) → Push (rk b) (rk a)
+    → (n : ℕ) × (k ≤ n) × (rkF (lower-dia k b) < rkF (lower-dia n a))
+bound-dia k a b p =
+    let h = bound k (rk a) (rk b) p
+    in (h.0, h.1, subst₂ ◌<◌ (sym (rk-lower k b)) (sym (rk-lower h.0 a)) h.2)
+
+pub main : {A B : Spf Mod} → BIω A B → (k : ℕ) → (n : ℕ) × BI (at n A) (at k B)
+main Id k = (k, BI.Id)
+main Top k = (k, BI.Top)
+main (L1 d) k = let h = main d k in (h.0, BI.L1 h.1)
+main (L2 d) k = let h = main d k in (h.0, BI.L2 h.1)
+main (R∧ {A} d e) k =
+    let h = main d k in
+    let g = main e k in
+    (max h.0 g.0, BI.R∧ (BI.Cut (at-le A h.0 (max h.0 g.0) (le-max_left h.0 g.0)) h.1)
+      (BI.Cut (at-le A g.0 (max h.0 g.0) (le-max_right h.0 g.0)) g.1))
+main (Md {A} {B} m d) k =
+    let h = main d k in
+    (max h.0 k, BI.Cut (BI.Md (lower (max h.0 k) m) (BI.Cut (at-le A h.0 (max h.0 k) (le-max_left h.0 k)) h.1))
+      (mod-le m (at k B) k (max h.0 k) (le-max_right h.0 k)))
+main (Cut d e) k =
+    let h = main e k in
+    let g = main d h.0 in (g.0, BI.Cut g.1 h.1)
+main (ax1a {A} {r = fin n} {s = fin m} p) k = (k, BI.ax1a p)
+main (ax1a {A} {r = ω} {s = fin m} p) k =
+    (max (suc m) k, BI.Cut (BI.Md (ModF.dia (DiaF.one (max (suc m) k))) (at-le A k (max (suc m) k) (le-max_right (suc m) k)))
+      (BI.ax1a (le-max_left (suc m) k)))
+main (ax1a {A} {r} {s = ω} p) k = absurd p
+main (ax1b p) k = (k, BI.ax1b p)
+main ax2 k = (k, BI.ax2)
+main ax3 k = (k, BI.ax3)
+main ax4 k = (k, BI.ax4)
+main ax5 k = (k, BI.ax5)
+main (ax6 {A} {a} {b} p) k = (k, BI.ax6 (rk-lower k a ∙ ap (cut-rank k) p ∙ sym (rk-lower k b)))
+main ax7 k = (k, BI.ax7)
+main ax8 k = (k, BI.ax8)
+main ax9 k = (k, BI.ax9)
+main ax10 k = (k, BI.ax10)
+main ax11 k = (k, BI.ax11)
+main (ax12 {A} {B} {a} {b} p) k =
+    let h = bound-dia k a b p in
+    (h.0, BI.Cut
+      (BI.R∧ (BI.L1 BI.Id) (BI.L2 (at-le (⟨ Mod.dia b ⟩ B) k h.0 h.1)))
+      (BI.Cut (BI.ax12 h.2)
+        (BI.Cut (BI.Md (ModF.dia (lower-dia h.0 a)) (BI.R∧ (BI.L1 (at-le A k h.0 h.1)) (BI.L2 BI.Id)))
+          (mod-le (Mod.dia a) (at k (A ⋏ ⟨ Mod.dia b ⟩ B)) k h.0 h.1))))
+main ax13 k = (k, BI.ax13)
+main ax14 k = (k, BI.ax14)
+main ax15 k = (k, BI.ax15)
+
+lower-emb : (k : ℕ) (m : ModF) → lower k (emb m) ≡ m
+lower-emb k (ModF.dia (DiaF.one n)) = refl
+lower-emb k (ModF.dia (DiaF.two n)) = refl
+lower-emb k ModF.down = refl
+lower-emb k ModF.nabla = refl
+
+at-embed : (k : ℕ) (A : Spf ModF) → at k (embed A) ≡ A
+at-embed k ⊤ = refl
+at-embed k (atom p) = refl
+at-embed k (A ⋏ B) = ap₂ ◌⋏◌ (at-embed k A) (at-embed k B)
+at-embed k (⟨ m ⟩ A) = ap₂ ⟨◌⟩◌ (lower-emb k m) (at-embed k A)
+
+rk-emb : (a : DiaF) → rk (emb-dia a) ≡ fin (rkF a)
+rk-emb (DiaF.one n) = refl
+rk-emb (DiaF.two n) = refl
+
+-- RC_BI の導出は RC_BIω の導出
+pub into : {A B : Spf ModF} → BI A B → BIω (embed A) (embed B)
+into BI.Id = Id
+into BI.Top = Top
+into (BI.L1 d) = L1 (into d)
+into (BI.L2 d) = L2 (into d)
+into (BI.R∧ d e) = R∧ (into d) (into e)
+into (BI.Md m d) = Md (emb m) (into d)
+into (BI.Cut d e) = Cut (into d) (into e)
+into (BI.ax1a p) = ax1a p
+into (BI.ax1b p) = ax1b p
+into BI.ax2 = ax2
+into BI.ax3 = ax3
+into BI.ax4 = ax4
+into BI.ax5 = ax5
+into (BI.ax6 {A} {a} {b} p) = ax6 (rk-emb a ∙ ap fin p ∙ sym (rk-emb b))
+into BI.ax7 = ax7
+into BI.ax8 = ax8
+into BI.ax9 = ax9
+into BI.ax10 = ax10
+into BI.ax11 = ax11
+into (BI.ax12 {A} {B} {a} {b} p) = ax12 (subst₂ Push (sym (rk-emb b)) (sym (rk-emb a)) p)
+into BI.ax13 = Cut ax13 (ax1a tt)
+into BI.ax14 = Cut ax14 (ax1a tt)
+into BI.ax15 = ax15
+
+-- Prop 2.6
+pub conservative : (A B : Spf ModF) → BI A B ↔ BIω (embed A) (embed B)
+conservative A B = (into, λ d.
+    let h = main d zero in subst₂ BI (at-embed h.0 A) (at-embed zero B) h.1)

@@ -1,0 +1,150 @@
+-- 真偽値の strict weak order を「比較不能」で割ると線形順序になる。論文 Prop 6.8・Def 6.9 の「類の順序」に使う道具で、BC には依らない。
+--   Λ = X / Inc、[x] < [y] :⟺ less x y ≡ true。真偽値は集合なので、順序は商にそのまま持ち上がる。
+--   effective:[x] ≡ [y] ⟺ x と y は比較不能。選択公理も排中律も使わない。
+from std.Bool use Bool, Bool-set, false, true, true≢false
+from std.Logic use inl, inr, ◌⊎◌, ◌↔◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Quot use Quot, Quot-set, ind, mk, sound
+from std.Quot.Lemmas use ind₂, ind₃, lift₂
+from wormlab.Order use IsLinear
+
+-- 真偽の場合分け
+pub split : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+split true = inl refl
+split false = inr refl
+
+pub clash : {b : Bool} → b ≡ true → b ≡ false → ⊥
+clash p q = true≢false (sym p ∙ q)
+
+-- 同じときに真になる真偽値は等しい
+pub bool-ext : (b c : Bool) → (b ≡ true → c ≡ true) → (c ≡ true → b ≡ true) → b ≡ c
+bool-ext true c f g = sym (f refl)
+bool-ext false true f g = g refl
+bool-ext false false f g = refl
+
+-- strict weak order。3 つめは「x < z なら、どの y も x より大きいか z より小さい」
+pub record IsWeak {X : Type 0} (less : X → X → Bool) : Type 0 where
+  pub irrefl : (x : X) → less x x ≡ false
+  pub trans : (x y z : X) → less x y ≡ true → less y z ≡ true → less x z ≡ true
+  pub cotrans : (x y z : X) → less x z ≡ true → (less x y ≡ true) ⊎ (less y z ≡ true)
+
+-- 比較不能
+abbrev pub Inc : {X : Type 0} → (X → X → Bool) → X → X → Type 0
+Inc less x y = (less x y ≡ false) × (less y x ≡ false)
+
+-- 教科書の定義(非反射・推移的・比較不能が推移的)からも IsWeak が出る
+pub weak-of : {X : Type 0} (less : X → X → Bool)
+    → ((x : X) → less x x ≡ false)
+    → ((x y z : X) → less x y ≡ true → less y z ≡ true → less x z ≡ true)
+    → ((x y z : X) → Inc less x y → Inc less y z → Inc less x z)
+    → IsWeak less
+weak-of {X} less ir tr it = record {
+  irrefl = ir;
+  trans = tr;
+  cotrans = λ x y z h. go x y z h (split (less x y)) (split (less y z)) (split (less y x)) (split (less z y)) }
+  where
+    go : (x y z : X) → less x z ≡ true
+        → (less x y ≡ true) ⊎ (less x y ≡ false) → (less y z ≡ true) ⊎ (less y z ≡ false)
+        → (less y x ≡ true) ⊎ (less y x ≡ false) → (less z y ≡ true) ⊎ (less z y ≡ false)
+        → (less x y ≡ true) ⊎ (less y z ≡ true)
+    go x y z h (inl p) b c d = inl p
+    go x y z h (inr p) (inl q) c d = inr q
+    go x y z h (inr p) (inr q) (inl r) d = absurd (clash (tr y x z r h) q)
+    go x y z h (inr p) (inr q) (inr r) (inl s) = absurd (clash (tr x z y h s) p)
+    go x y z h (inr p) (inr q) (inr r) (inr s) = absurd (clash h (it x y z (p, r) (q, s)).0)
+
+mod _ {X : Type 0} (less : X → X → Bool) where
+  abbrev pub Classes : Type 0
+  Classes = Quot (Inc less)
+
+  abbrev pub cl : X → Classes
+  cl x = mk x
+
+mod _ {X : Type 0} {less : X → X → Bool} (w : IsWeak less) where
+  -- 比較不能な元は同じ比較をうける
+  pub resp-left : (x x' y : X) → Inc less x x' → less x y ≡ less x' y
+  resp-left x x' y e = bool-ext (less x y) (less x' y)
+      (λ h. elim (w.cotrans x x' y h) [ inl p ↦ absurd (clash p e.0) | inr q ↦ q ])
+      (λ h. elim (w.cotrans x' x y h) [ inl p ↦ absurd (clash p e.1) | inr q ↦ q ])
+
+  pub resp-right : (x y y' : X) → Inc less y y' → less x y ≡ less x y'
+  resp-right x y y' e = bool-ext (less x y) (less x y')
+      (λ h. elim (w.cotrans x y' y h) [ inl p ↦ p | inr q ↦ absurd (clash q e.1) ])
+      (λ h. elim (w.cotrans x y y' h) [ inl p ↦ p | inr q ↦ absurd (clash q e.0) ])
+
+  abbrev pub ltb : Classes less → Classes less → Bool
+  ltb = lift₂ Bool-set less resp-right resp-left
+
+  abbrev pub clt : Classes less → Classes less → Type 0
+  clt p q = ltb p q ≡ true
+
+  -- [x] ≡ [y] ⟺ 比較不能
+  pub effective : (x y : X) → (cl less x ≡ cl less y) ↔ Inc less x y
+  effective x y =
+      (λ e. (sym (ap (λ q. ltb (cl less x) q) e) ∙ w.irrefl x,
+          sym (ap (λ q. ltb q (cl less x)) e) ∙ w.irrefl x),
+        λ i. sound i)
+
+  irr : (p : Classes less) → ltb p p ≡ false
+  irr = ind (λ p. Bool-set (ltb p p) false) (λ x. w.irrefl x)
+
+  tra : (p q r : Classes less) → clt p q → clt q r → clt p r
+  tra = ind₃ (λ p q r a b. λ i h k. Bool-set (ltb p r) true (a h k) (b h k) i) (λ x y z. w.trans x y z)
+
+  -- 三分律の 3 つの場合は両立しないので、選言は命題になる
+  Tri : Classes less → Classes less → Type 0
+  Tri p q = clt p q ⊎ ((p ≡ q) ⊎ clt q p)
+
+  ne-l : (p q : Classes less) → clt p q → p ≡ q → ⊥
+  ne-l p q h e = clash (ap (λ r. ltb r q) (sym e) ∙ h) (irr q)
+
+  ne-r : (p q : Classes less) → clt q p → p ≡ q → ⊥
+  ne-r p q h e = clash (ap (λ r. ltb q r) (sym e) ∙ h) (irr q)
+
+  asy : (p q : Classes less) → clt p q → clt q p → ⊥
+  asy p q h k = clash (tra p q p h k) (irr p)
+
+  tri-prop : (p q : Classes less) → IsProp (Tri p q)
+  unfolding Tri
+  tri-prop p q (inl a) (inl b) = ap inl (Bool-set (ltb p q) true a b)
+  tri-prop p q (inl a) (inr (inl b)) = absurd (ne-l p q a b)
+  tri-prop p q (inl a) (inr (inr b)) = absurd (asy p q a b)
+  tri-prop p q (inr (inl a)) (inl b) = absurd (ne-l p q b a)
+  tri-prop p q (inr (inl a)) (inr (inl b)) = ap (λ e. inr (inl e)) (Quot-set p q a b)
+  tri-prop p q (inr (inl a)) (inr (inr b)) = absurd (ne-r p q b a)
+  tri-prop p q (inr (inr a)) (inl b) = absurd (asy p q b a)
+  tri-prop p q (inr (inr a)) (inr (inl b)) = absurd (ne-r p q a b)
+  tri-prop p q (inr (inr a)) (inr (inr b)) = ap (λ e. inr (inr e)) (Bool-set (ltb q p) true a b)
+
+  tri0 : (x y : X) → Tri (cl less x) (cl less y)
+  unfolding Tri
+  tri0 x y = go (split (less x y)) (split (less y x))
+    where
+      go : (less x y ≡ true) ⊎ (less x y ≡ false) → (less y x ≡ true) ⊎ (less y x ≡ false)
+          → clt (cl less x) (cl less y) ⊎ ((cl less x ≡ cl less y) ⊎ clt (cl less y) (cl less x))
+      go (inl p) b = inl p
+      go (inr p) (inl q) = inr (inr q)
+      go (inr p) (inr q) = inr (inl (sound (p, q)))
+
+  tri1 : (p q : Classes less) → Tri p q
+  tri1 = ind₂ tri-prop tri0
+
+  pub quotient-linear : IsLinear clt
+  unfolding Tri
+  quotient-linear = record {
+    irrefl = λ p h. clash h (irr p);
+    trans = tra;
+    tri = tri1 }
+
+  -- X で小さい元がなければ、商でも最小
+  pub quotient-least : (o : X) → ((x : X) → less x o ≡ false)
+      → (p : Classes less) → clt (cl less o) p ⊎ (cl less o ≡ p)
+  quotient-least o h p = go (quotient-linear.tri (cl less o) p)
+    where
+      low : (q : Classes less) → ltb q (cl less o) ≡ false
+      low = ind (λ q. Bool-set (ltb q (cl less o)) false) h
+
+      go : clt (cl less o) p ⊎ ((cl less o ≡ p) ⊎ clt p (cl less o)) → clt (cl less o) p ⊎ (cl less o ≡ p)
+      go (inl a) = inl a
+      go (inr (inl a)) = inr a
+      go (inr (inr a)) = absurd (clash a (low p))

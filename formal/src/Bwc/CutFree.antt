@@ -1,0 +1,73 @@
+-- bwc.md §2 の D11:(())(()) ⊢ () は Cut なしでは導けない。
+-- Free は、主部に Cut を使わない BWC の導出。副条件は普通の BWC の導出でよい(弱い制限なので、導けないことは強い主張になる)。
+from wormlab.Bwc.Basic use D6
+from wormlab.Bwc.Derivation use ◌⊢◌
+from wormlab.Bwc.Syntax use ⊤, ⟨◌⟩◌, 𝔅, ◌∈◌, ◌⋅◌
+
+pub data Free : 𝔅 → 𝔅 → Type 0 where
+  A1 : {a : 𝔅} → Free a ⊤
+  A2 : {x c : 𝔅} → Free (⟨ x ⟩ ⟨ x ⟩ c) (⟨ x ⟩ c)
+  A3< : {x y c : 𝔅} → x ⊢ ⟨ ⊤ ⟩ y → Free (⟨ x ⟩ c) (⟨ y ⟩ c)
+  A3≤ : {x y c : 𝔅} → x ⊢ y → Free (⟨ x ⟩ c) (⟨ y ⟩ c)
+  Nec : {x a b : 𝔅} → Free a b → Free (⟨ x ⟩ a) (⟨ x ⟩ b)
+  R3 : {a b x c : 𝔅} → Free a b → Free a (⟨ x ⟩ c)
+      → ((y : 𝔅) → y ∈ b → y ⊢ ⟨ ⊤ ⟩ x) → Free a (b ⋅ ⟨ x ⟩ c)
+
+pub free-sound : {a b : 𝔅} → Free a b → a ⊢ b
+free-sound A1 = ◌⊢◌.A1
+free-sound A2 = ◌⊢◌.A2
+free-sound (A3< h) = ◌⊢◌.A3< h
+free-sound (A3≤ h) = ◌⊢◌.A3≤ h
+free-sound (Nec d) = ◌⊢◌.Nec (free-sound d)
+free-sound (R3 d e h) = ◌⊢◌.R3 (free-sound d) (free-sound e) h
+
+-- a = (x)(z)c で x ≠ ⊤、b = ()
+abbrev NonEmpty : 𝔅 → Type 0
+NonEmpty ⊤ = ⊥
+NonEmpty (⟨ x ⟩ c) = Unit {0}
+
+abbrev Lhs : 𝔅 → Type 0
+Lhs ⊤ = ⊥
+Lhs (⟨ x ⟩ c) = NonEmpty x × NonEmpty c
+
+abbrev Rhs : 𝔅 → Type 0
+Rhs ⊤ = ⊥
+Rhs (⟨ ⊤ ⟩ ⊤) = Unit {0}
+Rhs (⟨ ⊤ ⟩ ⟨ y ⟩ c) = ⊥
+Rhs (⟨ ⟨ y ⟩ z ⟩ c) = ⊥
+
+-- 右辺が b(x)c = () なら b = ⊤ で (x)c = ()
+last : (b x c : 𝔅) → Rhs (b ⋅ ⟨ x ⟩ c) → Rhs (⟨ x ⟩ c)
+last ⊤ x c r = r
+last (⟨ ⊤ ⟩ ⊤) x c r = absurd r
+last (⟨ ⊤ ⟩ ⟨ z ⟩ b) x c r = absurd r
+last (⟨ ⟨ y ⟩ z ⟩ b) x c r = absurd r
+
+tail-empty : (y c : 𝔅) → Rhs (⟨ y ⟩ c) → ¬ (NonEmpty c)
+tail-empty ⊤ ⊤ r n = n
+tail-empty ⊤ (⟨ z ⟩ c) r n = r
+tail-empty (⟨ y ⟩ z) c r n = r
+
+head-empty : (y c : 𝔅) → Rhs (⟨ y ⟩ c) → ¬ (NonEmpty y)
+head-empty ⊤ c r n = n
+head-empty (⟨ y ⟩ z) c r n = r
+
+no-free : {a b : 𝔅} → Free a b → Lhs a → Rhs b → ⊥
+no-free A1 l r = r
+no-free (A2 {x} {c}) l r = head-empty x c r l.0
+no-free (A3< {x} {y} {c} h) l r = tail-empty y c r l.1
+no-free (A3≤ {x} {y} {c} h) l r = tail-empty y c r l.1
+no-free (Nec {x} {a} {b} d) l r = head-empty x b r l.0
+no-free (R3 {a} {b} {x} {c} d e h) l r = no-free e l (last b x c r)
+
+-- 一般の形:文字 (y)d ≠ ⊤ のあとが ⊤ でない語からは、() は Cut なしで導けない
+pub needs-cut : (y d z e : 𝔅) → ¬ (Free (⟨ ⟨ y ⟩ d ⟩ ⟨ z ⟩ e) (⟨ ⊤ ⟩ ⊤))
+needs-cut y d z e f = no-free f (tt, tt) tt
+
+-- D11
+pub D11 : ¬ (Free (⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⊤) (⟨ ⊤ ⟩ ⊤))
+D11 f = no-free f (tt, tt) tt
+
+-- Cut があれば導ける(D6 の例)
+pub D11-with-cut : ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⊤ ⊢ ⟨ ⊤ ⟩ ⊤
+D11-with-cut = D6 (⟨ ⊤ ⟩ ⊤) (⟨ ⟨ ⊤ ⟩ ⊤ ⟩ ⊤)

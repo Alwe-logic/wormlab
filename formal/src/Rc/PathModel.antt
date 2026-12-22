@@ -1,0 +1,186 @@
+-- worm a = a_1 … a_k のモデル M(a)。点は根 root と各文字の位置(1 … k)。
+-- m ≤ x は「m < x または m = x」。位置 i, j の間の関係は、
+--   i < j なら「i < l ≤ j の文字がみな m 以上」、j ≤ i なら「j ≤ l ≤ i の文字がみな m より大きい」。
+-- 根から j へは「l ≤ j の文字がみな m 以上」で、根へ入る辺はない。
+-- 添字の計算を避けるため、位置を worm の構造で表し、関係も再帰で定める。
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, ◌≡◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Kripke use Forces, Frame, IsRC, Valuation
+from wormlab.Wc.Syntax use Worm, spf
+
+-- 文字の位置
+pub data Pos {Λ : Type 0} : Worm Λ → Type 0 where
+  here : {x : Λ} {a : Worm Λ} → Pos (x ∷ a)
+  there : {x : Λ} {a : Worm Λ} → Pos a → Pos (x ∷ a)
+
+-- 先頭から位置 i までの文字がみな m 以上
+abbrev pub Down : {Λ : Type 0} (lt : Λ → Λ → Type 0) (m : Λ) (a : Worm Λ) → Pos a → Type 0
+Down lt m [] i = elim i [ ]
+Down lt m (x ∷ a) here = lt m x ⊎ (m ≡ x)
+Down lt m (x ∷ a) (there i) = (lt m x ⊎ (m ≡ x)) × Down lt m a i
+
+-- 先頭から位置 i までの文字がみな m より大きい
+abbrev pub Up : {Λ : Type 0} (lt : Λ → Λ → Type 0) (m : Λ) (a : Worm Λ) → Pos a → Type 0
+Up lt m [] i = elim i [ ]
+Up lt m (x ∷ a) here = lt m x
+Up lt m (x ∷ a) (there i) = lt m x × Up lt m a i
+
+-- 位置の間の関係 R_m
+abbrev pub Step : {Λ : Type 0} (lt : Λ → Λ → Type 0) (m : Λ) (a : Worm Λ) → Pos a → Pos a → Type 0
+Step lt m [] i j = elim i [ ]
+Step lt m (x ∷ a) here here = lt m x
+Step lt m (x ∷ a) here (there j) = Down lt m a j
+Step lt m (x ∷ a) (there i) here = lt m x × Up lt m a i
+Step lt m (x ∷ a) (there i) (there j) = Step lt m a i j
+
+pub data World {Λ : Type 0} (a : Worm Λ) : Type 0 where
+  root : World a
+  at : Pos a → World a
+
+abbrev pub Arrow :
+    {Λ : Type 0} (lt : Λ → Λ → Type 0) (a : Worm Λ) (m : Λ) → World a → World a → Type 0
+Arrow lt a m x root = ⊥
+Arrow lt a m root (at j) = Down lt m a j
+Arrow lt a m (at i) (at j) = Step lt m a i j
+
+abbrev pub model : {Λ : Type 0} (lt : Λ → Λ → Type 0) → Worm Λ → Frame Λ
+model lt a = record { World = World a; Rel = Arrow lt a }
+
+-- M(a) は RC-フレーム
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (o : IsLinear lt) where
+  lt-le : (m n x : Λ) → lt m n → lt n x ⊎ (n ≡ x) → lt m x
+  lt-le m n x p (inl q) = o.trans m n x p q
+  lt-le m n x p (inr q) = subst (λ y. lt m y) q p
+
+  up-down : (m : Λ) (a : Worm Λ) (i : Pos a) → Up lt m a i → Down lt m a i
+  up-down m [] i p = elim i [ ]
+  up-down m (x ∷ a) here p = inl p
+  up-down m (x ∷ a) (there i) p = (inl p.0, up-down m a i p.1)
+
+  -- m < n なら、n 以上は m より大きい
+  down-up : (m n : Λ) → lt m n → (a : Worm Λ) (i : Pos a) → Down lt n a i → Up lt m a i
+  down-up m n q [] i p = elim i [ ]
+  down-up m n q (x ∷ a) here p = lt-le m n x q p
+  down-up m n q (x ∷ a) (there i) p = (lt-le m n x q p.0, down-up m n q a i p.1)
+
+  down-step : (m : Λ) (a : Worm Λ) (j k : Pos a) → Down lt m a j → Step lt m a j k → Down lt m a k
+  down-step m [] j k p q = elim j [ ]
+  down-step m (x ∷ a) here here p q = p
+  down-step m (x ∷ a) here (there k) p q = (p, q)
+  down-step m (x ∷ a) (there j) here p q = p.0
+  down-step m (x ∷ a) (there j) (there k) p q = (p.0, down-step m a j k p.1 q)
+
+  up-to-step : (m : Λ) (a : Worm Λ) (i k : Pos a) → Up lt m a i → Down lt m a k → Step lt m a i k
+  up-to-step m [] i k p q = elim i [ ]
+  up-to-step m (x ∷ a) here here p q = p
+  up-to-step m (x ∷ a) here (there k) p q = q.1
+  up-to-step m (x ∷ a) (there i) here p q = p
+  up-to-step m (x ∷ a) (there i) (there k) p q = up-to-step m a i k p.1 q.1
+
+  step-up : (m : Λ) (a : Worm Λ) (i j : Pos a) → Step lt m a i j → Up lt m a j → Up lt m a i
+  step-up m [] i j p q = elim i [ ]
+  step-up m (x ∷ a) here here p q = p
+  step-up m (x ∷ a) here (there j) p q = q.0
+  step-up m (x ∷ a) (there i) here p q = p
+  step-up m (x ∷ a) (there i) (there j) p q = (q.0, step-up m a i j p q.1)
+
+  up-along :
+      (m n : Λ) → lt m n → (a : Worm Λ) (i j : Pos a) → Step lt n a i j → Up lt m a i → Up lt m a j
+  up-along m n l [] i j p q = elim i [ ]
+  up-along m n l (x ∷ a) here here p q = q
+  up-along m n l (x ∷ a) here (there j) p q = (q, down-up m n l a j p)
+  up-along m n l (x ∷ a) (there i) here p q = q.0
+  up-along m n l (x ∷ a) (there i) (there j) p q = (q.0, up-along m n l a i j p q.1)
+
+  step-trans :
+      (m : Λ) (a : Worm Λ) (i j k : Pos a) → Step lt m a i j → Step lt m a j k → Step lt m a i k
+  step-trans m [] i j k p q = elim i [ ]
+  step-trans m (x ∷ a) here here k p q = q
+  step-trans m (x ∷ a) here (there j) here p q = q.0
+  step-trans m (x ∷ a) here (there j) (there k) p q = down-step m a j k p q
+  step-trans m (x ∷ a) (there i) here here p q = p
+  step-trans m (x ∷ a) (there i) here (there k) p q = up-to-step m a i k p.1 q
+  step-trans m (x ∷ a) (there i) (there j) here p q = (q.0, step-up m a i j p q.1)
+  step-trans m (x ∷ a) (there i) (there j) (there k) p q = step-trans m a i j k p q
+
+  step-mono : (m n : Λ) → lt m n → (a : Worm Λ) (i j : Pos a) → Step lt n a i j → Step lt m a i j
+  step-mono m n l [] i j p = elim i [ ]
+  step-mono m n l (x ∷ a) here here p = o.trans m n x l p
+  step-mono m n l (x ∷ a) here (there j) p = up-down m a j (down-up m n l a j p)
+  step-mono m n l (x ∷ a) (there i) here p =
+      (o.trans m n x l p.0, down-up m n l a i (up-down n a i p.1))
+  step-mono m n l (x ∷ a) (there i) (there j) p = step-mono m n l a i j p
+
+  step-j : (m n : Λ)
+      → lt m n
+      → (a : Worm Λ) (i j k : Pos a) → Step lt n a i j
+      → Step lt m a i k
+      → Step lt m a j k
+  step-j m n l [] i j k p q = elim i [ ]
+  step-j m n l (x ∷ a) here here k p q = q
+  step-j m n l (x ∷ a) here (there j) here p q = (q, down-up m n l a j p)
+  step-j m n l (x ∷ a) here (there j) (there k) p q = up-to-step m a j k (down-up m n l a j p) q
+  step-j m n l (x ∷ a) (there i) here here p q = q.0
+  step-j m n l (x ∷ a) (there i) here (there k) p q =
+      down-step m a i k (up-down m a i (down-up m n l a i (up-down n a i p.1))) q
+  step-j m n l (x ∷ a) (there i) (there j) here p q = (q.0, up-along m n l a i j p q.1)
+  step-j m n l (x ∷ a) (there i) (there j) (there k) p q = step-j m n l a i j k p q
+
+  arrow-trans : (a : Worm Λ) (m : Λ) (x y z : World a)
+      → Arrow lt a m x y
+      → Arrow lt a m y z
+      → Arrow lt a m x z
+  arrow-trans a m x y root p q = q
+  arrow-trans a m x root (at k) p q = absurd p
+  arrow-trans a m root (at j) (at k) p q = down-step m a j k p q
+  arrow-trans a m (at i) (at j) (at k) p q = step-trans m a i j k p q
+
+  arrow-mono : (a : Worm Λ) (m n : Λ) (x y : World a) → lt m n → Arrow lt a n x y → Arrow lt a m x y
+  arrow-mono a m n x root l p = p
+  arrow-mono a m n root (at j) l p = up-down m a j (down-up m n l a j p)
+  arrow-mono a m n (at i) (at j) l p = step-mono m n l a i j p
+
+  arrow-j : (a : Worm Λ) (m n : Λ) (x y z : World a)
+      → lt m n
+      → Arrow lt a n x y
+      → Arrow lt a m x z
+      → Arrow lt a m y z
+  arrow-j a m n x y root l p q = q
+  arrow-j a m n x root (at k) l p q = absurd p
+  arrow-j a m n root (at j) (at k) l p q = up-to-step m a j k (down-up m n l a j p) q
+  arrow-j a m n (at i) (at j) (at k) l p q = step-j m n l a i j k p q
+
+  pub model-rc : (a : Worm Λ) → IsRC lt (model lt a)
+  model-rc a = record { trans = arrow-trans a; mono = arrow-mono a; j = arrow-j a }
+
+-- 関係を保つ写像で worm の真理は移る
+hom : {Λ : Type 0} (F G : Frame Λ) (V : Valuation F) (W : Valuation G) (f : F.World → G.World)
+    → ((n : Λ) (x y : F.World) → F.Rel n x y → G.Rel n (f x) (f y))
+    → (b : Worm Λ) (x : F.World) → Forces F V x (spf b)
+    → Forces G W (f x) (spf b)
+hom F G V W f h [] x s = tt
+hom F G V W f h (n ∷ b) x s = (f s.0, h n x s.0 s.1, hom F G V W f h b s.0 s.2)
+
+-- M(a) は M(x ∷ a) の根以外の部分に写る(根は最初の文字の位置へ)
+shift : {Λ : Type 0} (x : Λ) (a : Worm Λ) → World a → World (x ∷ a)
+shift x a root = at here
+shift x a (at i) = at (there i)
+
+shift-hom : {Λ : Type 0} (lt : Λ → Λ → Type 0) (x : Λ) (a : Worm Λ) (n : Λ) (y z : World a)
+    → Arrow lt a n y z
+    → Arrow lt (x ∷ a) n (shift x a y) (shift x a z)
+unfolding shift
+shift-hom lt x a n y root p = absurd p
+shift-hom lt x a n root (at j) p = p
+shift-hom lt x a n (at i) (at j) p = p
+
+-- 根では a が真
+pub root-forces : {Λ : Type 0} (lt : Λ → Λ → Type 0) (a : Worm Λ) (V : Valuation (model lt a))
+    → Forces (model lt a) V root (spf a)
+unfolding shift
+root-forces lt [] V = tt
+root-forces lt (x ∷ a) V = (at here, inr refl,
+    hom (model lt a) (model lt (x ∷ a)) (λ y p. V (shift x a y) p) V (shift x a) (shift-hom lt x a)
+      a root (root-forces lt a λ y p. V (shift x a y) p))

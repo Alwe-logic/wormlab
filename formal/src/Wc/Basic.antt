@@ -1,0 +1,111 @@
+-- WC の中の小さな導出と、文字の範囲の補題。[dABJ, §3](arXiv:1803.10543)の Lemma 3.3, 3.5, Cor. 3.4。
+-- 名前は wc.rs の Prover の部品(identity, prefix, suffix, lower)に合わせた。
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use subst, sym, ◌≡◌
+from wormlab.Order use IsLinear
+from wormlab.Wc.Derivation use A1, A2, A3, Cut, Nec, R3, WDer
+from wormlab.Wc.Syntax use Worm, here, there, ◌∈◌
+
+-- m ≤ n
+abbrev pub Le : {Λ : Type 0} → (Λ → Λ → Type 0) → Λ → Λ → Type 0
+Le lt m n = lt m n ⊎ (m ≡ n)
+
+-- worm a の文字はすべて n 以上 / n より大きい
+abbrev pub Above : {Λ : Type 0} → (Λ → Λ → Type 0) → Λ → Worm Λ → Type 0
+Above {Λ} lt n a = (x : Λ) → x ∈ a → Le lt n x
+
+abbrev pub Over : {Λ : Type 0} → (Λ → Λ → Type 0) → Λ → Worm Λ → Type 0
+Over {Λ} lt n a = (x : Λ) → x ∈ a → lt n x
+
+pub in-left : {Λ : Type 0} {x : Λ} {a : Worm Λ} (b : Worm Λ) → x ∈ a → x ∈ a ++ b
+in-left b here = here
+in-left b (there m) = there (in-left b m)
+
+pub in-right : {Λ : Type 0} {x : Λ} (a : Worm Λ) {b : Worm Λ} → x ∈ b → x ∈ a ++ b
+in-right [] m = m
+in-right (y ∷ a) m = there (in-right a m)
+
+pub in-split : {Λ : Type 0} {x : Λ} (a : Worm Λ) {b : Worm Λ} → x ∈ a ++ b → (x ∈ a) ⊎ (x ∈ b)
+in-split [] m = inr m
+in-split (y ∷ a) here = inl here
+in-split (y ∷ a) (there m) = elim (in-split a m) [ inl p ↦ inl (there p) | inr p ↦ inr p ]
+
+-- 先頭の文字と残りの文字で成り立てば、全体で成り立つ
+pub each : {Λ : Type 0} (P : Λ → Type 0) {x : Λ} {a : Worm Λ}
+    → P x
+    → ((y : Λ) → y ∈ a → P y)
+    → (y : Λ) → y ∈ x ∷ a
+    → P y
+each P p q y here = p
+each P p q y (there m) = q y m
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} where
+  -- Cor. 3.4
+  pub refl⊢ : (a : Worm Λ) → WDer lt a a
+  refl⊢ [] = A1
+  refl⊢ (n ∷ a) = Nec (refl⊢ a)
+
+  -- Lemma 3.3
+  pub prefix : (a b : Worm Λ) → WDer lt (a ++ b) a
+  prefix [] b = A1
+  prefix (n ∷ a) b = Nec (prefix a b)
+
+  pub congr : (c : Worm Λ) {a b : Worm Λ} → WDer lt a b → WDer lt (c ++ a) (c ++ b)
+  congr [] d = d
+  congr (n ∷ c) d = Nec (congr c d)
+
+  pub lower : {m n : Λ} (a : Worm Λ) → Le lt m n → WDer lt (n ∷ a) (m ∷ a)
+  lower a (inl p) = A3 p
+  lower {m} a (inr e) = subst (λ k. WDer lt (k ∷ a) (m ∷ a)) e (refl⊢ (m ∷ a))
+
+  -- Lemma 3.5:h の文字がすべて n 以上なら h n c ⊢ n c
+  pub suffix : (h : Worm Λ) {n : Λ} (c : Worm Λ) → Above lt n h → WDer lt (h ++ (n ∷ c)) (n ∷ c)
+  suffix [] {n} c p = refl⊢ (n ∷ c)
+  suffix (x ∷ h) {n} c p =
+      Cut (Nec (suffix h c λ y m. p y (there m))) (Cut (lower (n ∷ c) (p x here)) A2)
+
+  -- a ⊢ m b, b ⊢ n c, m ≤ n なら a ⊢ m c(◁ の推移)
+  pub absorb : {m : Λ} {a b c : Worm Λ} → WDer lt a (m ∷ b) → WDer lt b (m ∷ c) → WDer lt a (m ∷ c)
+  absorb d e = Cut d (Cut (Nec e) A2)
+
+  abbrev NonEmpty : Worm Λ → Type 0
+  NonEmpty [] = ⊥
+  NonEmpty (n ∷ a) = Unit {0}
+
+  nonempty-tail : (b : Worm Λ) {n : Λ} {c : Worm Λ} → NonEmpty (b ++ (n ∷ c))
+  nonempty-tail [] = tt
+  nonempty-tail (x ∷ b) = tt
+
+  nonempty : {a b : Worm Λ} → WDer lt a b → NonEmpty b → NonEmpty a
+  nonempty A1 n = absurd n
+  nonempty A2 n = tt
+  nonempty (A3 p) n = tt
+  nonempty (Cut d e) n = nonempty d (nonempty e n)
+  nonempty (Nec d) n = tt
+  nonempty (R3 d e h) n = nonempty e tt
+
+  -- ⊤ からは ⊤ しか出ない
+  pub ⊤⊬ : {n : Λ} {a : Worm Λ} → ¬ (WDer lt [] (n ∷ a))
+  ⊤⊬ d = nonempty d tt
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  pub lt-le : {l m n : Λ} → lt l m → Le lt m n → lt l n
+  lt-le {l} {m} {n} p (inl q) = L.trans l m n p q
+  lt-le {l} p (inr e) = subst (λ k. lt l k) e p
+
+  pub le-lt : {l m n : Λ} → Le lt l m → lt m n → lt l n
+  le-lt {l} {m} {n} (inl p) q = L.trans l m n p q
+  le-lt {n} (inr e) q = subst (λ k. lt k n) (sym e) q
+
+  pub le-le : {l m n : Λ} → Le lt l m → Le lt m n → Le lt l n
+  le-le p (inl q) = inl (le-lt p q)
+  le-le {l} p (inr e) = subst (λ k. Le lt l k) e p
+
+  -- 比べると、下か、以上か
+  pub lt-or-le : (m n : Λ) → lt m n ⊎ Le lt n m
+  lt-or-le m n = elim (L.tri m n) [
+    | inl p ↦ inl p
+    | inr (inl e) ↦ inr (inr (sym e))
+    | inr (inr p) ↦ inr (inl p)
+  ]

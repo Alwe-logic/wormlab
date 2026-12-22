@@ -1,0 +1,479 @@
+-- RC_BIω の「成り立つ」側の証明書:A が真の点から出発して、点と辺を書き足し、根で B が真になることを示す記録。
+-- wormlab の M_A([PL, Def 3.9])の閉包のうち、B を示すのに使う部分だけを並べたものに当たる。
+-- 検査に通れば、完全性(Bi.Complete)から A ⊢ B。
+from std.Bool use Bool, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Nat use suc, zero, ℕ
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌
+from wormlab.Bi.Kripke use IsBI, grow
+from wormlab.Bi.Syntax use Below, Mod, Push, Rank, dia, down, fin, nabla, one, rk, two, ω
+from wormlab.Cert use Ok, Ok?, and-left, and-right, get, get-ok
+from wormlab.Rc.Check use eqn, eqn-sound, ltn, ltn-sound
+from wormlab.Rc.Kripke use Forces, Frame, Valuation
+from wormlab.Rc.Syntax use atom, ⊤, ⟨◌⟩◌, Spf, ◌⋏◌
+
+-- 等しさと条件の判定
+abbrev pub eqr : Rank → Rank → Bool
+eqr (fin m) (fin n) = eqn m n
+eqr (fin m) ω = false
+eqr ω (fin n) = false
+eqr ω ω = true
+
+eqr-sound : (r s : Rank) → eqr r s ≡ true → r ≡ s
+eqr-sound (fin m) (fin n) p = ap fin (eqn-sound m n p)
+eqr-sound (fin m) ω p = absurd (false≢true p)
+eqr-sound ω (fin n) p = absurd (false≢true p)
+eqr-sound ω ω p = refl
+
+abbrev pub eqm : Mod → Mod → Bool
+eqm (dia (one r)) (dia (one s)) = eqr r s
+eqm (dia (two m)) (dia (two n)) = eqn m n
+eqm down down = true
+eqm nabla nabla = true
+eqm _ _ = false
+
+pub eqm-sound : (m k : Mod) → eqm m k ≡ true → m ≡ k
+eqm-sound (dia (one r)) (dia (one s)) p = ap (λ t. dia (one t)) (eqr-sound r s p)
+eqm-sound (dia (two m)) (dia (two n)) p = ap (λ t. dia (two t)) (eqn-sound m n p)
+eqm-sound down down p = refl
+eqm-sound nabla nabla p = refl
+eqm-sound _ _ p = absurd (false≢true p)
+
+abbrev pub eqf : Spf Mod → Spf Mod → Bool
+eqf ⊤ ⊤ = true
+eqf (atom p) (atom q) = eqn p q
+eqf (a ⋏ b) (c ⋏ d) = eqf a c && eqf b d
+eqf (⟨ m ⟩ a) (⟨ n ⟩ b) = eqm m n && eqf a b
+eqf _ _ = false
+
+pub eqf-sound : (a b : Spf Mod) → eqf a b ≡ true → a ≡ b
+eqf-sound ⊤ ⊤ p = refl
+eqf-sound (atom p) (atom q) e = ap atom (eqn-sound p q e)
+eqf-sound (a ⋏ b) (c ⋏ d) p =
+    ap₂ ◌⋏◌ (eqf-sound a c (and-left (eqf a c) (eqf b d) p)) (eqf-sound b d (and-right (eqf a c) (eqf b d) p))
+eqf-sound (⟨ m ⟩ a) (⟨ n ⟩ b) p =
+    ap₂ ⟨◌⟩◌ (eqm-sound m n (and-left (eqm m n) (eqf a b) p)) (eqf-sound a b (and-right (eqm m n) (eqf a b) p))
+eqf-sound _ _ p = absurd (false≢true p)
+
+abbrev pub push? : Rank → Rank → Bool
+push? (fin m) (fin n) = ltn m n
+push? (fin m) ω = true
+push? ω (fin n) = false
+push? ω ω = true
+
+push-sound : (s r : Rank) → push? s r ≡ true → Push s r
+push-sound (fin m) (fin n) p = ltn-sound m n p
+push-sound (fin m) ω p = tt
+push-sound ω (fin n) p = absurd (false≢true p)
+push-sound ω ω p = tt
+
+abbrev pub below? : Rank → Rank → Bool
+below? (fin m) (fin n) = ltn m n
+below? (fin m) ω = true
+below? ω r = false
+
+below-sound : (s r : Rank) → below? s r ≡ true → Below s r
+below-sound (fin m) (fin n) p = ltn-sound m n p
+below-sound (fin m) ω p = tt
+below-sound ω r p = absurd (false≢true p)
+
+-- 点についての主張。点は番号
+pub data Fact : Type 0 where
+  edge : ℕ → Mod → ℕ → Fact                -- x R_m y
+  holds : ℕ → Spf Mod → Fact               -- x ⊩ A
+  twin : ℕ → ℕ → Fact                      -- y の後続はすべて c の後続(y で真の変数は c でも真)
+
+pub data Line : Type 0 where
+  andl andr : ℕ → Line                     -- x ⊩ A ∧ B から
+  andi : ℕ → ℕ → Line
+  topp : ℕ → Line                          -- x ⊩ ⊤
+  dia-i : ℕ → ℕ → Line                     -- x R_m y と y ⊩ A から x ⊩ ⟨m⟩A
+  same : ℕ → Line                          -- I.3:x R∇ x
+  weak : Mod → ℕ → Line                    -- I:弱い関係へ
+  comp : ℕ → ℕ → Line                      -- II:合成
+  side : ℕ → ℕ → Line                      -- III.1
+  sink : ℕ → ℕ → Line                      -- III.2
+  loop : ℕ → Line                          -- R² の行き先の R¹_ω ループ
+  move copyf : ℕ → ℕ → Line                -- twin で辺・式を移す
+  opn zero-p copy : ℕ → ℕ → Line          -- 新しい点:⟨m⟩A の証人、IV.1、IV.3
+  mid : ℕ → ℕ → ℕ → Line                   -- IV.2
+
+pub data Res : Type 0 where
+  bad : Res
+  add : Fact → Res
+  make : ℕ → List Fact → Res               -- 新しい点 p を足す
+
+abbrev pub when : Bool → Res → Res
+when true r = r
+when false r = bad
+
+abbrev pub do-andl : Option Fact → Res
+do-andl (some (holds x (A ⋏ B))) = add (holds x A)
+do-andl _ = bad
+
+abbrev pub do-andr : Option Fact → Res
+do-andr (some (holds x (A ⋏ B))) = add (holds x B)
+do-andr _ = bad
+
+abbrev pub do-andi : Option Fact → Option Fact → Res
+do-andi (some (holds x A)) (some (holds y B)) = when (eqn y x) (add (holds x (A ⋏ B)))
+do-andi _ _ = bad
+
+abbrev pub do-dia : Option Fact → Option Fact → Res
+do-dia (some (edge x m y)) (some (holds z A)) = when (eqn z y) (add (holds x (⟨ m ⟩ A)))
+do-dia _ _ = bad
+
+abbrev pub do-weak : Mod → Option Fact → Res
+do-weak (dia (one s)) (some (edge x (dia (one r)) y)) = when (below? s r) (add (edge x (dia (one s)) y))
+do-weak (dia (one s)) (some (edge x (dia (two n)) y)) = when (eqr (rk (two n)) s) (add (edge x (dia (one s)) y))
+do-weak (dia (two m)) (some (edge x (dia (two n)) y)) = when (ltn m n) (add (edge x (dia (two m)) y))
+do-weak nabla (some (edge x (dia (one r)) y)) = add (edge x nabla y)
+do-weak nabla (some (edge x down y)) = add (edge x nabla y)
+do-weak _ _ = bad
+
+abbrev pub do-comp : Option Fact → Option Fact → Res
+do-comp (some (edge x (dia a) y)) (some (edge y' (dia b) z)) =
+    when (eqn y' y && eqr (rk a) (rk b)) (add (edge x (dia b) z))
+do-comp (some (edge x nabla y)) (some (edge y' nabla z)) = when (eqn y' y) (add (edge x nabla z))
+do-comp (some (edge x nabla y)) (some (edge y' (dia (one r)) z)) = when (eqn y' y) (add (edge x (dia (one (fin zero))) z))
+do-comp (some (edge x (dia (one r)) y)) (some (edge y' nabla z)) = when (eqn y' y) (add (edge x (dia (one (fin zero))) z))
+do-comp (some (edge x down y)) (some (edge y' nabla z)) = when (eqn y' y) (add (edge x down z))
+do-comp _ _ = bad
+
+abbrev pub do-side : Option Fact → Option Fact → Res
+do-side (some (edge x (dia a) y)) (some (edge x' (dia b) z)) =
+    when (eqn x' x && push? (rk b) (rk a)) (add (edge y (dia b) z))
+do-side _ _ = bad
+
+abbrev pub do-sink : Option Fact → Option Fact → Res
+do-sink (some (edge x (dia (two n)) y)) (some (edge x' (dia b) z)) = when (eqn x' x) (add (edge y down z))
+do-sink _ _ = bad
+
+abbrev pub do-loop : Option Fact → Res
+do-loop (some (edge x (dia (two n)) y)) = add (edge y (dia (one ω)) y)
+do-loop _ = bad
+
+abbrev pub do-move : Option Fact → Option Fact → Res
+do-move (some (twin y c)) (some (edge y' m z)) = when (eqn y' y) (add (edge c m z))
+do-move _ _ = bad
+
+abbrev pub do-copyf : Option Fact → Option Fact → Res
+do-copyf (some (twin y c)) (some (holds y' A)) = when (eqn y' y) (add (holds c A))
+do-copyf _ _ = bad
+
+abbrev pub do-open : ℕ → Option Fact → Res
+do-open p (some (holds x (⟨ m ⟩ A))) = make p (edge x m p ∷ holds p A ∷ [])
+do-open p _ = bad
+
+abbrev pub do-zero : ℕ → Option Fact → Res
+do-zero p (some (edge x down y)) = make p (edge x (dia (one ω)) p ∷ [])
+do-zero p _ = bad
+
+abbrev pub do-copy : ℕ → Option Fact → Res
+do-copy p (some (edge x (dia (two n)) y)) = make p (edge x nabla p ∷ edge p down x ∷ twin y p ∷ [])
+do-copy p _ = bad
+
+abbrev pub do-mid : ℕ → Option Fact → Option Fact → Res
+do-mid p (some (edge x down y)) (some (edge y' (dia (one r)) z)) =
+    when (eqn y' y) (make p (edge x (dia (one ω)) p ∷ edge p down z ∷ []))
+do-mid p _ _ = bad
+
+abbrev pub step : List Fact → Line → Res
+step e (andl i) = do-andl (get e i)
+step e (andr i) = do-andr (get e i)
+step e (andi i j) = do-andi (get e i) (get e j)
+step e (topp x) = add (holds x ⊤)
+step e (dia-i i j) = do-dia (get e i) (get e j)
+step e (same x) = add (edge x nabla x)
+step e (weak m i) = do-weak m (get e i)
+step e (comp i j) = do-comp (get e i) (get e j)
+step e (side i j) = do-side (get e i) (get e j)
+step e (sink i j) = do-sink (get e i) (get e j)
+step e (loop i) = do-loop (get e i)
+step e (move i j) = do-move (get e i) (get e j)
+step e (copyf i j) = do-copyf (get e i) (get e j)
+step e (opn p i) = do-open p (get e i)
+step e (zero-p p i) = do-zero p (get e i)
+step e (copy p i) = do-copy p (get e i)
+step e (mid p i j) = do-mid p (get e i) (get e j)
+
+-- 新しい点の番号が、これまでの主張に出てこないこと
+abbrev pub fresh1 : ℕ → Fact → Bool
+fresh1 p (edge x m y) = not (eqn x p) && not (eqn y p)
+fresh1 p (holds x A) = not (eqn x p)
+fresh1 p (twin y c) = not (eqn y p) && not (eqn c p)
+
+abbrev pub fresh : ℕ → List Fact → Bool
+fresh p [] = true
+fresh p (f ∷ e) = fresh1 p f && fresh p e
+
+abbrev pub goal : Spf Mod → List Fact → Bool
+goal B (holds zero A ∷ e) = eqf A B
+goal B _ = false
+
+abbrev pub push-all : List Fact → List Fact → List Fact
+push-all [] e = e
+push-all (f ∷ l) e = push-all l (f ∷ e)
+
+-- 点 0 は根なので、新しい点の番号は 1 以上
+abbrev pub after : Res → List Fact → (List Fact → Bool) → Bool
+after bad e k = false
+after (add f) e k = k (f ∷ e)
+after (make zero l) e k = false
+after (make (suc p) l) e k = fresh (suc p) e && k (push-all l e)
+
+abbrev pub run : Spf Mod → List Line → List Fact → Bool
+run B [] e = goal B e
+run B (l ∷ ls) e = after (step e l) e (run B ls)
+
+abbrev pub check : List Line → Spf Mod → Spf Mod → Bool
+check ls A B = run B ls (holds zero A ∷ [])
+
+-- 正しさ
+mod _ (F : Frame Mod) (V : Valuation F) (c : IsBI F V)
+    (lp : (n : ℕ) (x y : F.World) → F.Rel (dia (two n)) x y → F.Rel (dia (one ω)) y y) where
+  abbrev Sem : (ℕ → F.World) → Fact → Type 0
+  Sem ρ (edge x m y) = F.Rel m (ρ x) (ρ y)
+  Sem ρ (holds x A) = Forces F V (ρ x) A
+  Sem ρ (twin y d) = ((m : Mod) (z : F.World) → F.Rel m (ρ y) z → F.Rel m (ρ d) z) × ((p : ℕ) → V (ρ y) p → V (ρ d) p)
+
+  abbrev pick : Bool → F.World → F.World → F.World
+  pick true w v = w
+  pick false w v = v
+
+  abbrev upd : (ℕ → F.World) → ℕ → F.World → ℕ → F.World
+  upd ρ p w x = pick (eqn x p) w (ρ x)
+
+  eqn-refl : (n : ℕ) → eqn n n ≡ true
+  eqn-refl zero = refl
+  eqn-refl (suc n) = eqn-refl n
+
+  not-true : (b : Bool) → not b ≡ true → b ≡ false
+  not-true true p = absurd (false≢true p)
+  not-true false p = refl
+
+  at-new : (ρ : ℕ → F.World) (p : ℕ) (w : F.World) → w ≡ upd ρ p w p
+  at-new ρ p w = ap (λ b. pick b w (ρ p)) (sym (eqn-refl p))
+
+  at-old : (ρ : ℕ → F.World) (p : ℕ) (w : F.World) (x : ℕ) → not (eqn x p) ≡ true → ρ x ≡ upd ρ p w x
+  at-old ρ p w x h = ap (λ b. pick b w (ρ x)) (sym (not-true (eqn x p) h))
+
+  keep : (ρ : ℕ → F.World) (p : ℕ) (w : F.World) (f : Fact) → fresh1 p f ≡ true → Sem ρ f → Sem (upd ρ p w) f
+  keep ρ p w (edge x m y) h s =
+      subst (λ t. F.Rel m t (upd ρ p w y)) (at-old ρ p w x (and-left (not (eqn x p)) (not (eqn y p)) h))
+        (subst (λ t. F.Rel m (ρ x) t) (at-old ρ p w y (and-right (not (eqn x p)) (not (eqn y p)) h)) s)
+  keep ρ p w (holds x A) h s = subst (λ t. Forces F V t A) (at-old ρ p w x h) s
+  keep ρ p w (twin y d) h s =
+      subst (λ t. ((m : Mod) (z : F.World) → F.Rel m t z → F.Rel m (upd ρ p w d) z) × ((q : ℕ) → V t q → V (upd ρ p w d) q))
+        (at-old ρ p w y (and-left (not (eqn y p)) (not (eqn d p)) h))
+        (subst (λ t. ((m : Mod) (z : F.World) → F.Rel m (ρ y) z → F.Rel m t z) × ((q : ℕ) → V (ρ y) q → V t q))
+          (at-old ρ p w d (and-right (not (eqn y p)) (not (eqn d p)) h)) s)
+
+  keep-all : (ρ : ℕ → F.World) (p : ℕ) (w : F.World) (e : List Fact) → fresh p e ≡ true
+      → Ok (Sem ρ) e → Ok (Sem (upd ρ p w)) e
+  keep-all ρ p w [] h s = tt
+  keep-all ρ p w (f ∷ e) h s =
+      (keep ρ p w f (and-left (fresh1 p f) (fresh p e) h) s.0,
+        keep-all ρ p w e (and-right (fresh1 p f) (fresh p e) h) s.1)
+
+  -- 引いた行の点は新しい点と違う
+  abbrev New? : ℕ → Option Fact → Type 0
+  New? p none = Unit {0}
+  New? p (some f) = fresh1 p f ≡ true
+
+  new-get : (p : ℕ) (e : List Fact) (i : ℕ) → fresh p e ≡ true → New? p (get e i)
+  new-get p [] i h = tt
+  new-get p (f ∷ e) zero h = and-left (fresh1 p f) (fresh p e) h
+  new-get p (f ∷ e) (suc i) h = new-get p e i (and-right (fresh1 p f) (fresh p e) h)
+
+  -- 新しい点については、p が今までの主張に出てこなければ、p に当てる点がある
+  abbrev Good : (ρ : ℕ → F.World) → (ℕ → Type 0) → Res → Type 0
+  Good ρ N bad = Unit {0}
+  Good ρ N (add f) = Sem ρ f
+  Good ρ N (make p l) = N p → (w : F.World) × Ok (Sem (upd ρ p w)) l
+
+  when-ok : (ρ : ℕ → F.World) (N : ℕ → Type 0) (b : Bool) (r : Res) → (b ≡ true → Good ρ N r) → Good ρ N (when b r)
+  when-ok ρ N true r h = h refl
+  when-ok ρ N false r h = tt
+
+  mod _ (ρ : ℕ → F.World) where
+    abbrev S? : Option Fact → Type 0
+    S? = Ok? (Sem ρ)
+
+    abbrev Any : ℕ → Type 0
+    Any p = Unit {0}
+
+    -- 番号の等しい点の辺・式を移す
+    mv : {x y : ℕ} (P : F.World → Type 0) → eqn x y ≡ true → P (ρ x) → P (ρ y)
+    mv {x} {y} P h s = subst (λ n. P (ρ n)) (eqn-sound x y h) s
+
+    ok-andl : (N : ℕ → Type 0) (o : Option Fact) → S? o → Good ρ N (do-andl o)
+    ok-andl N (some (holds x (A ⋏ B))) s = s.0
+    ok-andl N _ s = tt
+
+    ok-andr : (N : ℕ → Type 0) (o : Option Fact) → S? o → Good ρ N (do-andr o)
+    ok-andr N (some (holds x (A ⋏ B))) s = s.1
+    ok-andr N _ s = tt
+
+    ok-andi : (N : ℕ → Type 0) (o q : Option Fact) → S? o → S? q → Good ρ N (do-andi o q)
+    ok-andi N (some (holds x A)) (some (holds y B)) s t =
+        when-ok ρ N (eqn y x) (add (holds x (A ⋏ B))) (λ h. (s, mv (λ w. Forces F V w B) h t))
+    ok-andi N _ _ s t = tt
+
+    ok-dia : (N : ℕ → Type 0) (o q : Option Fact) → S? o → S? q → Good ρ N (do-dia o q)
+    ok-dia N (some (edge x m y)) (some (holds z A)) s t =
+        when-ok ρ N (eqn z y) (add (holds x (⟨ m ⟩ A))) (λ h. (ρ y, s, mv (λ w. Forces F V w A) h t))
+    ok-dia N _ _ s t = tt
+
+    ok-weak : (N : ℕ → Type 0) (m : Mod) (o : Option Fact) → S? o → Good ρ N (do-weak m o)
+    ok-weak N (dia (one s)) (some (edge x (dia (one r)) y)) g =
+        when-ok ρ N (below? s r) (add (edge x (dia (one s)) y)) (λ h. c.base.i1a r s (ρ x) (ρ y) (below-sound s r h) g)
+    ok-weak N (dia (one s)) (some (edge x (dia (two n)) y)) g =
+        when-ok ρ N (eqr (rk (two n)) s) (add (edge x (dia (one s)) y))
+          (λ h. subst (λ t. F.Rel (dia (one t)) (ρ x) (ρ y)) (eqr-sound (rk (two n)) s h) (c.base.i2 n (ρ x) (ρ y) g))
+    ok-weak N (dia (two m)) (some (edge x (dia (two n)) y)) g =
+        when-ok ρ N (ltn m n) (add (edge x (dia (two m)) y)) (λ h. c.base.i1b m n (ρ x) (ρ y) (ltn-sound m n h) g)
+    ok-weak N nabla (some (edge x (dia (one r)) y)) g = c.base.i4 r (ρ x) (ρ y) g
+    ok-weak N nabla (some (edge x down y)) g = c.base.i5 (ρ x) (ρ y) g
+    ok-weak N _ _ g = tt
+
+    ok-comp : (N : ℕ → Type 0) (o q : Option Fact) → S? o → S? q → Good ρ N (do-comp o q)
+    ok-comp N (some (edge x (dia a) y)) (some (edge y' (dia b) z)) s t =
+        when-ok ρ N (eqn y' y && eqr (rk a) (rk b)) (add (edge x (dia b) z))
+          (λ h. c.base.ii1 a b (ρ x) (ρ y) (ρ z)
+            (eqr-sound (rk a) (rk b) (and-right (eqn y' y) (eqr (rk a) (rk b)) h)) s
+            (mv (λ w. F.Rel (dia b) w (ρ z)) (and-left (eqn y' y) (eqr (rk a) (rk b)) h) t))
+    ok-comp N (some (edge x nabla y)) (some (edge y' nabla z)) s t =
+        when-ok ρ N (eqn y' y) (add (edge x nabla z))
+          (λ h. c.base.ii2 (ρ x) (ρ y) (ρ z) s (mv (λ w. F.Rel nabla w (ρ z)) h t))
+    ok-comp N (some (edge x nabla y)) (some (edge y' (dia (one r)) z)) s t =
+        when-ok ρ N (eqn y' y) (add (edge x (dia (one (fin zero))) z))
+          (λ h. c.base.ii3 r (ρ x) (ρ y) (ρ z) s (mv (λ w. F.Rel (dia (one r)) w (ρ z)) h t))
+    ok-comp N (some (edge x (dia (one r)) y)) (some (edge y' nabla z)) s t =
+        when-ok ρ N (eqn y' y) (add (edge x (dia (one (fin zero))) z))
+          (λ h. c.base.ii4 r (ρ x) (ρ y) (ρ z) s (mv (λ w. F.Rel nabla w (ρ z)) h t))
+    ok-comp N (some (edge x down y)) (some (edge y' nabla z)) s t =
+        when-ok ρ N (eqn y' y) (add (edge x down z))
+          (λ h. c.base.ii5 (ρ x) (ρ y) (ρ z) s (mv (λ w. F.Rel nabla w (ρ z)) h t))
+    ok-comp N _ _ s t = tt
+
+    ok-side : (N : ℕ → Type 0) (o q : Option Fact) → S? o → S? q → Good ρ N (do-side o q)
+    ok-side N (some (edge x (dia a) y)) (some (edge x' (dia b) z)) s t =
+        when-ok ρ N (eqn x' x && push? (rk b) (rk a)) (add (edge y (dia b) z))
+          (λ h. c.base.iii1 a b (ρ x) (ρ y) (ρ z)
+            (push-sound (rk b) (rk a) (and-right (eqn x' x) (push? (rk b) (rk a)) h)) s
+            (mv (λ w. F.Rel (dia b) w (ρ z)) (and-left (eqn x' x) (push? (rk b) (rk a)) h) t))
+    ok-side N _ _ s t = tt
+
+    ok-sink : (N : ℕ → Type 0) (o q : Option Fact) → S? o → S? q → Good ρ N (do-sink o q)
+    ok-sink N (some (edge x (dia (two n)) y)) (some (edge x' (dia b) z)) s t =
+        when-ok ρ N (eqn x' x) (add (edge y down z))
+          (λ h. c.base.iii2 n b (ρ x) (ρ y) (ρ z) s (mv (λ w. F.Rel (dia b) w (ρ z)) h t))
+    ok-sink N _ _ s t = tt
+
+    ok-loop : (N : ℕ → Type 0) (o : Option Fact) → S? o → Good ρ N (do-loop o)
+    ok-loop N (some (edge x (dia (two n)) y)) s = lp n (ρ x) (ρ y) s
+    ok-loop N _ s = tt
+
+    ok-move : (N : ℕ → Type 0) (o q : Option Fact) → S? o → S? q → Good ρ N (do-move o q)
+    ok-move N (some (twin y d)) (some (edge y' m z)) s t =
+        when-ok ρ N (eqn y' y) (add (edge d m z)) (λ h. s.0 m (ρ z) (mv (λ w. F.Rel m w (ρ z)) h t))
+    ok-move N _ _ s t = tt
+
+    ok-copyf : (N : ℕ → Type 0) (o q : Option Fact) → S? o → S? q → Good ρ N (do-copyf o q)
+    ok-copyf N (some (twin y d)) (some (holds y' A)) s t =
+        when-ok ρ N (eqn y' y) (add (holds d A))
+          (λ h. grow F V (ρ y) (ρ d) s.0 s.1 A (mv (λ w. Forces F V w A) h t))
+    ok-copyf N _ _ s t = tt
+
+    -- 新しい点
+    abbrev Nw : List Fact → ℕ → Type 0
+    Nw e p = fresh p e ≡ true
+
+    ok-open : (p : ℕ) (o : Option Fact) (N : ℕ → Type 0) → (N p → New? p o) → S? o → Good ρ N (do-open p o)
+    ok-open p (some (holds x (⟨ m ⟩ A))) N n s = λ k. (s.0,
+        (subst (λ t. F.Rel m t (upd ρ p s.0 p)) (at-old ρ p s.0 x (n k))
+          (subst (λ t. F.Rel m (ρ x) t) (at-new ρ p s.0) s.1),
+        (subst (λ t. Forces F V t A) (at-new ρ p s.0) s.2, tt)))
+    ok-open p _ N n s = tt
+
+    ok-zero : (p : ℕ) (o : Option Fact) (N : ℕ → Type 0) → (N p → New? p o) → S? o → Good ρ N (do-zero p o)
+    ok-zero p (some (edge x down y)) N n s = λ k.
+        let h = c.base.iv1 (ρ x) (ρ y) s in (h.0,
+        (subst (λ t. F.Rel (dia (one ω)) t (upd ρ p h.0 p)) (at-old ρ p h.0 x (and-left (not (eqn x p)) (not (eqn y p)) (n k)))
+          (subst (λ t. F.Rel (dia (one ω)) (ρ x) t) (at-new ρ p h.0) h.1), tt))
+    ok-zero p _ N n s = tt
+
+    ok-copy : (p : ℕ) (o : Option Fact) (N : ℕ → Type 0) → (N p → New? p o) → S? o → Good ρ N (do-copy p o)
+    ok-copy p (some (edge x (dia (two n)) y)) N g s = λ k.
+        let h = c.iv3 n (ρ x) (ρ y) s in
+        let ex = at-old ρ p h.0 x (and-left (not (eqn x p)) (not (eqn y p)) (g k)) in
+        let ey = at-old ρ p h.0 y (and-right (not (eqn x p)) (not (eqn y p)) (g k)) in
+        (h.0,
+        (subst (λ t. F.Rel nabla t (upd ρ p h.0 p)) ex (subst (λ t. F.Rel nabla (ρ x) t) (at-new ρ p h.0) h.1),
+        (subst (λ t. F.Rel down (upd ρ p h.0 p) t) ex (subst (λ t. F.Rel down t (ρ x)) (at-new ρ p h.0) h.2),
+        (subst (λ t. ((m : Mod) (z : F.World) → F.Rel m t z → F.Rel m (upd ρ p h.0 p) z) × ((q : ℕ) → V t q → V (upd ρ p h.0 p) q)) ey
+          (subst (λ t. ((m : Mod) (z : F.World) → F.Rel m (ρ y) z → F.Rel m t z) × ((q : ℕ) → V (ρ y) q → V t q))
+            (at-new ρ p h.0) (h.3, h.4)), tt))))
+    ok-copy p _ N g s = tt
+
+    ok-mid : (p : ℕ) (o q : Option Fact) (N : ℕ → Type 0) → (N p → New? p o) → (N p → New? p q)
+        → S? o → S? q → Good ρ N (do-mid p o q)
+    ok-mid p (some (edge x down y)) (some (edge y' (dia (one r)) z)) N g g' s t =
+        when-ok ρ N (eqn y' y) (make p (edge x (dia (one ω)) p ∷ edge p down z ∷ [])) (λ e k.
+          let h = c.base.iv2 r (ρ x) (ρ y) (ρ z) s (mv (λ w. F.Rel (dia (one r)) w (ρ z)) e t) in (h.0,
+          (subst (λ t. F.Rel (dia (one ω)) t (upd ρ p h.0 p)) (at-old ρ p h.0 x (and-left (not (eqn x p)) (not (eqn y p)) (g k)))
+            (subst (λ t. F.Rel (dia (one ω)) (ρ x) t) (at-new ρ p h.0) h.1),
+          (subst (λ t. F.Rel down (upd ρ p h.0 p) t) (at-old ρ p h.0 z (and-right (not (eqn y' p)) (not (eqn z p)) (g' k)))
+            (subst (λ t. F.Rel down t (ρ z)) (at-new ρ p h.0) h.2), tt))))
+    ok-mid p _ _ N g g' s t = tt
+
+    step-ok : (e : List Fact) (l : Line) → Ok (Sem ρ) e → Good ρ (Nw e) (step e l)
+    step-ok e (andl i) s = ok-andl (Nw e) (get e i) (get-ok (Sem ρ) e i s)
+    step-ok e (andr i) s = ok-andr (Nw e) (get e i) (get-ok (Sem ρ) e i s)
+    step-ok e (andi i j) s = ok-andi (Nw e) (get e i) (get e j) (get-ok (Sem ρ) e i s) (get-ok (Sem ρ) e j s)
+    step-ok e (topp x) s = tt
+    step-ok e (dia-i i j) s = ok-dia (Nw e) (get e i) (get e j) (get-ok (Sem ρ) e i s) (get-ok (Sem ρ) e j s)
+    step-ok e (same x) s = c.base.i3 (ρ x)
+    step-ok e (weak m i) s = ok-weak (Nw e) m (get e i) (get-ok (Sem ρ) e i s)
+    step-ok e (comp i j) s = ok-comp (Nw e) (get e i) (get e j) (get-ok (Sem ρ) e i s) (get-ok (Sem ρ) e j s)
+    step-ok e (side i j) s = ok-side (Nw e) (get e i) (get e j) (get-ok (Sem ρ) e i s) (get-ok (Sem ρ) e j s)
+    step-ok e (sink i j) s = ok-sink (Nw e) (get e i) (get e j) (get-ok (Sem ρ) e i s) (get-ok (Sem ρ) e j s)
+    step-ok e (loop i) s = ok-loop (Nw e) (get e i) (get-ok (Sem ρ) e i s)
+    step-ok e (move i j) s = ok-move (Nw e) (get e i) (get e j) (get-ok (Sem ρ) e i s) (get-ok (Sem ρ) e j s)
+    step-ok e (copyf i j) s = ok-copyf (Nw e) (get e i) (get e j) (get-ok (Sem ρ) e i s) (get-ok (Sem ρ) e j s)
+    step-ok e (opn p i) s = ok-open p (get e i) (Nw e) (new-get p e i) (get-ok (Sem ρ) e i s)
+    step-ok e (zero-p p i) s = ok-zero p (get e i) (Nw e) (new-get p e i) (get-ok (Sem ρ) e i s)
+    step-ok e (copy p i) s = ok-copy p (get e i) (Nw e) (new-get p e i) (get-ok (Sem ρ) e i s)
+    step-ok e (mid p i j) s =
+        ok-mid p (get e i) (get e j) (Nw e) (new-get p e i) (new-get p e j) (get-ok (Sem ρ) e i s) (get-ok (Sem ρ) e j s)
+
+  all-ok : (ρ : ℕ → F.World) (l e : List Fact) → Ok (Sem ρ) l → Ok (Sem ρ) e → Ok (Sem ρ) (push-all l e)
+  all-ok ρ [] e s t = t
+  all-ok ρ (f ∷ l) e s t = all-ok ρ l (f ∷ e) s.1 (s.0, t)
+
+  goal-ok : (B : Spf Mod) (ρ : ℕ → F.World) (e : List Fact) → goal B e ≡ true → Ok (Sem ρ) e → Forces F V (ρ zero) B
+  goal-ok B ρ (holds zero A ∷ e) h s = subst (Forces F V (ρ zero)) (eqf-sound A B h) s.0
+  goal-ok B ρ _ h s = absurd (false≢true h)
+
+  run-ok : (B : Spf Mod) (r : F.World) (ls : List Line) (ρ : ℕ → F.World) (e : List Fact)
+      → ρ zero ≡ r → run B ls e ≡ true → Ok (Sem ρ) e → Forces F V r B
+  run-ok B r [] ρ e q h s = subst (λ t. Forces F V t B) q (goal-ok B ρ e h s)
+  run-ok B r (l ∷ ls) ρ e q h s = next (step e l) (step-ok ρ e l s) h (run-ok B r ls)
+    where
+      next : (o : Res) → Good ρ (λ p. fresh p e ≡ true) o → after o e (run B ls) ≡ true
+          → ((ρ' : ℕ → F.World) (e' : List Fact) → ρ' zero ≡ r → run B ls e' ≡ true → Ok (Sem ρ') e' → Forces F V r B)
+          → Forces F V r B
+      next bad g h k = absurd (false≢true h)
+      next (add f) g h k = k ρ (f ∷ e) q h (g, s)
+      next (make zero l) g h k = absurd (false≢true h)
+      next (make (suc p) l) g h k =
+          let n : fresh (suc p) e ≡ true = and-left (fresh (suc p) e) (run B ls (push-all l e)) h in
+          let w = g n in
+          k (upd ρ (suc p) w.0) (push-all l e) q (and-right (fresh (suc p) e) (run B ls (push-all l e)) h)
+            (all-ok (upd ρ (suc p) w.0) l e w.1 (keep-all ρ (suc p) w.0 e n s))
+
+  -- 検査に通れば、このモデルで A ⊢ B は妥当
+  pub valid : (ls : List Line) (A B : Spf Mod) → check ls A B ≡ true → (x : F.World) → Forces F V x A → Forces F V x B
+  valid ls A B h x s = run-ok B x ls (λ n. x) (holds zero A ∷ []) refl h (s, tt)

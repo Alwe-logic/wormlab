@@ -1,0 +1,432 @@
+-- 主定理:文字が Γ₀ 未満の順序数(正規形)の worm について
+--   A ◁ B(RC で B ⊢ ⟨0⟩A) ⟺ o(A) < o(B)、A ≡ B ⟺ o(A) = o(B)
+-- 証明は、head/body の再帰([FD, Thm 3.17]、Wc.Decide)と、1 + o(H 0 B) = (1 + o(B)) + ω^{…} を並べる帰納法。
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, subst, subst₂, sym, ◌≡◌, ◌∙◌
+from wormlab.Ord.Arith use add, hyp, one, sub
+from wormlab.Ord.Laws use Ends, add-assoc, add-ends, add-mono, add-nf, add-reflect, add-zero, hyp-mono, one-exp, squeeze, squeeze-le, sub-mono, sub-reflect, sub-self
+from wormlab.Ord.Linear use irrefl, linear, lt-trans, no-zero, tri
+from wormlab.Ord.Term use Hd, Le, Lt, NF, T, V, h0, h1, h2, hd, tl
+from wormlab.Ord.Worm use Good, NoZero, after, before, glue0, good-after, good-shift, hyp-zero, in-shift, mn, mn-in, o, o-cons, o-nf, o-nil, o-zero, shift, shift-law, zero-le
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Irrefl use irreflexive
+from wormlab.Rc.Syntax use rename, ⟨◌⟩◌
+from wormlab.Rc.Transport use Occurs, transport
+from wormlab.Wc.Basic use Above, each, in-left, in-right, in-split, ⊤⊬
+from wormlab.Wc.Compare use Below, Equiv, Short, Split, Tail, body, cons, least, nil, none, parts, short-self, split
+from wormlab.Wc.Decide use BelowEq, head-body-le, head-body-lt, irr, raise, rest
+from wormlab.Wc.Derivation use WDer
+from wormlab.Wc.Syntax use Worm, here, spf, there, ◌∈◌
+from wormlab.Wc.Theorems use trichotomy, wc-iff-rc
+from wormlab.Wc.ToRc use to-rc
+
+abbrev Z : T
+Z = T.zero
+
+-- ---------------------------------------------------------------- 文字の付け替え
+
+spf-shift : (m : T) (w : Worm T) → rename (sub m) (spf w) ≡ spf (shift m w)
+spf-shift m [] = refl
+spf-shift m (x ∷ w) = ap (λ t. ⟨ sub m x ⟩ t) (spf-shift m w)
+
+rename-id : (w : Worm T) → rename (λ x. x) (spf w) ≡ spf w
+rename-id [] = refl
+rename-id (x ∷ w) = ap (λ t. ⟨ x ⟩ t) (rename-id w)
+
+letter : {x : T} (w : Worm T) → Occurs x (spf w) → x ∈ w
+letter [] p = elim p [ ]
+letter (y ∷ w) Occurs.here = here
+letter (y ∷ w) (Occurs.under p) = there (letter w p)
+
+-- 文字がすべて m 以上の正規形なら、m を引いても導出可能性は変わらない
+mod _ (m : T) (nm : NF m) where
+  abbrev pub Up : Worm T → Type 0
+  Up w = (x : T) → x ∈ w → NF x × Le m x
+
+  shift-iff : (v w : Worm T) → Up v → Up w → WDer Lt v w ↔ WDer Lt (shift m v) (shift m w)
+  shift-iff v w uv uw =
+      (λ d. (wc-iff-rc linear (shift m v) (shift m w)).1
+          (subst₂ (Der Lt) (spf-shift m v) (spf-shift m w)
+            (transport linear linear (λ x. x) (sub m) (spf v) (spf w) (λ x y i j. agree x y (at x i) (at y j))
+              (subst₂ (Der Lt) (sym (rename-id v)) (sym (rename-id w)) ((wc-iff-rc linear v w).0 d)))),
+        λ d. (wc-iff-rc linear v w).1
+          (subst₂ (Der Lt) (rename-id v) (rename-id w)
+            (transport linear linear (sub m) (λ x. x) (spf v) (spf w) (λ x y i j. swap (agree x y (at x i) (at y j)))
+              (subst₂ (Der Lt) (sym (spf-shift m v)) (sym (spf-shift m w))
+                ((wc-iff-rc linear (shift m v) (shift m w)).0 d)))))
+    where
+      at : (x : T) → Occurs x (spf v) ⊎ Occurs x (spf w) → NF x × Le m x
+      at x (inl p) = uv x (letter v p)
+      at x (inr p) = uw x (letter w p)
+      agree : (x y : T) → NF x × Le m x → NF y × Le m y → Lt x y ↔ Lt (sub m x) (sub m y)
+      agree x y p q = (sub-mono m x y nm p.0 q.0 p.1 q.1, sub-reflect m x y nm p.0 q.0 p.1 q.1)
+      swap : {A B : Type 0} → A ↔ B → B ↔ A
+      swap e = (e.1, e.0)
+
+to-rc' : (a b : Worm T) → WDer Lt a b → Der Lt (spf a) (spf b)
+to-rc' a b d = to-rc d
+
+no-loop : {n : T} {a : Worm T} → ¬ (WDer Lt a (n ∷ a))
+no-loop = irr linear to-rc' (irreflexive linear)
+
+-- ---------------------------------------------------------------- 長さ
+
+pub drop-mid : {n : ℕ} (a : Worm T) {x : T} {b : Worm T} → Short (suc n) (a ++ (x ∷ b)) → Short n (a ++ b)
+drop-mid [] (cons s) = s
+drop-mid {n = suc n} (y ∷ a) (cons s) = cons (drop-mid a s)
+drop-mid {n = zero} (y ∷ a) (cons s) = absurd (bad a s)
+  where
+    bad : (a : Worm T) {x : T} {b : Worm T} → Short zero (a ++ (x ∷ b)) → ⊥
+    bad [] s = elim s [ ]
+    bad (z ∷ a) s = elim s [ ]
+
+weaken : {n : ℕ} {a : Worm T} → Short n a → Short (suc n) a
+weaken nil = nil
+weaken (cons s) = cons (weaken s)
+
+pub drop-all : {n : ℕ} (a h : Worm T) {b : Worm T} → Short n (a ++ (h ++ b)) → Short n (a ++ b)
+drop-all [] [] s = s
+drop-all [] (x ∷ h) (cons s) = weaken (drop-all [] h s)
+drop-all (y ∷ a) h (cons s) = cons (drop-all a h s)
+
+assoc : (a b c : Worm T) → (a ++ b) ++ c ≡ a ++ (b ++ c)
+assoc [] b c = refl
+assoc (x ∷ a) b c = ap (λ t. x ∷ t) (assoc a b c)
+
+app-nil : (a : Worm T) → a ++ [] ≡ a
+app-nil [] = refl
+app-nil (x ∷ a) = ap (λ t. x ∷ t) (app-nil a)
+
+shift-app : (m : T) (a b : Worm T) → shift m (a ++ b) ≡ shift m a ++ shift m b
+shift-app m [] b = refl
+shift-app m (x ∷ a) b = ap (λ t. sub m x ∷ t) (shift-app m a b)
+
+short-map : {n : ℕ} (m : T) (w : Worm T) → Short n w → Short n (shift m w)
+short-map m [] nil = nil
+short-map m (x ∷ w) (cons s) = cons (short-map m w s)
+
+-- ---------------------------------------------------------------- 値の補題
+
+one-nf : NF one
+one-nf = (tt, tt, tt, inl h0, tt)
+
+-- 0 より大きければ 1 以上
+one-le : (x : T) → Lt T.zero x → Le one x
+one-le T.zero u = absurd (no-zero u)
+one-le (V T.zero T.zero T.zero) u = inr refl
+one-le (V T.zero T.zero (V a b c)) u = inl (tl refl refl (hd h0))
+one-le (V T.zero (V p q r) c) u = inl (hd (h2 refl (hd h0)))
+one-le (V (V p q r) b c) u = inl (hd (h1 (hd h0) h0))
+
+-- 0 を含まない H では、1 + o(H) は単独の主項
+head-value : (h : Worm T) → Good h → NoZero h → (p : T) × (q : T) × (add one (o h) ≡ V p q T.zero)
+head-value h g k =
+    let e = one-exp (o (shift one h)) in
+    (e.0, e.1, ap (add one) (shift-law one h one-nf g (λ x m. one-le x (k x m))) ∙ e.2)
+
+pub one-pos : (x : T) → Lt T.zero (add one x)
+one-pos x = elim (tri T.zero x) [
+    | inl u ↦ lt-trans (hd h0) (subst (λ t. Lt t (add one x)) (add-zero one one-nf) (add-mono one T.zero x u))
+    | inr (inl e) ↦ subst (λ t. Lt T.zero (add one t)) e (subst (Lt T.zero) (sym (add-zero one one-nf)) (hd h0))
+    | inr (inr v) ↦ absurd (no-zero v) ]
+
+-- o(B) < o(H 0 B)
+body-below : (h b : Worm T) → Good b → NoZero h → Lt (o b) (o (h ++ (T.zero ∷ b)))
+body-below h b g k =
+    subst (Lt (o b)) (sym (o-zero h b k))
+      (subst (λ t. Lt t (add (o b) (add one (o h)))) (add-zero (o b) (o-nf b g))
+        (add-mono (o b) T.zero (add one (o h)) (one-pos (o h))))
+
+le-lt : {x y z : T} → Le x y → Lt y z → Lt x z
+le-lt (inl u) v = lt-trans u v
+le-lt {z = z} (inr e) v = subst (λ t. Lt t z) (sym e) v
+
+-- 空でない worm の値は 0 より大きい
+o-pos : (w : Worm T) → Good w → w ≢ [] → Lt T.zero (o w)
+o-pos [] g ne = absurd (ne refl)
+o-pos (x ∷ w) g ne =
+    let m = mn x w in
+    let v = shift m (x ∷ w) in
+    let gv = good-shift m (x ∷ w) g in
+    subst (Lt T.zero) (sym (o-cons x w))
+      (subst (λ t. Lt t (hyp m (glue0 o v))) (hyp-zero m)
+        (hyp-mono m T.zero (glue0 o v) (g m (mn-in x w)) tt
+          (le-lt (zero-le (o (after v)))
+            (subst (λ t. Lt t (glue0 o v)) (add-zero (o (after v)) (o-nf (after v) (good-after v gv)))
+              (add-mono (o (after v)) T.zero (add one (o (before v))) (one-pos (o (before v))))))))
+
+prin-hd : {p q i j : T} → Lt (V p q T.zero) (V i j T.zero) → Hd (V p q T.zero) (V i j T.zero)
+prin-hd (hd h) = h
+prin-hd (tl e f u) = absurd (no-zero u)
+
+-- 1 + o(H t) = (前の部分) + (1 + o(H))
+abbrev pre : Worm T → T
+pre [] = T.zero
+pre (x ∷ b) = add one (o b)
+
+total : (h t : Worm T) → NoZero h → Tail T.zero t → add one (o (h ++ t)) ≡ add (pre t) (add one (o h))
+unfolding add
+total h [] k none = ap (λ w. add one (o w)) (app-nil h)
+total h (x ∷ b) k (body c) = ap (add one) (o-zero h b k) ∙ sym (add-assoc one (o b) (add one (o h)))
+
+-- ---------------------------------------------------------------- 主定理
+
+abbrev pub Claim : Worm T → Worm T → Type 0
+Claim w v = (Below Lt T.zero w v → Lt (o w) (o v)) × (BelowEq Lt T.zero w v → Le (o w) (o v))
+
+from-one : (x y : T) → Le (add one x) (add one y) → Le x y
+from-one x y (inl u) = inl (add-reflect one x y u)
+from-one x y (inr e) = inr (wormlab.Ord.Laws.add-cancel one x y e)
+
+lt-le : {x y z : T} → Lt x y → Le y z → Lt x z
+lt-le u (inl v) = lt-trans u v
+lt-le {x} u (inr e) = subst (Lt x) e u
+
+above-zero : (w : Worm T) → Above Lt T.zero w
+above-zero w x m = zero-le x
+
+-- 0 で切った w = hw tw と v = hv tv(どちらかに 0 がある)。IH は短い組についての主張
+mod _ (hw tw hv tv : Worm T) (ow : NoZero hw) (kw : Tail T.zero tw) (ov : NoZero hv) (kv : Tail T.zero tv)
+    (gw : Good (hw ++ tw)) (gv : Good (hv ++ tv))
+    (ihv : (b : Worm T) → tv ≡ T.zero ∷ b → Claim (hw ++ tw) b)
+    (ihw : (b : Worm T) → tw ≡ T.zero ∷ b → Claim b (hv ++ tv))
+    (ihh : Claim hw hv) where
+  ghw : Good hw
+  ghw x m = gw x (in-left tw m)
+  ghv : Good hv
+  ghv x m = gv x (in-left tv m)
+
+  pw : (p : T) × (q : T) × (add one (o hw) ≡ V p q T.zero)
+  pw = head-value hw ghw ow
+  pv : (p : T) × (q : T) × (add one (o hv) ≡ V p q T.zero)
+  pv = head-value hv ghv ov
+
+  pre-nf : (h t : Worm T) → Good (h ++ t) → NF (pre t)
+  pre-nf h [] g = tt
+  pre-nf h (x ∷ b) g = add-nf one (o b) one-nf (o-nf b (λ y m. g y (in-right h (there m))))
+
+  y : T
+  y = add one (o (hv ++ tv))
+
+  y-eq : y ≡ add (pre tv) (V pv.0 pv.1 T.zero)
+  unfolding y
+  y-eq = total hv tv ov kv ∙ ap (add (pre tv)) pv.2
+
+  y-ends : Ends pv.0 pv.1 y
+  y-ends = subst (Ends pv.0 pv.1) (sym y-eq) (add-ends (pre tv) pv.0 pv.1 (pre-nf hv tv gv))
+
+  y-nf : NF y
+  unfolding y
+  y-nf = add-nf one (o (hv ++ tv)) one-nf (o-nf (hv ++ tv) gv)
+
+  -- 前の部分は 1 + o(v) より小さい
+  pre-lt : Below Lt T.zero (rest tw) (hv ++ tv) → Lt (pre tw) y
+  unfolding y
+  pre-lt d = go kw ihw d
+    where
+      go : {t : Worm T} → Tail T.zero t → ((b : Worm T) → t ≡ T.zero ∷ b → Claim b (hv ++ tv))
+          → Below Lt T.zero (rest t) (hv ++ tv) → Lt (pre t) (add one (o (hv ++ tv)))
+      go none i d = one-pos (o (hv ++ tv))
+      go (body b) i d = add-mono one (o b) (o (hv ++ tv)) ((i b refl).0 d)
+
+  case-a : BelowEq Lt T.zero (hw ++ tw) (rest tv) → Lt (o (hw ++ tw)) (o (hv ++ tv)) ⊎ (hw ++ tw ≡ [])
+  case-a s = go kv ihv gv s
+    where
+      go : {t : Worm T} → Tail T.zero t → ((b : Worm T) → t ≡ T.zero ∷ b → Claim (hw ++ tw) b) → Good (hv ++ t)
+          → BelowEq Lt T.zero (hw ++ tw) (rest t) → Lt (o (hw ++ tw)) (o (hv ++ t)) ⊎ (hw ++ tw ≡ [])
+      go none i g (inl d) = absurd (⊤⊬ d)
+      go none i g (inr e) = inr (nothing (hw ++ tw) e.0)
+        where
+          nothing : (w : Worm T) → WDer Lt [] w → w ≡ []
+          nothing [] d = refl
+          nothing (x ∷ w) d = absurd (⊤⊬ d)
+      go (body b) i g s =
+          inl (le-lt ((i b refl).1 s) (body-below hv b (λ x m. g x (in-right hv (there m))) ov))
+
+  value : add one (o (hw ++ tw)) ≡ add (pre tw) (add one (o hw))
+  value = total hw tw ow kw
+
+  case-b : Below Lt T.zero (rest tw) (hv ++ tv) → Lt (o hw) (o hv) → Lt (o (hw ++ tw)) (o (hv ++ tv))
+  unfolding y
+  case-b d u =
+      add-reflect one (o (hw ++ tw)) (o (hv ++ tv))
+        (subst (λ t. Lt t y) (sym (value ∙ ap (add (pre tw)) pw.2))
+          (squeeze (pre tw) y pw.0 pw.1 pv.0 pv.1 (pre-nf hw tw gw) y-nf y-ends (pre-lt d)
+            (prin-hd (subst₂ Lt pw.2 pv.2 (add-mono one (o hw) (o hv) u)))))
+
+  case-b= : Below Lt T.zero (rest tw) (hv ++ tv) → o hw ≡ o hv → Le (o (hw ++ tw)) (o (hv ++ tv))
+  unfolding y
+  case-b= d e =
+      from-one (o (hw ++ tw)) (o (hv ++ tv))
+        (subst (λ t. Le t y) (sym (value ∙ ap (add (pre tw)) (ap (add one) e ∙ pv.2)))
+          (squeeze-le (pre tw) y pv.0 pv.1 (pre-nf hw tw gw) y-nf y-ends (pre-lt d)))
+
+  above-w : Above Lt T.zero (hw ++ tw)
+  above-w = above-zero (hw ++ tw)
+  above-v : Above Lt T.zero (hv ++ tv)
+  above-v = above-zero (hv ++ tv)
+
+  empty-value : (hw ++ tw ≡ []) → o (hw ++ tw) ≡ T.zero
+  empty-value e = ap o e ∙ o-nil
+
+  cut-claim : ((hv ++ tv) ≢ []) → Claim (hw ++ tw) (hv ++ tv)
+  cut-claim ne = (
+      λ d. elim ((head-body-lt linear to-rc' (irreflexive linear) (inr refl) hw tw hv tv ow kw above-w ov kv above-v ne).0 d) [
+        | inl a ↦ elim (case-a a) [ inl u ↦ u | inr e ↦ subst (λ t. Lt t (o (hv ++ tv))) (sym (empty-value e)) pos-v ]
+        | inr b ↦ case-b b.0 (ihh.0 b.1) ],
+      λ d. elim ((head-body-le linear to-rc' (irreflexive linear) (inr refl) hw tw hv tv ow kw above-w ov kv above-v).0 d) [
+        | inl a ↦ elim (case-a a) [ inl u ↦ inl u | inr e ↦ subst (λ t. Le t (o (hv ++ tv))) (sym (empty-value e)) (zero-le _) ]
+        | inr b ↦ elim (ihh.1 b.1) [ inl u ↦ inl (case-b b.0 u) | inr e ↦ case-b= b.0 e ] ])
+    where
+      pos-v : Lt T.zero (o (hv ++ tv))
+      pos-v = o-pos (hv ++ tv) gv ne
+
+-- ---------------------------------------------------------------- 一般の組
+
+-- 2 つの worm の共通の下界で、どちらかに現れるもの
+common : (w v : Worm T) → ((w ≡ []) × (v ≡ [])) ⊎ ((n : T) × ((n ∈ w) ⊎ (n ∈ v)) × ((x : T) → x ∈ w → Le n x) × ((x : T) → x ∈ v → Le n x))
+common [] [] = inl (refl, refl)
+common [] (x ∷ v) =
+    let r = least linear x v in inr (r.0, inr r.1, λ y m. elim m [ ], r.2)
+common (x ∷ w) v =
+    let r = least linear x (w ++ v) in
+    inr (r.0, in-split (x ∷ w) r.1, λ y m. r.2 y (in-left v m), λ y m. r.2 y (in-right (x ∷ w) m))
+
+-- 0 のある組では、どちらかの尾が 0 で始まる
+tail-zero : (h k : Worm T) → NoZero h → NoZero k → {t r : Worm T} → Tail T.zero t → Tail T.zero r
+    → (T.zero ∈ h ++ t) ⊎ (T.zero ∈ k ++ r) → ((b : Worm T) × (t ≡ T.zero ∷ b)) ⊎ ((b : Worm T) × (r ≡ T.zero ∷ b))
+tail-zero h k oh ok (body b) r z = inl (b, refl)
+tail-zero h k oh ok none (body b) z = inr (b, refl)
+tail-zero h k oh ok none none z = absurd (elim z [ inl m ↦ over h oh m | inr m ↦ over k ok m ])
+  where
+    over : (h : Worm T) → NoZero h → T.zero ∈ h ++ [] → ⊥
+    over h k m = elim (in-split h m) [ inl i ↦ irrefl T.zero (k T.zero i) | inr i ↦ elim i [ ] ]
+
+-- 0 のある組
+zero-claim : (n : ℕ) → ((w v : Worm T) → Good w → Good v → Short n (w ++ v) → Claim w v)
+    → (w v : Worm T) → Good w → Good v → Short (suc n) (w ++ v) → (T.zero ∈ w) ⊎ (T.zero ∈ v) → Claim w v
+zero-claim n ih w v gw gv s z =
+    go (split linear T.zero w (above-zero w)) (split linear T.zero v (above-zero v)) gw gv s z
+  where
+    go : {w v : Worm T} → Split Lt T.zero w → Split Lt T.zero v → Good w → Good v → Short (suc n) (w ++ v)
+        → (T.zero ∈ w) ⊎ (T.zero ∈ v) → Claim w v
+    go (parts hw tw ow kw) (parts hv tv ov kv) gw gv s z =
+        elim (decide-nil (hv ++ tv)) [
+          | inl e ↦ empty-right e
+          | inr ne ↦ cut-claim hw tw hv tv ow kw ov kv gw gv
+              (λ b e. ih (hw ++ tw) b gw (λ x m. gv x (in-right hv (subst (λ t. x ∈ t) (sym e) (there m))))
+                (drop-all (hw ++ tw) hv (cutv b e)))
+              (λ b e. ih b (hv ++ tv) (λ x m. gw x (in-right hw (subst (λ t. x ∈ t) (sym e) (there m)))) gv
+                (drop-all [] hw (cutw b e)))
+              (ih hw hv (λ x m. gw x (in-left tw m)) (λ x m. gv x (in-left tv m)) heads) ne ]
+      where
+        decide-nil : (a : Worm T) → (a ≡ []) ⊎ (a ≢ [])
+        decide-nil [] = inl refl
+        decide-nil (x ∷ a) = inr (λ e. subst (λ t. elim t as (λ _. Type 0) [ [] ↦ ⊥ | y ∷ b ↦ Unit {0} ]) e tt)
+        s1 : Short (suc n) ((hw ++ tw) ++ (hv ++ tv))
+        s1 = s
+        -- v = hv 0 b の 0 を除く
+        cutv : (b : Worm T) → tv ≡ T.zero ∷ b → Short n ((hw ++ tw) ++ (hv ++ b))
+        cutv b e = subst (Short n) (assoc (hw ++ tw) hv b)
+            (drop-mid ((hw ++ tw) ++ hv)
+              (subst (Short (suc n)) (sym (assoc (hw ++ tw) hv (T.zero ∷ b)))
+                (subst (λ t. Short (suc n) ((hw ++ tw) ++ (hv ++ t))) e s1)))
+        cutw : (b : Worm T) → tw ≡ T.zero ∷ b → Short n (hw ++ (b ++ (hv ++ tv)))
+        cutw b e = drop-mid hw
+            (subst (Short (suc n)) (assoc hw (T.zero ∷ b) (hv ++ tv))
+              (subst (λ t. Short (suc n) ((hw ++ t) ++ (hv ++ tv))) e s1))
+        shorter : {t : Worm T} (a : Worm T) → Short n (a ++ t) → Short n a
+        shorter [] s = nil
+        shorter {t} (x ∷ a) s = cons-short s
+          where
+            cons-short : {n : ℕ} → Short n (x ∷ (a ++ t)) → Short n (x ∷ a)
+            cons-short (cons r) = cons (left a r)
+              where
+                left : {n : ℕ} (a : Worm T) → Short n (a ++ t) → Short n a
+                left [] r = nil
+                left (y ∷ a) (cons r) = cons (left a r)
+        heads : Short n (hw ++ hv)
+        heads = elim (tail-zero hw hv ow ov kw kv z) [
+            | inl r ↦ shorter {t = tv} (hw ++ hv) (subst (Short n) (sym (assoc hw hv tv)) (drop-all hw r.0 (cutw r.0 r.1)))
+            | inr r ↦ shorter {t = r.0} (hw ++ hv) (subst (Short n) (sym (assoc hw hv r.0))
+                (drop-all hw tw (subst (Short n) (assoc hw tw (hv ++ r.0)) (cutv r.0 r.1)))) ]
+        empty-right : (hv ++ tv ≡ []) → Claim (hw ++ tw) (hv ++ tv)
+        empty-right e = (λ d. absurd (⊤⊬ (subst (λ t. WDer Lt t (T.zero ∷ (hw ++ tw))) e d)),
+          λ d. elim d [
+            | inl d ↦ absurd (⊤⊬ (subst (λ t. WDer Lt t (T.zero ∷ (hw ++ tw))) e d))
+            | inr q ↦ inr (ap o (nothing (hw ++ tw) (subst (λ t. WDer Lt t (hw ++ tw)) e q.0) ∙ sym e)) ])
+          where
+            nothing : (w : Worm T) → WDer Lt [] w → w ≡ []
+            nothing [] d = refl
+            nothing (x ∷ w) d = absurd (⊤⊬ d)
+
+-- 共通の下界 λ を引いて 0 のある組に直す
+general : (n : ℕ) → ((w v : Worm T) → Good w → Good v → Short n (w ++ v) → Claim w v)
+    → (w v : Worm T) → Good w → Good v → Short (suc n) (w ++ v) → Claim w v
+general n ih w v gw gv s = elim (common w v) [
+    | inl e ↦ (λ d. absurd (⊤⊬ (subst (λ t. WDer Lt t (T.zero ∷ w)) e.1 d)), λ d. inr (ap o (e.0 ∙ sym e.1)))
+    | inr r ↦ shifted r.0 r.1 r.2 r.3 ]
+  where
+    shifted : (l : T) → (l ∈ w) ⊎ (l ∈ v) → ((x : T) → x ∈ w → Le l x) → ((x : T) → x ∈ v → Le l x) → Claim w v
+    shifted l i aw av =
+        let nl : NF l = elim i [ inl m ↦ gw l m | inr m ↦ gv l m ] in
+        let w' = shift l w in
+        let v' = shift l v in
+        let c : Claim w' v' = zero-claim n ih w' v' (good-shift l w gw) (good-shift l v gv)
+              (subst (Short (suc n)) (shift-app l w v) (short-map l (w ++ v) s))
+              (elim i [
+                | inl m ↦ inl (subst (λ t. t ∈ w') (sub-self l) (in-shift l m))
+                | inr m ↦ inr (subst (λ t. t ∈ v') (sub-self l) (in-shift l m)) ]) in
+        let uw : Up l nl w = λ x m. (gw x m, aw x m) in
+        let uv : Up l nl v = λ x m. (gv x m, av x m) in
+        let ul : Up l nl (l ∷ w) = each (λ x. NF x × Le l x) (nl, inr refl) uw in
+        let ew : o w ≡ hyp l (o w') = shift-law l w nl gw aw in
+        let ev : o v ≡ hyp l (o v') = shift-law l v nl gv av in
+        let lower-it : Below Lt T.zero w v → Below Lt T.zero w' v'
+              = λ d. subst (λ t. WDer Lt v' (t ∷ w')) (sub-self l)
+                  ((shift-iff l nl v (l ∷ w) uv ul).0
+                    (raise linear to-rc' (irreflexive linear) (zero-le l) w v aw av d)) in
+        let up : Lt (o w') (o v') → Lt (o w) (o v)
+              = λ u. subst₂ Lt (sym ew) (sym ev) (hyp-mono l (o w') (o v') nl (o-nf w' (good-shift l w gw)) u) in
+        (λ d. up (c.0 (lower-it d)),
+          λ d. elim d [
+            | inl d ↦ inl (up (c.0 (lower-it d)))
+            | inr e ↦ elim (c.1 (inr ((shift-iff l nl v w uv uw).0 e.0, (shift-iff l nl w v uw uv).0 e.1))) [
+              | inl u ↦ inl (up u)
+              | inr q ↦ inr (ew ∙ (ap (hyp l) q ∙ sym ev)) ] ])
+
+all-claim : (n : ℕ) (w v : Worm T) → Good w → Good v → Short n (w ++ v) → Claim w v
+all-claim zero w v gw gv s = both-nil w v s
+  where
+    both-nil : (w v : Worm T) → Short zero (w ++ v) → Claim w v
+    both-nil [] [] s = (λ d. absurd (⊤⊬ d), λ d. inr refl)
+    both-nil [] (x ∷ v) s = elim s [ ]
+    both-nil (x ∷ w) v s = elim s [ ]
+all-claim (suc n) w v gw gv s = general n (all-claim n) w v gw gv s
+
+-- o は順序を保ち、同値な worm で値が等しい。逆は三分律から
+pub claim : (w v : Worm T) → Good w → Good v → Claim w v
+claim w v gw gv = let r = short-self (w ++ v) in all-claim r.0 w v gw gv r.1
+
+pub same-value : (w v : Worm T) → Good w → Good v → Equiv Lt w v → o w ≡ o v
+same-value w v gw gv e = elim ((claim w v gw gv).1 (inr e)) [
+    | inr q ↦ q
+    | inl u ↦ elim ((claim v w gv gw).1 (inr (e.1, e.0))) [
+      | inr q ↦ sym q
+      | inl u' ↦ absurd (irrefl (o w) (lt-trans u u')) ] ]
+
+pub lt-iff : (w v : Worm T) → Good w → Good v → Below Lt T.zero w v ↔ Lt (o w) (o v)
+lt-iff w v gw gv = ((claim w v gw gv).0, λ u.
+    elim (trichotomy linear T.zero w v (above-zero w) (above-zero v)) [
+      | inl d ↦ d
+      | inr (inl e) ↦ absurd (irrefl (o v) (subst (λ t. Lt t (o v)) (same-value w v gw gv e) u))
+      | inr (inr d) ↦ absurd (irrefl (o w) (lt-trans u ((claim v w gv gw).0 d))) ])
+
+pub eq-iff : (w v : Worm T) → Good w → Good v → Equiv Lt w v ↔ (o w ≡ o v)
+eq-iff w v gw gv = (same-value w v gw gv, λ q.
+    elim (trichotomy linear T.zero w v (above-zero w) (above-zero v)) [
+      | inl d ↦ absurd (irrefl (o v) (subst (λ t. Lt t (o v)) q ((claim w v gw gv).0 d)))
+      | inr (inl e) ↦ e
+      | inr (inr d) ↦ absurd (irrefl (o w) (subst (λ t. Lt t (o w)) (sym q) ((claim v w gv gw).0 d))) ])

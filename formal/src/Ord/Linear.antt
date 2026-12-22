@@ -1,0 +1,255 @@
+-- 表記の比較は線形順序(正規形でなくてもよい)。
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌≡◌, ◌∙◌
+from wormlab.Ord.Term use EqH, Hd, Lt, Same, T, V, h0, h1, h2, h3, h4, hd, tl, zero
+from wormlab.Order use IsLinear
+
+-- 先頭の比較は後ろの項によらない
+pub tail-l : {a b c : T} (d : T) {y : T} → Hd (V a b c) y → Hd (V a b d) y
+tail-l d (h1 u v) = h1 u v
+tail-l d (h2 e w) = h2 e w
+tail-l d (h3 u w) = h3 u (tail-l d w)
+tail-l d (h4 {q = V p q r} u s) = h4 u s
+tail-l d (h4 {q = zero} u s) = absurd s
+
+pub tail-r : {x a b c : T} (d : T) → Hd x (V a b c) → Hd x (V a b d)
+tail-r d h0 = h0
+tail-r d (h1 u v) = h1 u (tail-r d v)
+tail-r d (h2 e w) = h2 e w
+tail-r d (h3 u w) = h3 u w
+tail-r d (h4 u s) = h4 u s
+
+pub same-l : (x x' y : T) → Same x x' → Hd x y → Hd x' y
+same-l zero x' y s h = absurd s
+same-l (V a b c) zero y s h = absurd s
+same-l (V a b c) (V p q r) y s h = subst₂ (λ i j. Hd (V i j r) y) s.0 s.1 (tail-l r h)
+
+pub same-r : (x y y' : T) → Same y y' → Hd x y → Hd x y'
+same-r x zero y' s h = absurd s
+same-r x (V a b c) zero s h = absurd s
+same-r x (V a b c) (V p q r) s h = subst₂ (λ i j. Hd x (V i j r)) s.0 s.1 (tail-r r h)
+
+pub same-sym : (x y : T) → Same x y → Same y x
+same-sym zero y s = absurd s
+same-sym (V a b c) zero s = absurd s
+same-sym (V a b c) (V p q r) s = (sym s.0, sym s.1)
+
+pub same-trans : (x y z : T) → Same x y → Same y z → Same x z
+same-trans zero y z s t = absurd s
+same-trans (V a b c) zero z s t = absurd s
+same-trans (V a b c) (V p q r) zero s t = absurd t
+same-trans (V a b c) (V p q r) (V i j k) s t = (s.0 ∙ t.0, s.1 ∙ t.1)
+
+pub no-zero : {x : T} → Lt x zero → ⊥
+no-zero (hd h) = elim h [ ]
+
+pub no-hd-zero : {x : T} → Hd x zero → ⊥
+no-hd-zero h = elim h [ ]
+
+-- 三分律
+abbrev pub Tri : T → T → Type 0
+Tri x y = Lt x y ⊎ ((x ≡ y) ⊎ Lt y x)
+
+abbrev pub HTri : T → T → Type 0
+HTri x y = Hd x y ⊎ (EqH x y ⊎ Hd y x)
+
+unfoldable pub eq-same : (b a p q r : T) → EqH b (V p q r) → Same (V p q r) b
+eq-same zero a p q r s = absurd s
+eq-same (V i j k) a p q r s = (sym s.0, sym s.1)
+
+unfoldable pub join-tri : {a b c p q r : T} → HTri (V a b c) (V p q r) → Tri c r → Tri (V a b c) (V p q r)
+join-tri (inl h) t = inl (hd h)
+join-tri (inr (inr h)) t = inr (inr (hd h))
+join-tri (inr (inl s)) (inl u) = inl (tl s.0 s.1 u)
+join-tri {a} {b} {c} {p} {q} {r} (inr (inl s)) (inr (inl e)) =
+    inr (inl (subst₂ (λ i j. V a b c ≡ V i j r) s.0 s.1 (ap (V a b) e)))
+join-tri (inr (inl s)) (inr (inr u)) = inr (inr (tl (sym s.0) (sym s.1) u))
+
+unfoldable pub head-tri : {a b c p q r : T} → Tri a p → HTri b (V p q r) → Tri b q → HTri (V a b c) q → HTri (V a b c) (V p q r)
+head-tri (inl u) (inl v) t w = inl (h1 u v)
+head-tri {a} {b} {c} {p} {q} {r} (inl u) (inr (inl s)) t w = inr (inr (h4 u (eq-same b a p q r s)))
+head-tri (inl u) (inr (inr v)) t w = inr (inr (h3 u v))
+head-tri (inr (inl e)) v (inl t) w = inl (h2 e t)
+head-tri (inr (inl e)) v (inr (inl f)) w = inr (inl (e, f))
+head-tri (inr (inl e)) v (inr (inr t)) w = inr (inr (h2 (sym e) t))
+head-tri (inr (inr u)) v t (inl w) = inl (h3 u w)
+head-tri (inr (inr u)) v t (inr (inl s)) = inl (h4 u s)
+head-tri (inr (inr u)) v t (inr (inr w)) = inr (inr (h1 u w))
+
+-- 外側は x、内側は y についての再帰
+unfoldable pub both-in : (a b c : T) → ((y : T) → HTri a y × Tri a y) → ((y : T) → HTri b y × Tri b y)
+    → ((y : T) → HTri c y × Tri c y) → (y : T) → HTri (V a b c) y × Tri (V a b c) y
+both-in a b c fa fb fc zero = (inr (inr h0), inr (inr (hd h0)))
+both-in a b c fa fb fc (V p q r) =
+    let h = head-tri {a = a} {b = b} {c = c} {p = p} {q = q} {r = r} (fa p).1 (fb (V p q r)).0 (fb q).1
+          (both-in a b c fa fb fc q).0
+    in (h, join-tri h (fc r).1)
+
+unfoldable pub both : (x y : T) → HTri x y × Tri x y
+both zero zero = (inr (inl tt), inr (inl refl))
+both zero (V p q r) = (inl h0, inl (hd h0))
+both (V a b c) y = both-in a b c (λ t. both a t) (λ t. both b t) (λ t. both c t) y
+
+unfoldable pub tri : (x y : T) → Tri x y
+unfolding both
+tri x y = (both x y).1
+
+unfoldable pub htri : (x y : T) → HTri x y
+unfolding both
+htri x y = (both x y).0
+
+-- 推移性。(x, y, z) と (z, y, x) を同時に示す
+abbrev pub Tr : T → T → T → Type 0
+Tr x y z = (Hd x y → Hd y z → Hd x z) × (Lt x y → Lt y z → Lt x z)
+
+abbrev pub T2 : T → T → T → Type 0
+T2 x y z = Tr x y z × Tr z y x
+
+pub record IH (a b c p q r i j k : T) : Type 0 where
+  pub t1 : T2 a p i
+  pub t2 : T2 b (V p q r) (V i j k)
+  pub t3 : T2 b (V p q r) j
+  pub t4 : T2 (V a b c) (V p q r) j
+  pub t5 : T2 b q (V i j k)
+  pub t6 : T2 b q j
+  pub t7 : T2 (V a b c) q (V i j k)
+  pub t8 : T2 (V a b c) q j
+  pub t9 : T2 c r k
+
+swap : {x y z : T} → T2 x y z → T2 z y x
+swap t = (t.1, t.0)
+
+flip : {a b c p q r i j k : T} → IH a b c p q r i j k → IH i j k p q r a b c
+flip h = record {
+  t1 = swap h.t1; t2 = swap h.t4; t3 = swap h.t3; t4 = swap h.t2; t5 = swap h.t8;
+  t6 = swap h.t6; t7 = swap h.t7; t8 = swap h.t5; t9 = swap h.t9 }
+
+-- Lt と Hd の合成
+lh : (x y z : T) → (Hd x y → Hd y z → Hd x z) → Lt x y → Hd y z → Hd x z
+lh x y z f (hd t) g = f t g
+lh (V a b c) (V p q r) z f (tl e e' u) g = same-l (V p q r) (V a b c) z (sym e, sym e') g
+
+hl : (x y z : T) → (Hd x y → Hd y z → Hd x z) → Hd x y → Lt y z → Hd x z
+hl x y z f g (hd t) = f g t
+hl x (V a b c) (V p q r) f g (tl e e' u) = same-r x (V a b c) (V p q r) (e, e') g
+
+mod _ {a b c p q r i j k : T} (H : IH a b c p q r i j k) where
+  abbrev X : T
+  X = V a b c
+  abbrev Y : T
+  Y = V p q r
+  abbrev Z : T
+  Z = V i j k
+
+  -- a と i の大小で最後の規則を選ぶ
+  pick : Hd b Z → Lt b j → (Hd X j ⊎ Same X j) → Hd X Z
+  pick v w s = elim (tri a i) [
+    | inl u ↦ h1 u v
+    | inr (inl e) ↦ h2 e w
+    | inr (inr u) ↦ elim s [ inl t ↦ h3 u t | inr t ↦ h4 u t ] ]
+
+  -- Y < Z を最後の規則で場合分け。X < Y が h1 のとき
+  case1 : Lt a p → Hd b Y → Hd X Y → Hd Y Z → Hd X Z
+  case1 u v g (h1 u' v') = h1 (H.t1.0.1 u u') (H.t2.0.0 v (h1 u' v'))
+  case1 u v g (h2 e w) = h1 (subst (Lt a) e u) (H.t2.0.0 v (h2 e w))
+  case1 u v g (h3 u' w) = pick (H.t2.0.0 v (h3 u' w)) (hd (H.t3.0.0 v w)) (inl (H.t4.0.0 g w))
+  case1 u v g (h4 u' s) = pick (H.t2.0.0 v (h4 u' s)) (hd (same-r b Y j s v)) (inl (same-r X Y j s g))
+
+  case2 : a ≡ p → Lt b q → Hd X Y → Hd Y Z → Hd X Z
+  case2 e w g (h1 u v) = h1 (subst (λ t. Lt t i) (sym e) u) (lh b q Z H.t5.0.0 w v)
+  case2 e w g (h2 e' w') = h2 (e ∙ e') (H.t6.0.1 w w')
+  case2 e w g (h3 u w') = h3 (subst (Lt i) (sym e) u) (H.t4.0.0 g w')
+  case2 e w g (h4 u s) = h3 (subst (Lt i) (sym e) u) (same-r X Y j s g)
+
+  case3 : Lt p a → Hd X q → Hd X Y → Hd Y Z → Hd X Z
+  case3 u w g (h1 u' v) = H.t7.0.0 w v
+  case3 u w g (h2 e w') = h3 (subst (λ t. Lt t a) e u) (hl X q j H.t8.0.0 w w')
+  case3 u w g (h3 u' w') = h3 (H.t1.1.1 u' u) (H.t4.0.0 g w')
+  case3 u w g (h4 u' s) = h3 (H.t1.1.1 u' u) (same-r X Y j s g)
+
+  case4 : Lt p a → Same X q → Hd X Y → Hd Y Z → Hd X Z
+  case4 u s g (h1 u' v) = same-l q X Z (same-sym X q s) v
+  case4 u s g (h2 e w') = last (subst (λ t. Lt t a) e u) q j s w'
+    where
+      last : Lt i a → (q j : T) → Same X q → Lt q j → Hd X (V i j k)
+      last l q j s (hd t) = h3 l (same-l q X j (same-sym X q s) t)
+      last l (V m n o) (V m' n' o') s (tl f f' t) = h4 l (s.0 ∙ f, s.1 ∙ f')
+  case4 u s g (h3 u' w') = h3 (H.t1.1.1 u' u) (H.t4.0.0 g w')
+  case4 u s g (h4 u' s') = h3 (H.t1.1.1 u' u) (same-r X Y j s' g)
+
+  hh : Hd X Y → Hd Y Z → Hd X Z
+  hh (h1 u v) = case1 u v (h1 u v)
+  hh (h2 e w) = case2 e w (h2 e w)
+  hh (h3 u w) = case3 u w (h3 u w)
+  hh (h4 u s) = case4 u s (h4 u s)
+
+  ll : Lt X Y → Lt Y Z → Lt X Z
+  ll (hd g) (hd t) = hd (hh g t)
+  ll (hd g) (tl e f t) = hd (same-r X Y Z (e, f) g)
+  ll (tl e f t) (hd g) = hd (same-l Y X Z (sym e, sym f) g)
+  ll (tl e f t) (tl e' f' t') = tl (e ∙ e') (f ∙ f') (H.t9.0.1 t t')
+
+  pub step : Tr X Y Z
+  step = (hh, ll)
+
+no-l : (y z : T) → Tr zero y z
+no-l y zero = (λ g h. absurd (no-hd-zero h), λ g h. absurd (no-zero h))
+no-l y (V i j k) = (λ g h. h0, λ g h. hd h0)
+
+no-r : (x y : T) → Tr x y zero
+no-r x y = (λ g h. absurd (no-hd-zero h), λ g h. absurd (no-zero h))
+
+-- 外側から x、y、z についての再帰
+trans-z : (a b c p q r : T) → ((y z : T) → T2 a y z) → ((y z : T) → T2 b y z) → ((y z : T) → T2 c y z)
+    → ((z : T) → T2 (V a b c) q z) → (z : T) → T2 (V a b c) (V p q r) z
+trans-z a b c p q r fa fb fc gq zero = (no-r (V a b c) (V p q r), no-l (V p q r) (V a b c))
+trans-z a b c p q r fa fb fc gq (V i j k) =
+    let H : IH a b c p q r i j k = record {
+      t1 = fa p i; t2 = fb (V p q r) (V i j k); t3 = fb (V p q r) j;
+      t4 = trans-z a b c p q r fa fb fc gq j; t5 = fb q (V i j k); t6 = fb q j;
+      t7 = gq (V i j k); t8 = gq j; t9 = fc r k }
+    in (step H, step (flip H))
+
+trans-y : (a b c : T) → ((y z : T) → T2 a y z) → ((y z : T) → T2 b y z) → ((y z : T) → T2 c y z)
+    → (y z : T) → T2 (V a b c) y z
+trans-y a b c fa fb fc zero z =
+    ((λ g h. absurd (no-hd-zero g), λ g h. absurd (no-zero g)), (λ g h. absurd (no-hd-zero g), λ g h. absurd (no-zero g)))
+trans-y a b c fa fb fc (V p q r) z =
+    trans-z a b c p q r fa fb fc (λ w. trans-y a b c fa fb fc q w) z
+
+trans2 : (x y z : T) → T2 x y z
+trans2 zero y z = (no-l y z, no-r z y)
+trans2 (V a b c) y z = trans-y a b c (λ u v. trans2 a u v) (λ u v. trans2 b u v) (λ u v. trans2 c u v) y z
+
+pub hd-trans : {x y z : T} → Hd x y → Hd y z → Hd x z
+hd-trans {x} {y} {z} = (trans2 x y z).0.0
+
+pub lt-trans : {x y z : T} → Lt x y → Lt y z → Lt x z
+lt-trans {x} {y} {z} = (trans2 x y z).0.1
+
+pub lt-hd : {x y z : T} → Lt x y → Hd y z → Hd x z
+lt-hd {x} {y} {z} = lh x y z hd-trans
+
+pub hd-lt : {x y z : T} → Hd x y → Lt y z → Hd x z
+hd-lt {x} {y} {z} = hl x y z hd-trans
+
+-- 非反射性
+irr-h : (a b c : T) → ¬ (Lt a a) → ¬ (Lt b b) → ¬ (Hd (V a b c) (V a b c))
+irr-h a b c f g (h1 u v) = f u
+irr-h a b c f g (h2 e w) = g w
+irr-h a b c f g (h3 u w) = f u
+irr-h a b c f g (h4 u s) = f u
+
+irr-l : (a b c : T) → ¬ (Lt a a) → ¬ (Lt b b) → ¬ (Lt c c) → ¬ (Lt (V a b c) (V a b c))
+irr-l a b c f g k (hd h) = irr-h a b c f g h
+irr-l a b c f g k (tl e e' u) = k u
+
+pub irrefl : (x : T) → ¬ (Lt x x)
+irrefl zero h = no-zero h
+irrefl (V a b c) h = irr-l a b c (irrefl a) (irrefl b) (irrefl c) h
+
+pub hd-irrefl : (x : T) → ¬ (Hd x x)
+hd-irrefl x h = irrefl x (hd h)
+
+pub linear : IsLinear Lt
+linear = record { irrefl = irrefl; trans = λ x y z. lt-trans; tri = tri }

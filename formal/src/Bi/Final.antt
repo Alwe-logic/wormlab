@@ -1,0 +1,84 @@
+-- RC_BI・RC_BIω(Pakhomov–Lazar、arXiv:2610.20115)についての主定理。仮定は残っていない。公理なし。
+from std.Bool use true
+from std.List use List
+from std.Logic use ◌↔◌
+from std.Nat use ℕ
+from std.Path use ◌≡◌
+from wormlab.Bi.Canonical use NoVar, isBI, lemma-loop, loop
+from wormlab.Bi.Complete use Fit, complete
+from wormlab.Bi.Conservative use conservative, into
+from wormlab.Bi.Derivation use BI, BIω
+from wormlab.Bi.Kripke use IsBI, Valid, sound
+from wormlab.Bi.Model use Tabs, refute, unprovable
+from wormlab.Bi.Syntax use Mod, ModF, dia, down, embed, nabla, one, two, ω
+from wormlab.Bi.Tableau use Line, check, valid
+from wormlab.Rc.Kripke use Frame, Valuation
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ⟨◌⟩◌, ◌⋏◌
+
+-- Thm 2.14:RC_BIω の健全性と完全性(変数を含む式でもよい)
+pub completeness : (A B : Spf Mod)
+    → BIω A B ↔ ((F : Frame Mod) (V : Valuation F) → IsBI F V → Valid F V A B)
+completeness A B = (λ d F V c. sound F V c d, λ v. complete ⊥ A B (free A) (v _ _ (isBI ⊥)))
+  where
+    free : (A : Spf Mod) → Fit ⊥ A
+    free ⊤ = tt
+    free (atom p) = tt
+    free (A ⋏ B) = (free A, free B)
+    free (⟨ dia (one r) ⟩ A) = free A
+    free (⟨ dia (two n) ⟩ A) = (λ l. absurd l, free A)
+    free (⟨ down ⟩ A) = free A
+    free (⟨ nabla ⟩ A) = free A
+
+-- Prop 2.6:RC_BIω は RC_BI の保存的拡大
+pub conservativity : (A B : Spf ModF) → BI A B ↔ BIω (embed A) (embed B)
+conservativity = conservative
+
+-- 系:RC_BI の完全性
+pub completeness-BI : (A B : Spf ModF)
+    → BI A B ↔ ((F : Frame Mod) (V : Valuation F) → IsBI F V → Valid F V (embed A) (embed B))
+completeness-BI A B =
+    (λ d. (completeness (embed A) (embed B)).0 ((conservative A B).0 d),
+      λ v. (conservative A B).1 ((completeness (embed A) (embed B)).1 v))
+
+-- Lemma 3.16:A のいちばん外側に変数がなければ ⟨2⟩_α A ⊢ ⟨2⟩_α(A ∧ ⟨1⟩_ω A)
+pub lemma-3-16 : (n : ℕ) (A : Spf Mod) → NoVar A
+    → BIω (⟨ dia (two n) ⟩ A) (⟨ dia (two n) ⟩ (A ⋏ ⟨ dia (one ω) ⟩ A))
+lemma-3-16 = lemma-loop
+
+-- 変数がない式
+abbrev pub Ground : Spf Mod → Type 0
+Ground ⊤ = Unit {0}
+Ground (atom p) = ⊥
+Ground (A ⋏ B) = Ground A × Ground B
+Ground (⟨ m ⟩ A) = Ground A
+
+ground-novar : (A : Spf Mod) → Ground A → NoVar A
+ground-novar ⊤ g = tt
+ground-novar (atom p) g = g
+ground-novar (A ⋏ B) g = (ground-novar A g.0, ground-novar B g.1)
+ground-novar (⟨ m ⟩ A) g = tt
+
+ground-fit : (A : Spf Mod) → Ground A → Fit (Unit {0}) A
+ground-fit ⊤ g = tt
+ground-fit (atom p) g = tt
+ground-fit (A ⋏ B) g = (ground-fit A g.0, ground-fit B g.1)
+ground-fit (⟨ dia (one r) ⟩ A) g = ground-fit A g
+ground-fit (⟨ dia (two n) ⟩ A) g = (λ l. ground-novar A g, ground-fit A g)
+ground-fit (⟨ down ⟩ A) g = ground-fit A g
+ground-fit (⟨ nabla ⟩ A) g = ground-fit A g
+
+-- 成り立つ側の検査器の正しさ(左辺に変数がないとき)
+pub proved : (ls : List Line) (A B : Spf Mod) → Ground A → check ls A B ≡ true → BIω A B
+proved ls A B g h =
+    complete (Unit {0}) A B (ground-fit A g)
+      (λ x s. valid _ _ (isBI (Unit {0})) (loop (Unit {0}) tt) ls A B h x s)
+
+pub proved-BI : (ls : List Line) (A B : Spf ModF) → Ground (embed A) → check ls (embed A) (embed B) ≡ true → BI A B
+proved-BI ls A B g h = (conservative A B).1 (proved ls (embed A) (embed B) g h)
+
+-- 成り立たない側の検査器の正しさ
+pub refuted : (m : Tabs) (A B : Spf Mod) → refute m A B ≡ true → ¬ (BIω A B)
+refuted = unprovable
+
+pub refuted-BI : (m : Tabs) (A B : Spf ModF) → refute m (embed A) (embed B) ≡ true → ¬ (BI A B)
+refuted-BI m A B h d = unprovable m (embed A) (embed B) h (into d)

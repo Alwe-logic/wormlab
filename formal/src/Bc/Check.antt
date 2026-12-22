@@ -1,0 +1,148 @@
+-- BC の導出の検査器。枠は Cert、ここにあるのは 1 行の検査とその正しさだけ。規則は論文 Def 2.2。
+-- Mon・Trans・J の副条件は、語 a, b と形 i を行に書き、導出は行の番号で引く:
+--   i = false なら a ⊢ b、i = true なら a ⊢ ()b(Bc.Syntax の right b i)
+from std.Bool use Bool, false, false≢true, true, ◌&&◌
+from std.List use List
+from std.Nat use ℕ
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌≡◌
+from wormlab.Bc.Derivation use BC, Cut, Id, J, Mon, Top, Trans, ∧E1, ∧E2, ∧I
+from wormlab.Bc.Syntax use right, word
+from wormlab.Bwc.Check use eqb-sound
+from wormlab.Bwc.Syntax use 𝔅, eqb
+from wormlab.Cert use Ok, Ok?, System, and-left, and-right, get, get-ok, guard, guard-ok
+from wormlab.Rc.Check use eqn, eqn-sound
+from wormlab.Rc.Syntax use atom, ⊤, ⟨◌⟩◌, Spf, ◌⋏◌
+
+-- 式の等しさ
+abbrev pub eqf : Spf 𝔅 → Spf 𝔅 → Bool
+eqf ⊤ ⊤ = true
+eqf (atom p) (atom q) = eqn p q
+eqf (a ⋏ b) (c ⋏ d) = eqf a c && eqf b d
+eqf (⟨ m ⟩ a) (⟨ n ⟩ b) = eqb m n && eqf a b
+eqf _ _ = false
+
+pub eqf-sound : (a b : Spf 𝔅) → eqf a b ≡ true → a ≡ b
+eqf-sound ⊤ ⊤ p = refl
+eqf-sound (atom p) (atom q) e = ap atom (eqn-sound p q e)
+eqf-sound (a ⋏ b) (c ⋏ d) p =
+    ap₂ ◌⋏◌ (eqf-sound a c (and-left (eqf a c) (eqf b d) p))
+      (eqf-sound b d (and-right (eqf a c) (eqf b d) p))
+eqf-sound (⟨ m ⟩ a) (⟨ n ⟩ b) p =
+    ap₂ ⟨◌⟩◌ (eqb-sound m n (and-left (eqb m n) (eqf a b) p))
+      (eqf-sound a b (and-right (eqb m n) (eqf a b) p))
+eqf-sound _ _ p = absurd (false≢true p)
+
+pub record Seq : Type 0 where
+  pub lhs : Spf 𝔅
+  pub rhs : Spf 𝔅
+
+abbrev pub seq : Spf 𝔅 → Spf 𝔅 → Seq
+seq a b = record { lhs = a; rhs = b }
+
+abbrev pub Der : Seq → Type 0
+Der s = BC s.lhs s.rhs
+
+abbrev pub eqs : Seq → Seq → Bool
+eqs s t = eqf s.lhs t.lhs && eqf s.rhs t.rhs
+
+pub eqs-sound : (s t : Seq) → eqs s t ≡ true → s ≡ t
+eqs-sound s t p =
+    ap₂ seq (eqf-sound s.lhs t.lhs (and-left (eqf s.lhs t.lhs) (eqf s.rhs t.rhs) p))
+      (eqf-sound s.rhs t.rhs (and-right (eqf s.lhs t.lhs) (eqf s.rhs t.rhs) p))
+
+pub data Line : Type 0 where
+  id top : Spf 𝔅 → Line
+  e1 e2 : Spf 𝔅 → Spf 𝔅 → Line
+  andi cut : ℕ → ℕ → Line
+  mon : 𝔅 → 𝔅 → Bool → ℕ → ℕ → Line       -- a b i p s:行 p が φ ⊢ ψ、行 s が副条件なら (a)φ ⊢ (b)ψ
+  trans : 𝔅 → 𝔅 → Bool → ℕ → ℕ → Line     -- a b i p s:同じく (a)(b)φ ⊢ (b)ψ
+  jj : 𝔅 → 𝔅 → Spf 𝔅 → Spf 𝔅 → ℕ → Line   -- a b φ ψ s:行 s が a ⊢ ()b なら (a)φ ∧ (b)ψ ⊢ (a)(φ ∧ (b)ψ)
+
+abbrev pub do-andi : Option Seq → Option Seq → Option Seq
+do-andi none t = none
+do-andi (some s) none = none
+do-andi (some s) (some t) = guard (eqf s.lhs t.lhs) (seq s.lhs (s.rhs ⋏ t.rhs))
+
+abbrev pub do-cut : Option Seq → Option Seq → Option Seq
+do-cut none t = none
+do-cut (some s) none = none
+do-cut (some s) (some t) = guard (eqf s.rhs t.lhs) (seq s.lhs t.rhs)
+
+-- 引いた行が a ⊢ (b か ()b) か
+abbrev pub is-side : 𝔅 → 𝔅 → Bool → Option Seq → Bool
+is-side a b i none = false
+is-side a b i (some s) = eqs s (seq (word a) (word (right b i)))
+
+abbrev pub do-mon : 𝔅 → 𝔅 → Bool → Option Seq → Option Seq → Option Seq
+do-mon a b i none t = none
+do-mon a b i (some s) t = guard (is-side a b i t) (seq (⟨ a ⟩ s.lhs) (⟨ b ⟩ s.rhs))
+
+abbrev pub do-trans : 𝔅 → 𝔅 → Bool → Option Seq → Option Seq → Option Seq
+do-trans a b i none t = none
+do-trans a b i (some s) t = guard (is-side a b i t) (seq (⟨ a ⟩ ⟨ b ⟩ s.lhs) (⟨ b ⟩ s.rhs))
+
+abbrev pub do-j : 𝔅 → 𝔅 → Spf 𝔅 → Spf 𝔅 → Option Seq → Option Seq
+do-j a b φ ψ t = guard (is-side a b true t) (seq (⟨ a ⟩ φ ⋏ ⟨ b ⟩ ψ) (⟨ a ⟩ (φ ⋏ ⟨ b ⟩ ψ)))
+
+abbrev pub step : List Seq → Line → Option Seq
+step e (id a) = some (seq a a)
+step e (top a) = some (seq a ⊤)
+step e (e1 a b) = some (seq (a ⋏ b) a)
+step e (e2 a b) = some (seq (a ⋏ b) b)
+step e (andi i k) = do-andi (get e i) (get e k)
+step e (cut i k) = do-cut (get e i) (get e k)
+step e (mon a b i p s) = do-mon a b i (get e p) (get e s)
+step e (trans a b i p s) = do-trans a b i (get e p) (get e s)
+step e (jj a b φ ψ s) = do-j a b φ ψ (get e s)
+
+andi-ok : (o o' : Option Seq) → Ok? Der o → Ok? Der o' → Ok? Der (do-andi o o')
+andi-ok none o' h h' = tt
+andi-ok (some s) none h h' = tt
+andi-ok (some s) (some t) h h' =
+    guard-ok Der (eqf s.lhs t.lhs) (seq s.lhs (s.rhs ⋏ t.rhs))
+      (λ p. ∧I h (subst (λ l. BC l t.rhs) (sym (eqf-sound s.lhs t.lhs p)) h'))
+
+cut-ok : (o o' : Option Seq) → Ok? Der o → Ok? Der o' → Ok? Der (do-cut o o')
+cut-ok none o' h h' = tt
+cut-ok (some s) none h h' = tt
+cut-ok (some s) (some t) h h' =
+    guard-ok Der (eqf s.rhs t.lhs) (seq s.lhs t.rhs)
+      (λ p. Cut (subst (λ r. BC s.lhs r) (eqf-sound s.rhs t.lhs p) h) h')
+
+side-ok : (a b : 𝔅) (i : Bool) (o : Option Seq) → Ok? Der o → is-side a b i o ≡ true
+    → BC (word a) (word (right b i))
+side-ok a b i none h p = absurd (false≢true p)
+side-ok a b i (some s) h p = subst Der (eqs-sound s (seq (word a) (word (right b i))) p) h
+
+mon-ok : (a b : 𝔅) (i : Bool) (o o' : Option Seq) → Ok? Der o → Ok? Der o' → Ok? Der (do-mon a b i o o')
+mon-ok a b i none o' h h' = tt
+mon-ok a b i (some s) o' h h' =
+    guard-ok Der (is-side a b i o') (seq (⟨ a ⟩ s.lhs) (⟨ b ⟩ s.rhs))
+      (λ p. Mon i h (side-ok a b i o' h' p))
+
+trans-ok : (a b : 𝔅) (i : Bool) (o o' : Option Seq) → Ok? Der o → Ok? Der o' → Ok? Der (do-trans a b i o o')
+trans-ok a b i none o' h h' = tt
+trans-ok a b i (some s) o' h h' =
+    guard-ok Der (is-side a b i o') (seq (⟨ a ⟩ ⟨ b ⟩ s.lhs) (⟨ b ⟩ s.rhs))
+      (λ p. Trans i h (side-ok a b i o' h' p))
+
+pub step-ok : (e : List Seq) (l : Line) → Ok Der e → Ok? Der (step e l)
+step-ok e (id a) h = Id
+step-ok e (top a) h = Top
+step-ok e (e1 a b) h = ∧E1
+step-ok e (e2 a b) h = ∧E2
+step-ok e (andi i k) h = andi-ok (get e i) (get e k) (get-ok Der e i h) (get-ok Der e k h)
+step-ok e (cut i k) h = cut-ok (get e i) (get e k) (get-ok Der e i h) (get-ok Der e k h)
+step-ok e (mon a b i p s) h = mon-ok a b i (get e p) (get e s) (get-ok Der e p h) (get-ok Der e s h)
+step-ok e (trans a b i p s) h = trans-ok a b i (get e p) (get e s) (get-ok Der e p h) (get-ok Der e s h)
+step-ok e (jj a b φ ψ s) h =
+    guard-ok Der (is-side a b true (get e s)) (seq (⟨ a ⟩ φ ⋏ ⟨ b ⟩ ψ) (⟨ a ⟩ (φ ⋏ ⟨ b ⟩ ψ)))
+      (λ p. J (side-ok a b true (get e s) (get-ok Der e s h) p))
+
+abbrev pub BCsys : System
+BCsys = record { Jud = Seq; Der = Der; Line = Line; eq = eqs; eq-sound = eqs-sound; step = step; step-ok = step-ok }
+
+-- 主定理(肯定の側):検査が通れば導出がある
+pub sound : (ls : List Line) (φ ψ : Spf 𝔅) → wormlab.Cert.check BCsys ls (seq φ ψ) ≡ true → BC φ ψ
+sound ls φ ψ p = wormlab.Cert.sound BCsys ls (seq φ ψ) p

@@ -1,0 +1,30 @@
+-- 論文 Thm 3.6 (i) ⇔ (ii) を強めたもの(論文にはない)。
+-- φ ⊢ ψ の導出の副条件は、「左が φ の番号、右が ψ の番号」の比較と、φ の番号 k の k ⊢ k だけでよい。
+from std.Bool use Bool, false
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Path use refl, ◌≡◌
+from wormlab.Bc.Basic use sound
+from wormlab.Bc.Canonical use Th, main-mono, model, model-bc, root-back, root-forces
+from wormlab.Bc.Derivation use BC, Main, TBC, Theory, from-main
+from wormlab.Bc.Syntax use cmp
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Rc.Syntax use Spf, atom
+from wormlab.Rc.Transport use Occurs
+
+abbrev pub Sharp : Spf 𝔅 → Spf 𝔅 → Theory
+Sharp φ ψ σ = TBC σ × Occurs σ.src φ × (Occurs σ.tgt ψ ⊎ (σ.src ≡ σ.tgt))
+
+refl-t : (φ ψ : Spf 𝔅) (k : 𝔅) → Occurs k φ → Sharp φ ψ (cmp k k false)
+refl-t φ ψ k o = (BC.Id, o, inr refl)
+
+enough : (φ ψ : Spf 𝔅) (k l : 𝔅) (i : Bool) → Occurs k φ → Occurs l ψ → TBC (cmp k l i)
+    → Sharp φ ψ (cmp k l i)
+enough φ ψ k l i o m s = (s, o, inl m)
+
+pub sharp : (φ ψ : Spf 𝔅) → BC φ ψ ↔ Main (Sharp φ ψ) φ ψ
+sharp φ ψ =
+    (λ d. root-back (Sharp φ ψ) φ ψ (refl-t φ ψ) (enough φ ψ)
+        (sound φ ψ d (model (Th (Sharp φ ψ) φ) ψ) (model-bc (Th (Sharp φ ψ) φ) ψ)
+          (λ x p. Th (Sharp φ ψ) φ x (atom p)) (inl tt)
+          (root-forces (Sharp φ ψ) φ ψ (refl-t φ ψ) (enough φ ψ))),
+      λ d. from-main (main-mono (Sharp φ ψ) TBC (λ σ s. s.0) d))
