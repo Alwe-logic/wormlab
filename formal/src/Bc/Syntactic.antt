@@ -53,7 +53,7 @@ abbrev pub On : List 𝔅 → Theory
 On l σ = TBC σ × (σ.src ∈ l) × (σ.tgt ∈ l)
 
 -- Lemma A.1:s < t の向きは rep t ⊢ ()rep s
-pub transl : {S : Type 0} {less : S → S → Type 0} (rep : S → 𝔅) {T : Theory}
+abbrev pub transl : {S : Type 0} {less : S → S → Type 0} (rep : S → 𝔅) {T : Theory}
     → ((s : S) → T (cmp (rep s) (rep s) false))
     → ((s t : S) → less s t → T (cmp (rep t) (rep s) true))
     → {χ θ : Spf S} → Der less χ θ
@@ -71,7 +71,7 @@ transl rep e h (Der.J {m} {n} p) = Main.J (h m n p)
 
 -- Lemma A.2。ρ = rep ∘ idx
 mod _ {S : Type 0} (rep : S → 𝔅) (idx : 𝔅 → S) {T : Theory} where
-  pub out : (φ : Spf 𝔅)
+  abbrev pub out : (φ : Spf 𝔅)
       → ((x : 𝔅) → x ∈ mods φ → T (cmp x (rep (idx x)) false))
       → Main T φ (rename rep (rename idx φ))
   out ⊤ h = Main.Top
@@ -81,7 +81,7 @@ mod _ {S : Type 0} (rep : S → 𝔅) (idx : 𝔅 → S) {T : Theory} where
         (Main.Cut Main.∧E2 (out b λ x m. h x (in-right (mods a) m)))
   out (⟨ k ⟩ a) h = Main.Mon false (out a λ x m. h x (there m)) (h k here)
 
-  pub back : (φ : Spf 𝔅)
+  abbrev pub back : (φ : Spf 𝔅)
       → ((x : 𝔅) → x ∈ mods φ → T (cmp (rep (idx x)) x false))
       → Main T (rename rep (rename idx φ)) φ
   back ⊤ h = Main.Top

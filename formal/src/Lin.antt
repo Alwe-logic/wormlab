@@ -152,3 +152,10 @@ given {a} {b} {l} {r} p q = cancel a (le_trans (add-le-add (le_refl l) p) q)
     cancel : (k : ℕ) → l + k ≤ r + k → l ≤ r
     cancel zero h = h
     cancel (suc k) (suc-le-suc h) = cancel k h
+
+pub times-right : (k : ℕ) {a b : ℕ} → a ≤ b → k * a ≤ k * b
+times-right k zero-le = zero-le
+times-right k (suc-le-suc p) = add-le-add (times-right k p) (le_refl k)
+
+pub times-both : {a b c d : ℕ} → a ≤ b → c ≤ d → a * c ≤ b * d
+times-both {a} {b} {c} {d} p q = le_trans (times-left a b c p) (times-right b q)
