@@ -24,7 +24,7 @@ for t in Rc.Kripke.sound Rc.Check.sound Rc.Model.unprovable Rc.Complete.decide R
   Wc.Decide.head-body-lt Wc.Decide.head-body-le Bwc.Check.sound \
   Bc.Final.A1-only Bc.Final.A1-fixed Bc.Final.A1-coinduction Bc.Final.A1-induction Bc.Final.A2 Bc.Final.A2-signature Bc.Final.A3 Bc.Final.A3-stage \
   Bc.Final.A4 Bc.Final.A4-all Bc.Final.B-irreflexive Bc.Final.B-trichotomy Bc.Final.B-incomparable Bc.Final.B-order Bc.Final.B-equivalence \
-  Bc.Final.decidable Bc.Final.refuted Bc.Check.sound Bc.Canonical.direct Bc.Closure.Ψ₀-spec Bc.Autonomous.optimal-not Bc.Sharp.sharp Bc.Lambda.order \
+  Bc.Final.decidable Bc.Final.refuted Bc.Final.appendix-A Bc.Final.closure-model Bc.Final.closure-BC Bc.Check.sound Bc.Canonical.direct Bc.Closure.Ψ₀-spec Bc.Autonomous.optimal-not Bc.Sharp.sharp Bc.Lambda.order \
   Bwc.Final.theorem-a Bwc.Final.trichotomy Bwc.Final.decidable Bwc.Final.embeds Bwc.Final.not-right-monotone Bwc.Final.below-not-derivable \
   Bwc.Final.refuted Bwc.CutFree.D11 Bwc.Theorems.local-bwc \
   Bi.Kripke.sound Bi.Glue.glue-isBI Bi.Final.completeness Bi.Final.conservativity Bi.Final.completeness-BI Bi.Final.lemma-3-16 \

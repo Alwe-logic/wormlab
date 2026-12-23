@@ -1,0 +1,228 @@
+-- 論文の付録 A:RC_Λ の導出を BC の導出に直接書き換える。定理 6.11 (⇐) の 2 つ目の証明。
+-- 使うのは (★)(WordOrder)、保存性(Rc.Transport)、入れ子の深さの帰納法だけ。
+-- フレーム・標準モデル・Ψ の不動点の一意性(Thm 3.6・4.5)は使わない。
+--   transl  :Lemma A.1
+--   out・back:Lemma A.2
+--   lemma-A3:Lemma A.3
+--   from-rc :2 つ目の証明。副条件は ⊤ と φ, ψ の番号の比較だけ
+from std.Bool use false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use suc, zero, ℕ, ◌+◌
+from wormlab.Bc.Derivation use BC, Main, TBC, Theory, from-main
+from wormlab.Bc.Letters use tr-irrefl
+from wormlab.Bc.Order use WordOrder
+from wormlab.Bc.Syntax use cmp, word
+from wormlab.Bwc.Ranking use Ranking, agree, ranking
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Bwc.Theorems use
+    Deep, deep, deep-in, deep-left, deep-right, in-letters, nil, occ-letters
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Syntax use Spf, atom, rename, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Rc.Transport use Occurs, transport
+from wormlab.Wc.Basic use in-left, in-right, in-split
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+-- 式に現れる番号の列
+abbrev pub mods : {X : Type 0} → Spf X → List X
+mods ⊤ = []
+mods (atom p) = []
+mods (a ⋏ b) = mods a ++ mods b
+mods (⟨ k ⟩ a) = k ∷ mods a
+
+pub occ-mods : {X : Type 0} {x : X} (a : Spf X) → Occurs x a → x ∈ mods a
+occ-mods ⊤ o = elim o [ ]
+occ-mods (atom p) o = elim o [ ]
+occ-mods (a ⋏ b) (Occurs.left o) = in-left (mods b) (occ-mods a o)
+occ-mods (a ⋏ b) (Occurs.right o) = in-right (mods a) (occ-mods b o)
+occ-mods (⟨ k ⟩ a) Occurs.here = here
+occ-mods (⟨ k ⟩ a) (Occurs.under o) = there (occ-mods a o)
+
+pub mods-occ : {X : Type 0} {x : X} (a : Spf X) → x ∈ mods a → Occurs x a
+mods-occ ⊤ m = elim m [ ]
+mods-occ (atom p) m = elim m [ ]
+mods-occ (a ⋏ b) m = elim (in-split (mods a) m) [
+  | inl k ↦ Occurs.left (mods-occ a k)
+  | inr k ↦ Occurs.right (mods-occ b k)
+]
+mods-occ (⟨ k ⟩ a) here = Occurs.here
+mods-occ (⟨ k ⟩ a) (there m) = Occurs.under (mods-occ a m)
+
+-- 列 l の語どうしの、導ける比較。論文の T_BC ∩ Cmp(L)
+abbrev pub On : List 𝔅 → Theory
+On l σ = TBC σ × (σ.src ∈ l) × (σ.tgt ∈ l)
+
+-- Lemma A.1:s < t の向きは rep t ⊢ ()rep s
+pub transl : {S : Type 0} {less : S → S → Type 0} (rep : S → 𝔅) {T : Theory}
+    → ((s : S) → T (cmp (rep s) (rep s) false))
+    → ((s t : S) → less s t → T (cmp (rep t) (rep s) true))
+    → {χ θ : Spf S} → Der less χ θ
+    → Main T (rename rep χ) (rename rep θ)
+transl rep e h Der.Id = Main.Id
+transl rep e h Der.Top = Main.Top
+transl rep e h Der.∧E1 = Main.∧E1
+transl rep e h Der.∧E2 = Main.∧E2
+transl rep e h (Der.∧I c d) = Main.∧I (transl rep e h c) (transl rep e h d)
+transl rep e h (Der.Cut c d) = Main.Cut (transl rep e h c) (transl rep e h d)
+transl rep e h (Der.Nec {n} d) = Main.Mon false (transl rep e h d) (e n)
+transl rep e h (Der.Four {n}) = Main.Trans false Main.Id (e n)
+transl rep e h (Der.Mono {m} {n} p) = Main.Mon true Main.Id (h m n p)
+transl rep e h (Der.J {m} {n} p) = Main.J (h m n p)
+
+-- Lemma A.2。ρ = rep ∘ idx
+mod _ {S : Type 0} (rep : S → 𝔅) (idx : 𝔅 → S) {T : Theory} where
+  pub out : (φ : Spf 𝔅)
+      → ((x : 𝔅) → x ∈ mods φ → T (cmp x (rep (idx x)) false))
+      → Main T φ (rename rep (rename idx φ))
+  out ⊤ h = Main.Top
+  out (atom p) h = Main.Id
+  out (a ⋏ b) h =
+      Main.∧I (Main.Cut Main.∧E1 (out a λ x m. h x (in-left (mods b) m)))
+        (Main.Cut Main.∧E2 (out b λ x m. h x (in-right (mods a) m)))
+  out (⟨ k ⟩ a) h = Main.Mon false (out a λ x m. h x (there m)) (h k here)
+
+  pub back : (φ : Spf 𝔅)
+      → ((x : 𝔅) → x ∈ mods φ → T (cmp (rep (idx x)) x false))
+      → Main T (rename rep (rename idx φ)) φ
+  back ⊤ h = Main.Top
+  back (atom p) h = Main.Id
+  back (a ⋏ b) h =
+      Main.∧I (Main.Cut Main.∧E1 (back a λ x m. h x (in-left (mods b) m)))
+        (Main.Cut Main.∧E2 (back b λ x m. h x (in-right (mods a) m)))
+  back (⟨ k ⟩ a) h = Main.Mon false (back a λ x m. h x (there m)) (h k here)
+
+mod _ (O : WordOrder) where
+  abbrev τ : Spf 𝔅 → Spf O.Λ
+  τ φ = rename O.cls φ
+
+  -- 論文の L:⊤ と φ, ψ の番号
+  abbrev pub Mods : Spf 𝔅 → Spf 𝔅 → List 𝔅
+  Mods φ ψ = 𝔅.⊤ ∷ (mods φ ++ mods ψ)
+
+  -- 語の比較について (⇐) が L の上で言えていれば、番号が L に入る式についても言える
+  lift : (φ ψ : Spf 𝔅)
+      → ((x y : 𝔅)
+          → x ∈ Mods φ ψ
+          → y ∈ Mods φ ψ
+          → (Der O.lt (τ (word x)) (τ (word y)) → TBC (cmp x y false))
+            × (Der O.lt (τ (word x)) (⟨ O.cls 𝔅.⊤ ⟩ τ (word y)) → TBC (cmp x y true)))
+      → Der O.lt (τ φ) (τ ψ)
+      → Main (On (Mods φ ψ)) φ ψ
+  lift φ ψ ih d =
+      Main.Cut
+        (out R.rep R.idx φ λ x m.
+          let k = in-φ x m in
+          ((ih x (ρ x) k (R.rep-in (R.idx x))).0 (swap x k).1, k, R.rep-in (R.idx x)))
+        (Main.Cut (transl R.rep same less e) (
+          back R.rep R.idx ψ λ x m.
+            let k = in-ψ x m in
+            ((ih (ρ x) x (R.rep-in (R.idx x)) k).0 (swap x k).0, R.rep-in (R.idx x), k)))
+    where
+      R : Ranking O.lt O.cls (Mods φ ψ)
+      R = ranking O.linear O.cls (Mods φ ψ) 𝔅.⊤ here
+
+      ρ : 𝔅 → 𝔅
+      ρ x = R.rep (R.idx x)
+
+      in-φ : (x : 𝔅) → x ∈ mods φ → x ∈ Mods φ ψ
+      in-φ x m = there (in-left (mods ψ) m)
+
+      in-ψ : (x : 𝔅) → x ∈ mods ψ → x ∈ Mods φ ψ
+      in-ψ x m = there (in-right (mods φ) m)
+
+      occ : (x : 𝔅) → Occurs x φ ⊎ Occurs x ψ → x ∈ Mods φ ψ
+      occ x (inl o) = in-φ x (occ-mods φ o)
+      occ x (inr o) = in-ψ x (occ-mods ψ o)
+
+      swap : (x : 𝔅)
+          → x ∈ Mods φ ψ
+          → Der O.lt (τ (word (R.rep (R.idx x)))) (τ (word x))
+            × Der O.lt (τ (word x)) (τ (word (R.rep (R.idx x))))
+      swap x m = (O.same (R.rep (R.idx x)) x).0 (R.idx-cls x m)
+
+      same : (s : R.S) → On (Mods φ ψ) (cmp (R.rep s) (R.rep s) false)
+      same s = (BC.Id, R.rep-in s, R.rep-in s)
+
+      less : (s t : R.S) → R.less s t → On (Mods φ ψ) (cmp (R.rep t) (R.rep s) true)
+      less s t p =
+          ((ih (R.rep t) (R.rep s) (R.rep-in t) (R.rep-in s)).1
+              ((O.star (R.rep t) (R.rep s)).0 (R.mono s t p)),
+            R.rep-in t, R.rep-in s)
+
+      e : Der R.less (rename R.idx φ) (rename R.idx ψ)
+      e =
+          transport O.linear R.linear O.cls R.idx φ ψ
+            (λ x y ox oy. agree O.linear O.cls (Mods φ ψ) R x y (occ x ox) (occ y oy)) d
+
+  -- Lemma A.3 の主張。語 a, b の深さは n 以下
+  abbrev Claim : 𝔅 → 𝔅 → Type 0
+  Claim a b =
+      (Der O.lt (τ (word a)) (τ (word b)) → Main (On (Mods (word a) (word b))) (word a) (word b))
+      × (Der O.lt (τ (word a)) (⟨ O.cls 𝔅.⊤ ⟩ τ (word b))
+          → Main (On (Mods (word a) (⟨ 𝔅.⊤ ⟩ word b))) (word a) (⟨ 𝔅.⊤ ⟩ word b))
+
+  forget : {l : List 𝔅} {φ ψ : Spf 𝔅} → Main (On l) φ ψ → BC φ ψ
+  forget d = from-main (wormlab.Bc.Equivalence.main-mono (λ σ s. s.0) d)
+
+  deep-mods : (n : ℕ) (a b : 𝔅)
+      → Deep (suc n) a
+      → Deep (suc n) b
+      → (x : 𝔅) → x ∈ mods (word a) ++ mods (word b)
+      → Deep n x
+  deep-mods n a b da db x m = elim (in-split (mods (word a)) m) [
+    | inl k ↦ deep-in da (in-letters a (occ-letters a (mods-occ (word a) k)))
+    | inr k ↦ deep-in db (in-letters b (occ-letters b (mods-occ (word b) k)))
+  ]
+
+  -- 深さ n の語についての主張から、番号が深さ n の式へ、そして深さ n + 1 の語へ
+  claim-suc : (n : ℕ)
+      → ((a b : 𝔅) → Deep n a → Deep n b → Claim a b)
+      → (a b : 𝔅) → Deep (suc n) a
+      → Deep (suc n) b
+      → Claim a b
+  claim-suc n ih a b da db =
+      (lift (word a) (word b) λ x y mx my. small x y (deep0 x mx) (deep0 y my),
+        lift (word a) (⟨ 𝔅.⊤ ⟩ word b) λ x y mx my. small x y (deep1 x mx) (deep1 y my))
+    where
+      small : (x y : 𝔅)
+          → Deep n x
+          → Deep n y
+          → (Der O.lt (τ (word x)) (τ (word y)) → TBC (cmp x y false))
+            × (Der O.lt (τ (word x)) (⟨ O.cls 𝔅.⊤ ⟩ τ (word y)) → TBC (cmp x y true))
+      small x y dx dy = let c = ih x y dx dy in (λ d. forget (c.0 d), λ d. forget (c.1 d))
+
+      deep0 : (x : 𝔅) → x ∈ Mods (word a) (word b) → Deep n x
+      deep0 _ here = nil
+      deep0 x (there m) = deep-mods n a b da db x m
+
+      tail : (x : 𝔅) → x ∈ 𝔅.⊤ ∷ mods (word b) → Deep n x
+      tail _ here = nil
+      tail x (there k) = deep-mods n a b da db x (in-right (mods (word a)) k)
+
+      deep1 : (x : 𝔅) → x ∈ Mods (word a) (⟨ 𝔅.⊤ ⟩ word b) → Deep n x
+      deep1 _ here = nil
+      deep1 x (there m) = elim (in-split (mods (word a)) m) [
+        | inl k ↦ deep-mods n a b da db x (in-left (mods (word b)) k)
+        | inr k ↦ tail x k
+      ]
+
+  claim : (n : ℕ) (a b : 𝔅) → Deep n a → Deep n b → Claim a b
+  claim zero 𝔅.⊤ 𝔅.⊤ da db =
+      (λ d. Main.Id, λ d. absurd (tr-irrefl O.linear O.cls 𝔅.⊤ (O.cls 𝔅.⊤) d))
+  claim zero (𝔅.⟨◌⟩◌ x a) b da db = elim da [ ]
+  claim zero 𝔅.⊤ (𝔅.⟨◌⟩◌ y b) da db = elim db [ ]
+  claim (suc n) a b da db = claim-suc n (claim n) a b da db
+
+  -- Lemma A.3
+  pub lemma-A3 : (a b : 𝔅) → Claim a b
+  lemma-A3 a b =
+      claim ((deep a).0 + (deep b).0) a b (deep-right (deep b).0 (deep a).1)
+        (deep-left (deep a).0 (deep b).1)
+
+  -- 定理 6.11 (⇐) の 2 つ目の証明
+  pub from-rc-main : (φ ψ : Spf 𝔅) → Der O.lt (τ φ) (τ ψ) → Main (On (Mods φ ψ)) φ ψ
+  from-rc-main φ ψ =
+      lift φ ψ λ x y mx my. let c = lemma-A3 x y in (λ d. forget (c.0 d), λ d. forget (c.1 d))
+
+  pub from-rc : (φ ψ : Spf 𝔅) → Der O.lt (τ φ) (τ ψ) → BC φ ψ
+  from-rc φ ψ d = forget (from-rc-main φ ψ d)

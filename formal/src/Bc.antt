@@ -8,6 +8,7 @@ pub mod Canonical
 pub mod Direct
 pub mod Nesting
 pub mod Closure
+pub mod TreeClosure
 pub mod Autonomous
 pub mod FiniteWords
 pub mod Quotient
@@ -18,4 +19,5 @@ pub mod Check
 pub mod Evidence
 pub mod Refute
 pub mod Sharp
+pub mod Syntactic
 pub mod Final
