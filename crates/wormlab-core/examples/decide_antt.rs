@@ -1,25 +1,44 @@
 //! 判定の照合：wormlab の判定（`wc::decide`・`rc::entails`）の答えを、AnTT で正しさを証明した判定に計算させて比べる。
 //!
-//!   cargo run --release -p wormlab-core --example decide_antt -- <出力フォルダ> [worm の件数] [RC の件数]
+//!   cargo run --release -p wormlab-core --example decide_antt -- <出力フォルダ> [worm の件数] [RC の件数] [括弧語の件数]
 //!
 //! - DecWorm*.antt：`decb a b ≡ 真偽`（formal/src/Wc/Decb.antt。RC・WC と一致することは Wc.Theorems.decb-correct）
 //! - DecRc*.antt：`holds (dec nat-linear a b) ≡ 真偽`（formal/src/Rc/Complete.antt の決定手続き）
 //!
-//! 成り立つもの・成り立たないものを半分ずつ。
+//! - DecBracket*.antt：`compare a b ≡ 大小`・`normal a ≡ 正規形`（formal/src/Bc/Compare.antt。
+//!   `Bracket::cmp_syntactic`・`normal_form_syntactic` と同じ手続き）
+//!
+//! 成り立つもの・成り立たないものを半分ずつ（括弧語は 3 通りの答えがどれも出るように選ぶ）。
 
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
+use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::fmt::Write;
 use wormlab_core::rc::entails;
-use wormlab_core::{Spf, Worm, wc};
+use wormlab_core::{Bracket, Spf, Worm, wc};
 
 const PER_FILE: usize = 500;
 
 fn worm(w: &Worm) -> String {
     let l: Vec<String> = w.letters().iter().map(|n| n.to_string()).collect();
     if l.is_empty() { "[]".into() } else { format!("({} ∷ [])", l.join(" ∷ ")) }
+}
+
+fn bracket(a: &Bracket) -> String {
+    a.letters().iter().rev().fold("⊤".into(), |rest, x| format!("(⟨ {} ⟩ {rest})", bracket(x)))
+}
+
+/// 括弧の対が n 個の語
+fn random_bracket(n: u64, rnd: &mut impl FnMut(u64) -> u64) -> Bracket {
+    let (mut left, mut letters) = (n, Vec::new());
+    while left > 0 {
+        let k = rnd(left);
+        letters.push(random_bracket(k, rnd));
+        left -= k + 1;
+    }
+    Bracket::new(letters)
 }
 
 fn formula(a: &Spf) -> String {
@@ -78,6 +97,33 @@ fn main() {
     }
     write(dir, "DecWorm", "from std.Bool use false, true\nfrom std.List use [], ◌∷◌\nfrom std.Path use refl, ◌≡◌\nfrom wormlab.Wc.Decb use decb\n", &out);
     println!("worm の判定 {}：成り立つ {}、成り立たない {}、最長 {max} 文字", out.len(), cnt[1], cnt[0]);
+
+    let nb: usize = a.get(3).map_or(nw, |s| s.parse().unwrap());
+    let (mut seen, mut out, mut cnt, mut max) = (HashSet::new(), Vec::new(), [0usize; 3], 0);
+    while out.len() < nb {
+        let (n, m) = (1 + rnd(11), 1 + rnd(11));
+        let x = random_bracket(n, &mut rnd);
+        // 3 回に 1 回は、x に吸収される語を後ろに付けて、同値になりやすくする
+        let y = if rnd(3) == 0 {
+            let mut l = x.letters().to_vec();
+            l.extend(random_bracket(1 + rnd(3), &mut rnd).letters().iter().cloned());
+            Bracket::new(l)
+        } else {
+            random_bracket(m, &mut rnd)
+        };
+        let v = x.cmp_syntactic(&y);
+        if cnt[(v as i8 + 1) as usize] >= nb.div_ceil(3) || !seen.insert((x.clone(), y.clone())) { continue }
+        cnt[(v as i8 + 1) as usize] += 1;
+        max = max.max(x.pairs() + y.pairs());
+        let ans = match v { Ordering::Less => "low", Ordering::Equal => "mid", Ordering::Greater => "high" };
+        let (i, bx, by) = (out.len(), bracket(&x), bracket(&y));
+        let mut s = String::new();
+        writeln!(s, "b{i} : compare {bx} {by} ≡ {ans}\nb{i} = refl\n").unwrap();
+        writeln!(s, "n{i} : normal {by} ≡ {}\nn{i} = refl\n", bracket(&y.normal_form_syntactic())).unwrap();
+        out.push(s);
+    }
+    write(dir, "DecBracket", "from std.Path use refl, ◌≡◌\nfrom wormlab.Bc.Compare use compare, normal\nfrom wormlab.Bwc.Syntax use ⊤, ⟨◌⟩◌\nfrom wormlab.Wc.Heads use high, low, mid\n", &out);
+    println!("括弧語の比較と正規形 {}：◁ {}、同値 {}、▷ {}、括弧の対は最大 {max}", out.len(), cnt[0], cnt[1], cnt[2]);
 
     let mut run = TestRunner::new_with_rng(Config::default(), TestRng::from_seed(RngAlgorithm::ChaCha, &[23; 32]));
     let (g1, g2) = (spf(3, 4, 16), spf(4, 5, 24));

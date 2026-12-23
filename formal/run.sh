@@ -15,20 +15,22 @@ cargo run --release -q -p wormlab-core --example wc_antt  -- gen/src "$N" "$B"
 cargo run --release -q -p wormlab-core --example bc_antt  -- gen/src "$N" "$B" --final
 cargo run --release -q -p wormlab-core --example bi_antt  -- gen/src "$N" "$B"
 cargo run --release -q -p wormlab-core --example ord_antt -- gen/src "$N"
-cargo run --release -q -p wormlab-core --example decide_antt -- gen/src "$((2 * N))" "$N"
+cargo run --release -q -p wormlab-core --example decide_antt -- gen/src "$((2 * N))" "$N" "$N"
 (cd gen/src; for f in [A-Z]*.antt; do echo "pub mod ${f%.antt}"; done) > gen/Lib.tmp && mv gen/Lib.tmp gen/src/Lib.antt
 "$ANTT/target/release/antt" check src 2>&1 | grep "checked together"
 # 主定理が使う公理（none のはず）。遅いカーネルで検査される
 for t in Rc.Kripke.sound Rc.Check.sound Rc.Model.unprovable Rc.Complete.decide Rc.Complete.complete-finite Rc.Decide.holds-correct \
-  Rc.Irrefl.irreflexive Rc.Bound.short-proof Rc.Bound.cubic-steps Wc.Check.sound Wc.Theorems.trichotomy Wc.Theorems.wc-iff-rc Wc.Theorems.decide-worm Wc.Theorems.decb-correct Wc.Bound.short-proof Wc.Bound.cubic-steps \
-  Wc.Decide.head-body-lt Wc.Decide.head-body-le Bwc.Check.sound \
+  Rc.Irrefl.irreflexive Rc.Bound.short-proof Rc.Bound.cubic-steps Rc.Horn.program-size Rc.Horn.two-premises Rc.Horn.program-correct Wc.Check.sound Wc.Theorems.trichotomy Wc.Theorems.wc-iff-rc Wc.Theorems.decide-worm Wc.Theorems.decb-correct Wc.Bound.short-proof Wc.Bound.cubic-steps \
+  Wc.Decide.head-body-lt Wc.Decide.head-body-le Wc.Heads.segs-right Wc.Heads.heads-same Wc.Bnf.bnf-same Wc.Bnf.bnf-unique Wc.Rel.rel-right Wc.Rank.ranking-right Bwc.Check.sound \
   Bc.Final.A1-only Bc.Final.A1-fixed Bc.Final.A1-coinduction Bc.Final.A1-induction Bc.Final.A2 Bc.Final.A2-signature Bc.Final.A3 Bc.Final.A3-stage \
   Bc.Final.A4 Bc.Final.A4-all Bc.Final.B-irreflexive Bc.Final.B-trichotomy Bc.Final.B-incomparable Bc.Final.B-order Bc.Final.B-equivalence \
   Bc.Final.decidable Bc.Final.refuted Bc.Final.appendix-A Bc.Final.closure-model Bc.Final.closure-BC Bc.Check.sound Bc.Canonical.direct Bc.Closure.Ψ₀-spec Bc.Autonomous.optimal-not Bc.Sharp.sharp Bc.Lambda.order \
+  Bc.Size.shared-sound Bc.Shared.shared-proof Bc.TreeSize.normal-exists Bc.TreeLower.normal-tree-lower Bc.TreeUpper.tree-upper \
+  Bc.Compare.compare-correct Bc.Compare.normal-equal Bc.Compare.normal-unique Bc.Compare.normal-iff Bc.Rank.rank-correct Bc.Rank.sequent-by-ranks \
   Bwc.Final.theorem-a Bwc.Final.trichotomy Bwc.Final.decidable Bwc.Final.embeds Bwc.Final.not-right-monotone Bwc.Final.below-not-derivable \
   Bwc.Final.refuted Bwc.CutFree.D11 Bwc.Theorems.local-bwc \
   Bi.Kripke.sound Bi.Glue.glue-isBI Bi.Final.completeness Bi.Final.conservativity Bi.Final.completeness-BI Bi.Final.lemma-3-16 \
-  Bi.Final.proved-BI Bi.Final.refuted-BI \
+  Bi.Final.proved-BI Bi.Final.refuted-BI Bi.Tree.base Bi.Decide.finite-model Bi.Final.ground-model Bi.Final.decidable Bi.Final.decidable-BI \
   Ord.Final.notation-linear Ord.Final.notation-wf Ord.Final.worm-lt Ord.Final.worm-eq Ord.Final.bracket-lt Ord.Final.bracket-eq \
   Ord.Final.bracket-nf Ord.Final.bracket-onto Ord.Final.bracket-rc Ord.Final.bracket-wf Ord.Laws.hyp-add Ord.Laws.hyp-mono Ord.Laws.add-assoc \
   Battle.Final.fundamental-below Battle.Final.fundamental-increasing Battle.Final.fundamental-cofinal Battle.Final.standard-battle-ends Battle.Final.hardy Battle.Final.hardy-sum Battle.Final.fast-growing Battle.Final.battle-step-wc Battle.Final.battle-step-rc Battle.Final.worm-battle-ends Battle.Final.bracket-step Battle.Final.bracket-ends Battle.Final.same-battle Battle.Final.normal-value Battle.Final.closed-form Battle.Final.length Battle.Final.length-total Battle.Final.length-of-omegas Battle.Final.length-of-square Battle.Final.length-bound \
