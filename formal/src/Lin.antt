@@ -1,0 +1,154 @@
+-- 自然数の線形不等式の小さい検査器(反射による)。係数を比べるだけで、すべての値で e ≤ f を示す。
+-- 使い方:lin env e f refl : ⟦e⟧ env ≤ ⟦f⟧ env。仮定 a ≤ b は under で足す。
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Nat use
+    add-le-add, add_assoc, add_left_comm, le_refl, le_trans, suc, suc-le-suc, zero, zero-le, ℕ, ◌*◌,
+    ◌+◌, ◌≤◌
+from std.Path use ap, ap₂, refl, subst₂, sym, ◌∙◌, ◌≡◌
+
+pub data Ex : Type 0 where
+  v : ℕ → Ex
+  cn : ℕ → Ex
+  ◌⊕◌ : Ex → Ex → Ex
+  ◌⊛◌ : ℕ → Ex → Ex
+
+infixl 60 ◌⊕◌
+infixr 70 ◌⊛◌
+abbrev pub get : List ℕ → ℕ → ℕ
+get [] i = zero
+get (a ∷ env) zero = a
+get (a ∷ env) (suc i) = get env i
+
+abbrev pub ev : List ℕ → Ex → ℕ
+ev env (v i) = get env i
+ev env (cn k) = k
+ev env (e ⊕ f) = ev env e + ev env f
+ev env (k ⊛ e) = k * ev env e
+
+abbrev dot : List ℕ → List ℕ → ℕ
+dot [] env = zero
+dot (c ∷ cs) [] = zero
+dot (c ∷ cs) (e ∷ env) = c * e + dot cs env
+
+abbrev pub one : ℕ → List ℕ
+one zero = [ 1 ]
+one (suc i) = zero ∷ one i
+
+abbrev pub plus : List ℕ → List ℕ → List ℕ
+plus [] ds = ds
+plus (c ∷ cs) [] = c ∷ cs
+plus (c ∷ cs) (d ∷ ds) = (c + d) ∷ plus cs ds
+
+abbrev pub scale : ℕ → List ℕ → List ℕ
+scale k [] = []
+scale k (c ∷ cs) = (k * c) ∷ scale k cs
+
+abbrev pub coef : Ex → List ℕ
+coef (v i) = one i
+coef (cn k) = []
+coef (e ⊕ f) = plus (coef e) (coef f)
+coef (k ⊛ e) = scale k (coef e)
+
+abbrev pub cst : Ex → ℕ
+cst (v i) = zero
+cst (cn k) = k
+cst (e ⊕ f) = cst e + cst f
+cst (k ⊛ e) = k * cst e
+
+abbrev pub leb : ℕ → ℕ → Bool
+leb zero k = true
+leb (suc m) zero = false
+leb (suc m) (suc k) = leb m k
+
+abbrev pub both : Bool → Bool → Bool
+both true b = b
+both false b = false
+
+abbrev pub all : List ℕ → List ℕ → Bool
+all [] ds = true
+all (c ∷ cs) [] = both (leb c zero) (all cs [])
+all (c ∷ cs) (d ∷ ds) = both (leb c d) (all cs ds)
+
+leb-le : (m k : ℕ) → leb m k ≡ true → m ≤ k
+leb-le zero k e = zero-le
+leb-le (suc m) zero e = absurd (false≢true e)
+leb-le (suc m) (suc k) e = suc-le-suc (leb-le m k e)
+
+both-l : (a b : Bool) → both a b ≡ true → a ≡ true
+both-l true b e = refl
+both-l false b e = e
+
+both-r : (a b : Bool) → both a b ≡ true → b ≡ true
+both-r true b e = e
+both-r false b e = absurd (false≢true e)
+
+swap4 : (a b c d : ℕ) → (a + b) + (c + d) ≡ (a + c) + (b + d)
+swap4 a b c d =
+    add_assoc a b (c + d) ∙ (ap (λ t. a + t) (add_left_comm b c d) ∙ sym (add_assoc a c (b + d)))
+
+dot-one : (i : ℕ) (env : List ℕ) → dot (one i) env ≡ get env i
+dot-one zero [] = refl
+dot-one (suc i) [] = refl
+dot-one zero (a ∷ env) = std.Nat.one-mul a
+dot-one (suc i) (a ∷ env) =
+    ap₂ (λ s t. s + t) (std.Nat.zero-mul a) (dot-one i env) ∙ std.Nat.zero-add (get env i)
+
+dot-plus : (cs ds env : List ℕ) → dot (plus cs ds) env ≡ dot cs env + dot ds env
+dot-plus [] ds env = sym (std.Nat.zero-add (dot ds env))
+dot-plus (c ∷ cs) [] env = refl
+dot-plus (c ∷ cs) (d ∷ ds) [] = refl
+dot-plus (c ∷ cs) (d ∷ ds) (e ∷ env) =
+    ap₂ (λ s t. s + t) (std.Nat.add-mul c d e) (dot-plus cs ds env)
+    ∙ swap4 (c * e) (d * e) (dot cs env) (dot ds env)
+
+dot-scale : (k : ℕ) (cs env : List ℕ) → dot (scale k cs) env ≡ k * dot cs env
+dot-scale k [] env = refl
+dot-scale k (c ∷ cs) [] = refl
+dot-scale k (c ∷ cs) (e ∷ env) =
+    ap₂ (λ s t. s + t) (std.Nat.mul_assoc k c e) (dot-scale k cs env)
+    ∙ sym (std.Nat.mul-add k (c * e) (dot cs env))
+
+normal : (env : List ℕ) (e : Ex) → ev env e ≡ cst e + dot (coef e) env
+normal env (v i) = sym (std.Nat.zero-add (dot (one i) env) ∙ dot-one i env)
+normal env (cn k) = refl
+normal env (e ⊕ f) =
+    ap₂ (λ s t. s + t) (normal env e) (normal env f)
+    ∙ (swap4 (cst e) (dot (coef e) env) (cst f) (dot (coef f) env)
+        ∙ ap (λ t. (cst e + cst f) + t) (sym (dot-plus (coef e) (coef f) env)))
+normal env (k ⊛ e) =
+    ap (λ t. k * t) (normal env e)
+    ∙ (std.Nat.mul-add k (cst e) (dot (coef e) env)
+        ∙ ap (λ t. k * cst e + t) (sym (dot-scale k (coef e) env)))
+
+pub times-left : (a b c : ℕ) → a ≤ b → a * c ≤ b * c
+times-left a b zero p = zero-le
+times-left a b (suc c) p = add-le-add (times-left a b c p) p
+
+dot-le : (cs ds env : List ℕ) → all cs ds ≡ true → dot cs env ≤ dot ds env
+dot-le [] ds env h = zero-le
+dot-le (c ∷ cs) ds [] h = zero-le
+dot-le (c ∷ cs) [] (e ∷ env) h =
+    add-le-add
+      (le_trans (times-left c zero e (leb-le c zero (both-l (leb c zero) (all cs []) h)))
+        (std.Nat.le_of_eq (std.Nat.zero-mul e)))
+      (dot-le cs [] env (both-r (leb c zero) (all cs []) h))
+dot-le (c ∷ cs) (d ∷ ds) (e ∷ env) h =
+    add-le-add (times-left c d e (leb-le c d (both-l (leb c d) (all cs ds) h)))
+      (dot-le cs ds env (both-r (leb c d) (all cs ds) h))
+
+pub lin : (env : List ℕ) (e f : Ex)
+    → both (leb (cst e) (cst f)) (all (coef e) (coef f)) ≡ true
+    → ev env e ≤ ev env f
+lin env e f h =
+    subst₂ (λ s t. s ≤ t) (sym (normal env e)) (sym (normal env f))
+      (add-le-add (leb-le (cst e) (cst f) (both-l (leb (cst e) (cst f)) (all (coef e) (coef f)) h))
+        (dot-le (coef e) (coef f) env (both-r (leb (cst e) (cst f)) (all (coef e) (coef f)) h)))
+
+-- 仮定 a ≤ b を使う:l + b ≤ r + a なら l ≤ r
+pub given : {a b l r : ℕ} → a ≤ b → l + b ≤ r + a → l ≤ r
+given {a} {b} {l} {r} p q = cancel a (le_trans (add-le-add (le_refl l) p) q)
+  where
+    cancel : (k : ℕ) → l + k ≤ r + k → l ≤ r
+    cancel zero h = h
+    cancel (suc k) (suc-le-suc h) = cancel k h
