@@ -12,11 +12,16 @@ wormlab の答えに証拠（導出か反例モデル）を付けて、[AnTT](ht
 | `Rc.Complete.complete-finite` | 有限フレームについての完全性 | 同上 |
 | `Rc.Irrefl.irreflexive` | worm a について a ⊬ ⟨n⟩a | [FD, Lemma 3.8] |
 | `Rc.Bound.short-proof`・`cubic-steps` | φ ⊢ ψ が成り立てば、n = \|φ\| + \|ψ\| として 56n³ 歩以下の木の RC 導出がある。現れる式の大きさは 2n 以下、記号の数は 224n⁴ 以下 | 計算量のノートの定理 B（導出の大きさ）。ノートの上界 O(n⁵) 歩・O(n⁸) 記号より小さい |
+| `Rc.Horn.program-correct`・`program-size`・`two-premises` | φ ⊢ ψ は、命題 Horn 節の列の最小モデルに (根, ψ) が入ることと同じ。節は 3\|φ\|\|ψ\| 個以下、前提はどれも 2 個以下 | 計算量のノートの定理 A（節の列を作る時間と、最小モデルを線形時間で計算できることは形式化していない） |
 | `Wc.Theorems.trichotomy` | a <_μ b、a ≡ b、b <_μ a のどれか（導出つき） | [FD, Lemma 3.14]、[dABJ, Lemma 5.3] |
 | `Wc.Decide.head-body-lt`・`-le` | head/body による順序の再帰的な特徴づけ | [FD, Thm 3.17] |
 | `Wc.Theorems.wc-iff-rc` | worm について WC と RC は同じ | [dABJ, Thm 6.2] |
 | `Wc.Theorems.decb-correct` | 計算できる判定 `decb` は正しい（文字は自然数） | wc.rs の `decide` に当たる |
 | `Wc.Bound.short-proof`・`cubic-steps` | a ⊢ b が成り立てば、N = \|a\| + \|b\| として、節が max(1, \|b\|)·(5N + 8)·(N + 1) 以下（≤ 8(N + 1)³）の木の WC 導出がある。現れる worm の長さは N 以下、記号の数は 16(N + 1)⁴ 以下 | 計算量のノートの定理 C（導出の大きさ）。wc.rs の `prove` の再帰 |
+| `Wc.Heads.segs-right`・`heads-same` | 最小の文字で切った成分の列（左の成分より小さい成分は捨てる）を、右の成分から辞書式に比べると worm の大小になる | 計算量のノートの Lemma 5.6 |
+| `Wc.Bnf.bnf-same`・`bnf-unique` | worm の標準形の手続き：元の worm と同値で、同値な worm の標準形は同じ文字列 | bracket.rs の `bnf` |
+| `Wc.Rel.rel-right` | head/body の再帰による比較の手続きは正しい | bracket.rs の `worm_rel`、[FD, Thm 3.17] |
+| `Wc.Rank.ranking-right` | worm の有限族に、大小の順の番号を付ける手続きは正しい | 計算量のノートの Prop 5.5（時間は形式化していない） |
 | `Bwc.Basic.D1`〜`D9` | BWC の基本性質 | bwc.md §2 |
 | `Rc.Transport.transport` | RC の保存性（式に現れる番号の大小だけで決まる） | 論文 Prop 6.5 |
 
@@ -33,6 +38,12 @@ BC の意味論の論文（claude/bc-semantics-paper.tex）。仮定をすべて
 | `Bc.Final.closure-model`・`closure-BC` | 閉包モデル M_T(φ) は、任意の式 φ について T-フレームでの妥当性を決める。T = T_BC なら BC の導出可能性 | Prop 5.2（語の連言の場合を含む） |
 | `Bc.Final.appendix-A` | RC_Λ の導出を BC の導出に直接書き換える。副条件は ⊤ と φ, ψ の番号の比較だけ | 付録 A |
 | `Bc.Final.decidable` | BC の決定可能性 | §5 |
+| `Bc.Shared.shared-proof` | BC で φ ⊢ ψ が成り立てば、n = \|φ\| + \|ψ\| として、副条件の導出を共有する 12862n³ 歩・514480n⁵ 記号以下の導出がある | 計算量のノートの定理 D (iii) |
+| `Bc.TreeSize.normal-exists`・`Bc.TreeLower.normal-tree-lower` | 導出できるシーケントには正規形の導出（副条件は結論に出る語と ⊤ の比較だけ）があるが、X_d ⊢ ()Y_d の正規形の導出を木に書くと、どれも 2^{d+1} − 1 節以上 | bc-tree-size.md §2 |
+| `Bc.TreeUpper.tree-upper` | 同じシーケントに、結論に出ない語を副条件に使う 3(d + 1)³ 節以下の木の導出がある | bc-tree-size.md §3 |
+| `Bc.Compare.compare-correct` | 括弧語の構文的な比較の手続きは正しい | bracket.rs の `cmp_syntactic` |
+| `Bc.Compare.normal-equal`・`normal-unique`・`normal-iff` | 正規形の手続き：元の語と同値で、a ≡ b ⟺ 正規形が同じ文字列 | bracket.rs の `normal_form_syntactic` |
+| `Bc.Rank.rank-correct`・`sequent-by-ranks` | 括弧語の有限個に、深さごとに番号を付ける手続きは正しい。番号に直せば、BC のシーケントは自然数の RC のシーケント | 計算量のノートの Thm 6.2・定理 D (i)(ii)（時間は形式化していない） |
 | `Bc.Sharp.sharp` | 副条件は「φ の番号と ψ の番号」の比較と k ⊢ k だけでよい | 論文にはない |
 | `Bwc.Final.theorem-a` | 括弧語のシーケントについて BWC = BC | bwc.md 定理 A |
 | `Bwc.Final.trichotomy`・`decidable`・`embeds`・`not-right-monotone`・`below-not-derivable` | 系 A2・A8・A7、§5 | bwc.md |
@@ -47,10 +58,15 @@ Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Fi
 | `Bi.Final.completeness` | RC_BIω の健全性と完全性（変数を含む式でもよい） | [PL, Thm 2.14] |
 | `Bi.Final.conservativity`・`completeness-BI` | RC_BIω は RC_BI の保存的拡大。RC_BI の完全性 | [PL, Prop 2.6] |
 | `Bi.Final.lemma-3-16` | ⟨2⟩_α A ⊢ ⟨2⟩_α(A ∧ ⟨1⟩_ω A)（A のいちばん外側に変数がないとき） | [PL, Lemma 3.16] |
+| `Bi.Final.ground-model` | 変数のない A について、A ⊢ B ⟺ A の有限モデルの根で B が真 | [PL, Thm 3.19] に当たる |
+| `Bi.Final.decidable`・`decidable-BI` | 変数のない A について、A ⊢ B は決定可能（B には条件がない） | [PL, Thm 3.19] の系 |
+| `Bi.Decide.finite-model` | 上の 2 つは、A に変数があっても、⟨2⟩ の中身のいちばん外側に変数がなければ成り立つ | 論文にはない |
+| `Bi.Tree.base` | 有限モデルの骨組みの閉包は、条件 I〜III・IV.1・IV.2 をみたす | [PL, Prop 3.15] に当たる |
 | `Bi.Glue.glue-isBI` | 条件 IV.3 の証人をあとから貼り足してよい | 論文にはない |
 
 完全性の証明は論文と違う。IV.3 の証人を正準モデルの理論の中に探すかわりに、点を貼り足す（論文の Lemma 2.11・2.18 が要らない）。
-形式化していないもの：M_A の一般論（[PL, Prop 3.15・Thm 3.19]。答えごとに検査している）、§4 以降の順序 <¹₁、算術的健全性（Prop 2.4）。
+有限モデルの作り方も論文の M_A と少し違う。骨組みと中間点は同じだが、コピー点は R²_2 の辺ごとに 1 つ、閉包をとったあとで貼り足す。wormlab の `rcbi.rs` は論文どおりの M_A を使うので、その答えはこれまでどおり 1 つずつ検査している。
+形式化していないもの：論文どおりの M_A そのもの、§4 以降の順序 <¹₁、算術的健全性（Prop 2.4）。
 
 順序数（Γ₀ 未満の Veblen 表記）と worm の順序数 o。最終形は `Ord.Final`。
 
@@ -92,13 +108,17 @@ Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Fi
 | 基本列・battle | α[n]・next・a{n}・W・D の値と、battle の長さ・Hardy 関数の小さい値：`Battle.Check` | 1 違いの長さが棄却されること |
 | RC_BI・RC_BIω（変数なし） | M_A の閉包のうち使う部分の記録：`Bi.Final.proved-BI`・`proved` | M_A の表：`Bi.Final.refuted-BI`・`refuted` |
 
-さらに、証明した判定（RC は `Rc.Decide.holds`、worm は `decb`）を AnTT の中で計算させ、`rc::entails`・`wc::decide` の答えと真偽の両側で比べる。
+さらに、証明した判定（RC は `Rc.Decide.holds`、worm は `decb`、括弧語の大小と正規形は `Bc.Compare.compare`・`normal`）を AnTT の中で計算させ、`rc::entails`・`wc::decide`・`cmp_syntactic`・`normal_form_syntactic` の答えと比べる。
 
 ## 人が読んで確かめる所（仕様）
 - `src/Rc/Syntax.antt`・`src/Rc/Derivation.antt`：式と RC の規則
 - `src/Rc/Kripke.antt`：フレーム・条件 `IsRC`・`Forces`（健全性・完全性の定理の文に出てくる）
 - `src/Wc/Syntax.antt`・`src/Wc/Derivation.antt`：worm と WC の規則
 - `src/Rc/Size.antt`：RC の導出の歩数 `steps`・記号の数 `symbols`・式の大きさの上限 `Fit`（`Rc.Bound` の文に出てくる）
+- `src/Rc/Horn.antt`：Horn 節 `Clause`・最小モデル `Least`・節の列 `program`
+- `src/Bc/Size.antt`：BC の導出の歩数・記号の数と、副条件の導出を共有する導出 `Shared`（`Bc.Shared` の文に出てくる）
+- `src/Bc/TreeSize.antt`：BC の導出を木として数えた大きさ `tsize`、正規形 `Normal`
+- `src/Wc/Heads.antt`・`src/Wc/Bnf.antt`・`src/Wc/Rel.antt`・`src/Wc/Rank.antt`・`src/Bc/Compare.antt`・`src/Bc/Rank.antt` の「手続き」の節：比較・正規形・順位付けの手続き
 - `src/Wc/Size.antt`：導出の歩数 `steps`・記号の数 `symbols`・長さの上限 `Fit`（`Wc.Bound` の文に出てくる）
 - `src/Order.antt`：順序の仮定 `IsLinear`
 - `src/Bwc/Syntax.antt`・`src/Bwc/Derivation.antt`：括弧語と BWC の規則
@@ -119,7 +139,7 @@ AnTT は commit 3237c1496bb7566637d2bacf51c67d8c984d4e56 で確認した（研�
 
 ## 言えること・言えないこと
 - 言える：検査を通った証拠について、その a ⊢ b（または ¬ (a ⊢ b)）が仕様の体系で成り立つ。公理は使っていない。
-- `Rc.Bound` と `Wc.Bound` は導出の大きさについての定理で、判定や証明器の実行時間（O(n log n) など）は形式化していない。wormlab の `prove` が出す導出が同じ上界に収まることは、テスト `proofs_stay_within_the_verified_bound` で確かめている。
+- `Rc.Bound`・`Wc.Bound`・`Bc.Shared` は導出の大きさ、`Rc.Horn` は節の数についての定理で、判定や証明器の実行時間（O(n log n) など）は形式化していない。wormlab の `prove` が出す導出が同じ上界に収まることは、テスト `proofs_stay_within_the_verified_bound` で確かめている。
 - 言えない：wormlab の Rust のコードがすべての入力で正しいこと。モダリティが順序数の式は、番号を順位に直して検査している。導出は `transfer` で元の番号に移るが、反例を順序数の番号に移すには `Rc.Transport.transport` が使えるが、書き出しはまだ対応していない。BC の否定の証明書は順位の証拠を含むので、この穴はない。
 
 ## 参考
