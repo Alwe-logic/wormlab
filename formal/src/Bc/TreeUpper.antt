@@ -1,0 +1,266 @@
+-- 族 H(TreeLower の X_d、Y_d)は、結論に出ない語を副条件に使えば、木としても O(d³) 節で導出できる。
+-- だから正規形の導出(TreeLower の下界 2^{d+1} − 1)は、木の大きさでは指数的に損をする。
+-- 塔 wrap i (ones n) は ()^n に括弧を i 重にかぶせた語。a ⊢ q、a ⊢ ()q、q ⊢ y から (a)⊤ ⊢ ()(y)⊤ が、
+-- それぞれを 1 回ずつ使って出る(loop)。q を a のすぐ下の塔に取ると、高い副条件は q ⊢ y の 1 回で済む。
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Nat use
+    add-mul, le_of_eq, le_refl, le_trans, mul-add, mul_comm, one-mul, suc, suc-le-suc, suc-mul,
+    zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌^◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bc.Derivation use BC
+from wormlab.Bc.Syntax use right, word
+from wormlab.Bc.TreeLower use X, Y, more
+from wormlab.Bc.TreeSize use tsize
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Lin use cn, given, lin, times-right, v, ◌⊕◌, ◌⊛◌
+from wormlab.Rc.Syntax use Spf, ⊤, ⟨◌⟩◌
+
+-- n 節以下の木の導出
+record Sized (φ ψ : Spf 𝔅) (n : ℕ) : Type 0 where
+  d : BC φ ψ
+  small : tsize d ≤ n
+
+relax : {φ ψ : Spf 𝔅} {m n : ℕ} → Sized φ ψ m → m ≤ n → Sized φ ψ n
+relax a h = record { d = a.d; small = le_trans a.small h }
+
+-- (a)⊤ ⊢ (b)φ と a ⊢ ()b から (a)⊤ ⊢ ()χ。χ は (b)φ から出るもの
+step : {a b : 𝔅} {φ χ : Spf 𝔅} {m n k : ℕ}
+    → Sized (word a) (word (right b true)) m
+    → Sized (⟨ a ⟩ ⊤) (⟨ b ⟩ φ) n
+    → Sized (⟨ b ⟩ φ) χ k
+    → Sized (⟨ a ⟩ ⊤) (⟨ 𝔅.⊤ ⟩ χ) ((m + n) + (k + 9))
+step {m} {n} {k} s e r = record {
+  d =
+      BC.Cut (BC.∧I BC.Id e.d)
+        (BC.Cut (BC.J s.d) (BC.Mon {b = 𝔅.⊤} false (BC.Cut BC.∧E2 r.d) BC.Top));
+  small = given {r = (m + n) + (k + 9)} s.small (
+      given {r = ((m + n) + (k + 9)) + tsize s.d} e.small (
+        given r.small (
+          lin (m ∷ n ∷ k ∷ tsize s.d ∷ tsize e.d ∷ [ tsize r.d ])
+            (((((((cn 1 ⊕ v 4) ⊕ cn 1)
+                      ⊕ ((v 3 ⊕ cn 1) ⊕ ((((cn 1 ⊕ v 5) ⊕ cn 1) ⊕ cn 1) ⊕ cn 1) ⊕ cn 1))
+                    ⊕ cn 1)
+                  ⊕ v 0)
+                ⊕ v 1)
+              ⊕ v 2)
+            (((((v 0 ⊕ v 1) ⊕ (v 2 ⊕ cn 9)) ⊕ v 3) ⊕ v 4) ⊕ v 5) refl)));
+}
+
+mono : {a b : 𝔅} {n : ℕ} → Sized (word a) (word b) n → Sized (⟨ a ⟩ ⊤) (⟨ b ⟩ ⊤) (n + 2)
+mono {n} A = record {
+  d = BC.Mon false BC.Id A.d;
+  small =
+      given A.small
+        (lin (n ∷ [ tsize A.d ]) (((cn 1 ⊕ v 1) ⊕ cn 1) ⊕ v 0) ((v 0 ⊕ cn 2) ⊕ v 1) refl);
+}
+
+-- a ⊢ q、a ⊢ ()q、q ⊢ y を 1 回ずつ使う
+loop : {a q y : 𝔅} {f s r : ℕ}
+    → Sized (word a) (word q) f
+    → Sized (word a) (word (right q true)) s
+    → Sized (word q) (word y) r
+    → Sized (⟨ a ⟩ ⊤) (⟨ 𝔅.⊤ ⟩ ⟨ y ⟩ ⊤) ((s + (f + 2)) + ((r + 2) + 9))
+loop F S R = step S (mono F) (mono R)
+
+abbrev pub wrap : ℕ → 𝔅 → 𝔅
+wrap zero a = a
+wrap (suc i) a = 𝔅.⟨◌⟩◌ (wrap i a) 𝔅.⊤
+
+abbrev pub ones : ℕ → 𝔅
+ones zero = 𝔅.⊤
+ones (suc n) = 𝔅.⟨◌⟩◌ 𝔅.⊤ (ones n)
+
+same : {φ : Spf 𝔅} → Sized φ φ 1
+same = record { d = BC.Id; small = le_refl 1 }
+
+-- 塔の底の比較から、塔の比較
+tower : (t : ℕ) {a b : 𝔅} {f s : ℕ} (c : ℕ)
+    → f + (t + t) ≤ c
+    → Sized (word a) (word b) f
+    → Sized (word a) (word (right b true)) s
+    → Sized (word (wrap t a)) (word (wrap t b)) (f + (t + t))
+      × Sized (word (wrap t a)) (word (right (wrap t b) true)) (s + t * (c + 12))
+tower zero {s} c h F S = (F, relax S (lin (s ∷ [ zero * (c + 12) ]) (v 0) (v 0 ⊕ v 1) refl))
+tower (suc t) {a} {b} {f} {s} c h F S =
+    let k =
+      tower t c
+        (given h (
+          lin (f ∷ t ∷ [ c ]) ((v 0 ⊕ (v 1 ⊕ v 1)) ⊕ v 2)
+            (v 2 ⊕ (v 0 ⊕ ((v 1 ⊕ cn 1) ⊕ (v 1 ⊕ cn 1)))) refl))
+        F S in
+    (relax (mono k.0)
+        (lin (f ∷ [ t ]) ((v 0 ⊕ (v 1 ⊕ v 1)) ⊕ cn 2) (v 0 ⊕ ((v 1 ⊕ cn 1) ⊕ (v 1 ⊕ cn 1))) refl),
+      relax (step k.1 (mono k.0) same) (
+        subst (λ z. ((s + t * (c + 12)) + ((f + (t + t)) + 2)) + (1 + 9) ≤ s + z)
+          (sym (suc-mul t (c + 12)))
+          (given h (
+            lin (s ∷ t * (c + 12) ∷ f ∷ t ∷ [ c ])
+              ((((v 0 ⊕ v 1) ⊕ ((v 2 ⊕ (v 3 ⊕ v 3)) ⊕ cn 2)) ⊕ cn 10) ⊕ v 4)
+              ((v 0 ⊕ (v 1 ⊕ (v 4 ⊕ cn 12))) ⊕ (v 2 ⊕ ((v 3 ⊕ cn 1) ⊕ (v 3 ⊕ cn 1)))) refl))))
+
+shorter : (n : ℕ) → Sized (word (ones (suc n))) (word (ones n)) ((n + n) + 1)
+shorter zero = record { d = BC.Top; small = le_refl 1 }
+shorter (suc n) =
+    let k = shorter n in
+    record {
+      d = BC.Mon false k.d BC.Id;
+      small = given k.small (
+          lin (n ∷ [ tsize k.d ]) (((v 1 ⊕ cn 1) ⊕ cn 1) ⊕ ((v 0 ⊕ v 0) ⊕ cn 1))
+            ((((v 0 ⊕ cn 1) ⊕ (v 0 ⊕ cn 1)) ⊕ cn 1) ⊕ v 1) refl);
+    }
+
+-- (()) ⊢ ()^{j+1}
+many : (j : ℕ) → Sized (word (X 1)) (word (ones (suc j))) (11 * j + 3)
+many zero = record { d = BC.Mon false BC.Id BC.Top; small = le_refl 3 }
+many (suc j) =
+    relax (step {a = X 0} {b = 𝔅.⊤} same (many j) same)
+      (lin [ j ] ((cn 1 ⊕ ((11 ⊛ v 0) ⊕ cn 3)) ⊕ cn 10) ((11 ⊛ (v 0 ⊕ cn 1)) ⊕ cn 3) refl)
+
+-- ------------------------------------------------------------ 平方と立方
+
+sq : ℕ → ℕ
+sq i = i * i
+
+cu : ℕ → ℕ
+cu i = i * i * i
+
+sq-suc : (i : ℕ) → sq (suc i) ≡ ((sq i + i) + i) + 1
+unfolding sq
+sq-suc i = ap (λ z. z + suc i) (suc-mul i i)
+
+cu-suc : (i : ℕ) → cu (suc i) ≡ ((cu i + sq i) + sq i) + i + sq (suc i)
+unfolding cu sq
+cu-suc i =
+    ap (λ z. z + suc i * suc i)
+      (ap (λ z. z * i) (sq-suc i)
+        ∙ add-mul ((sq i + i) + i) 1 i
+        ∙ ap (λ z. z + 1 * i) (add-mul (sq i + i) i i ∙ ap (λ z. z + i * i) (add-mul (sq i) i i))
+        ∙ ap (λ z. ((i * i * i + i * i) + i * i) + z) (one-mul i))
+
+-- i(4i + 17) などを平方と 1 次に直す
+spread : (k c i : ℕ) → i * (k * i + c) ≡ k * sq i + c * i
+unfolding sq
+spread k c i =
+    mul-add i (k * i) c
+    ∙ ap (λ z. i * (k * i) + z) (mul_comm i c)
+    ∙ ap (λ z. z + c * i) (std.Nat.mul_left_comm i k i)
+
+-- ------------------------------------------------------------ 高い副条件の側
+
+-- 塔 wrap i ()^{i+2} ⊢ Y_{i+1}
+climb : (i : ℕ)
+    → Sized
+        (word (wrap i (ones (suc (suc i)))))
+        (word (Y (suc i)))
+        (((2 * cu i + 8 * sq i) + 12 * i) + 1)
+unfolding cu sq
+climb zero = same
+climb (suc i) =
+    let t =
+      tower i (4 * i + 5)
+        (lin [ i ] ((((v 0 ⊕ cn 2) ⊕ (v 0 ⊕ cn 2)) ⊕ cn 1) ⊕ (v 0 ⊕ v 0)) ((4 ⊛ v 0) ⊕ cn 5) refl)
+        (shorter (suc (suc i))) same in
+    relax (loop t.0 t.1 (climb i)) (
+      given (le_of_eq (spread 4 17 i)) (
+        given (le_of_eq (sym (cu-suc i))) (
+          given (le_of_eq (sym (cu-suc i))) (
+            given (times-right 10 (le_of_eq (sym (sq-suc i)))) (
+              lin (i ∷ sq i ∷ cu i ∷ i * ((4 * i + 5) + 12) ∷ sq (suc i) ∷ [ cu (suc i) ])
+                (((((((cn 1 ⊕ v 3)
+                            ⊕ (((((v 0 ⊕ cn 2) ⊕ (v 0 ⊕ cn 2)) ⊕ cn 1) ⊕ (v 0 ⊕ v 0)) ⊕ cn 2))
+                          ⊕ ((((((2 ⊛ v 2) ⊕ (8 ⊛ v 1)) ⊕ (12 ⊛ v 0)) ⊕ cn 1) ⊕ cn 2) ⊕ cn 9))
+                        ⊕ ((4 ⊛ v 1) ⊕ (17 ⊛ v 0)))
+                      ⊕ v 5)
+                    ⊕ v 5)
+                  ⊕ (10 ⊛ v 4))
+                ((((((((2 ⊛ v 5) ⊕ (8 ⊛ v 4)) ⊕ (12 ⊛ (v 0 ⊕ cn 1))) ⊕ cn 1) ⊕ v 3)
+                      ⊕ (((v 2 ⊕ v 1) ⊕ v 1) ⊕ v 0 ⊕ v 4))
+                    ⊕ (((v 2 ⊕ v 1) ⊕ v 1) ⊕ v 0 ⊕ v 4))
+                  ⊕ (10 ⊛ (((v 1 ⊕ v 0) ⊕ v 0) ⊕ cn 1)))
+                refl)))))
+
+-- ------------------------------------------------------------ 頂上
+
+X-wrap : (e : ℕ) → X (suc e) ≡ wrap e (X 1)
+X-wrap zero = refl
+X-wrap (suc e) = ap (λ z. 𝔅.⟨◌⟩◌ z 𝔅.⊤) (X-wrap e)
+
+peak : ℕ → ℕ
+peak e = ((2 * cu e + 21 * sq e) + 62 * e) + 53
+
+-- X_{e+2} ⊢ Y_{e+2}
+weak-peak : (e : ℕ) → Sized (word (X (suc (suc e)))) (word (Y (suc (suc e)))) (peak e)
+unfolding peak
+weak-peak e =
+    let t =
+      tower e (13 * e + 14)
+        (lin [ e ] (((11 ⊛ (v 0 ⊕ cn 1)) ⊕ cn 3) ⊕ (v 0 ⊕ v 0)) ((13 ⊛ v 0) ⊕ cn 14) refl)
+        (many (suc e)) (many (suc (suc e))) in
+    subst (λ a. Sized (⟨ a ⟩ ⊤) (word (Y (suc (suc e)))) (peak e)) (sym (X-wrap e))
+      (relax (loop t.0 t.1 (climb e)) (
+        given (le_of_eq (spread 13 26 e)) (
+          lin (e ∷ sq e ∷ cu e ∷ [ e * ((13 * e + 14) + 12) ])
+            ((((((11 ⊛ (v 0 ⊕ cn 2)) ⊕ cn 3) ⊕ v 3)
+                  ⊕ ((((11 ⊛ (v 0 ⊕ cn 1)) ⊕ cn 3) ⊕ (v 0 ⊕ v 0)) ⊕ cn 2))
+                ⊕ ((((((2 ⊛ v 2) ⊕ (8 ⊛ v 1)) ⊕ (12 ⊛ v 0)) ⊕ cn 1) ⊕ cn 2) ⊕ cn 9))
+              ⊕ ((13 ⊛ v 1) ⊕ (26 ⊛ v 0)))
+            (((((2 ⊛ v 2) ⊕ (21 ⊛ v 1)) ⊕ (62 ⊛ v 0)) ⊕ cn 53) ⊕ v 3) refl)))
+
+positive : (d : ℕ) → Sized (word (X d)) (word (right 𝔅.⊤ true)) 3
+positive zero = relax same (suc-le-suc zero-le)
+positive (suc d) = record { d = BC.Mon false BC.Id BC.Top; small = le_refl 3 }
+
+strict-peak :
+    (e : ℕ) → Sized (word (X (suc (suc e)))) (word (right (Y (suc (suc e))) true)) (peak e + 13)
+strict-peak e =
+    relax (step (positive (suc e)) (weak-peak e) same)
+      (lin [ peak e ] ((cn 3 ⊕ v 0) ⊕ cn 10) (v 0 ⊕ cn 13) refl)
+
+room : (e : ℕ) → peak e + 13 ≤ 3 * cu (suc (suc (suc e)))
+unfolding peak
+room e = given (times-right 3 (le_of_eq (sym (cu-suc (suc (suc e)))))) (
+    given (times-right 3 (le_of_eq (sym (cu-suc (suc e))))) (
+      given (times-right 3 (le_of_eq (sym (cu-suc e)))) (
+        given (times-right 3 (le_of_eq (sym (sq-suc (suc (suc e)))))) (
+          given (times-right 12 (le_of_eq (sym (sq-suc (suc e))))) (
+            given (times-right 21 (le_of_eq (sym (sq-suc e)))) (
+              lin
+                (e
+                  ∷ sq e
+                  ∷ sq (suc e)
+                  ∷ sq (suc (suc e))
+                  ∷ sq (suc (suc (suc e)))
+                  ∷ cu e
+                  ∷ cu (suc e)
+                  ∷ cu (suc (suc e))
+                  ∷ [ cu (suc (suc (suc e))) ])
+                (((((((((((2 ⊛ v 5) ⊕ (21 ⊛ v 1)) ⊕ (62 ⊛ v 0)) ⊕ cn 53) ⊕ cn 13) ⊕ (3 ⊛ v 8))
+                          ⊕ (3 ⊛ v 7))
+                        ⊕ (3 ⊛ v 6))
+                      ⊕ (3 ⊛ v 4))
+                    ⊕ (12 ⊛ v 3))
+                  ⊕ (21 ⊛ v 2))
+                (((((((3 ⊛ v 8) ⊕ (3 ⊛ ((((v 7 ⊕ v 3) ⊕ v 3) ⊕ (v 0 ⊕ cn 2)) ⊕ v 4)))
+                          ⊕ (3 ⊛ ((((v 6 ⊕ v 2) ⊕ v 2) ⊕ (v 0 ⊕ cn 1)) ⊕ v 3)))
+                        ⊕ (3 ⊛ ((((v 5 ⊕ v 1) ⊕ v 1) ⊕ v 0) ⊕ v 2)))
+                      ⊕ (3 ⊛ (((v 3 ⊕ (v 0 ⊕ cn 2)) ⊕ (v 0 ⊕ cn 2)) ⊕ cn 1)))
+                    ⊕ (12 ⊛ (((v 2 ⊕ (v 0 ⊕ cn 1)) ⊕ (v 0 ⊕ cn 1)) ⊕ cn 1)))
+                  ⊕ (21 ⊛ (((v 1 ⊕ v 0) ⊕ v 0) ⊕ cn 1)))
+                refl))))))
+
+cube : (n : ℕ) → n ^ 3 ≡ cu n
+unfolding cu
+cube n = ap (λ z. z * n * n) (one-mul n)
+
+-- 族 H の比較の、木としての O(d³) 節の導出
+pub tree-upper :
+    (d : ℕ) → (π : BC (word (X d)) (word (right (Y d) true))) × (tsize π ≤ 3 * suc d ^ 3)
+unfolding peak cu more
+tree-upper zero = (BC.Id, suc-le-suc zero-le)
+tree-upper (suc zero) =
+    (more BC.Id (more BC.Id (BC.Mon true BC.Id BC.Id)), std.Nat.le-add_right 21 3)
+tree-upper (suc (suc e)) =
+    let k = strict-peak e in
+    (k.d,
+      le_trans k.small (subst (λ z. peak e + 13 ≤ 3 * z) (sym (cube (suc (suc (suc e))))) (room e)))

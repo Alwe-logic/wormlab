@@ -1,0 +1,435 @@
+-- 正規形の導出の木は、入れ子の深さについて指数になりうる(族 H)。
+--   X₀ = ()、X_{d+1} = (X_d)、Y₀ = ⊤、Y_{d+1} = ()(Y_d)
+-- X_d ⊢ Y_d と X_d ⊢ ()Y_d の正規形の導出は、どれも 2^{d+1} − 1 節以上の木になる。
+-- 証明:u = X_d、v = Y_d として、2 点 x, y の上の 2 つのフレーム
+--   F1:x R_a y はすべての a で成り立ち、y R_a y は a = ⊤ ≠ v のときだけ
+--   F2:F1 から x R_v y を除いたもの(v ≠ ⊤ のとき。v = ⊤ なら y R y もない)
+-- を使う。F1 は u ⊢ ()v を副条件にした (J) のほかの規則をすべて満たし、F2 は u ⊢ v か u ⊢ ()v を副条件にした
+-- (Mon) のほかの規則をすべて満たすが、どちらでも (u)⊤ ⊢ ()(v)⊤ は x で成り立たない。
+-- だから主部にはその (J) と (Mon) が 1 回ずつは要り、それぞれの副条件に、1 つ小さい d の木が要る。
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use Empty, inl, inr, ◌⊎◌
+from std.Nat use le_refl, le_trans, suc, zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌^◌, ◌≤◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bc.Derivation use BC
+from wormlab.Bc.Final use B-irreflexive
+from wormlab.Bc.Lambda use order
+from wormlab.Bc.Syntactic use Mods
+from wormlab.Bc.Syntax use right, word
+from wormlab.Bc.TreeSize use Normal, NormalIn, tsize
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Lin use cn, given, lin, v, ◌⊕◌
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+abbrev pub X : ℕ → 𝔅
+X zero = 𝔅.⟨◌⟩◌ 𝔅.⊤ 𝔅.⊤
+X (suc d) = 𝔅.⟨◌⟩◌ (X d) 𝔅.⊤
+
+abbrev pub Y : ℕ → 𝔅
+Y zero = 𝔅.⊤
+Y (suc d) = 𝔅.⟨◌⟩◌ 𝔅.⊤ (𝔅.⟨◌⟩◌ (Y d) 𝔅.⊤)
+
+-- ------------------------------------------------------------ ⊤ からは ⊤ しか出ない
+
+abbrev Flat : Spf 𝔅 → Type 0
+Flat ⊤ = Unit {0}
+Flat (atom p) = Unit {0}
+Flat (a ⋏ b) = Flat a × Flat b
+Flat (⟨ a ⟩ φ) = Empty {0}
+
+flat : {φ ψ : Spf 𝔅} → BC φ ψ → Flat φ → Flat ψ
+flat BC.Id f = f
+flat BC.Top f = tt
+flat BC.∧E1 f = f.0
+flat BC.∧E2 f = f.1
+flat (BC.∧I d e) f = (flat d f, flat e f)
+flat (BC.Cut d e) f = flat e (flat d f)
+flat (BC.Mon i d s) f = elim f [ ]
+flat (BC.Trans i d s) f = elim f [ ]
+flat (BC.J s) f = elim f.0 [ ]
+
+top-only : (b : 𝔅) (i : Bool) → BC ⊤ (word (right b i)) → b ≡ 𝔅.⊤
+top-only 𝔅.⊤ i d = refl
+top-only (𝔅.⟨◌⟩◌ x c) false d = elim (flat d tt) [ ]
+top-only (𝔅.⟨◌⟩◌ x c) true d = elim (flat d tt) [ ]
+
+no-below-top : (b : 𝔅) → ¬ (BC ⊤ (word (right b true)))
+no-below-top b d = elim (flat d tt) [ ]
+
+abbrev Head : 𝔅 → Type 0
+Head 𝔅.⊤ = Empty {0}
+Head (𝔅.⟨◌⟩◌ x c) = Unit {0}
+
+top? : (c : 𝔅) → Dec (c ≡ 𝔅.⊤)
+top? 𝔅.⊤ = yes refl
+top? (𝔅.⟨◌⟩◌ x c) = no λ e. elim (subst Head e tt) [ ]
+
+-- ------------------------------------------------------------ u ⊢ ()v
+
+unfoldable pub more : {u v : 𝔅} {φ : Spf 𝔅}
+    → BC (word u) (word (right v true))
+    → BC (⟨ u ⟩ ⊤) (⟨ v ⟩ φ)
+    → BC (⟨ u ⟩ ⊤) (⟨ 𝔅.⊤ ⟩ ⟨ v ⟩ φ)
+more s d = BC.Cut (BC.∧I BC.Id d) (BC.Cut (BC.J s) (BC.Mon false BC.∧E2 BC.Top))
+
+x-pos : (d : ℕ) → BC (word (X d)) (word (right 𝔅.⊤ true))
+x-pos zero = BC.Id
+x-pos (suc d) = BC.Mon false BC.Id BC.Top
+
+pub below : (d : ℕ) → BC (word (X d)) (word (right (Y d) true))
+below zero = BC.Id
+below (suc d) = more (x-pos d) (more (below d) (BC.Mon true BC.Id (below d)))
+
+-- ------------------------------------------------------------ 2 点のフレーム
+
+-- 点は false = x、true = y
+mod _ (R : 𝔅 → Bool → Bool → Type 0) where
+  abbrev Holds : Spf 𝔅 → Bool → Type 0
+  Holds ⊤ p = Unit {0}
+  Holds (atom n) p = Unit {0}
+  Holds (a ⋏ b) p = Holds a p × Holds b p
+  Holds (⟨ a ⟩ φ) p = (q : Bool) × (R a p q × Holds φ q)
+
+  abbrev Valid : Spf 𝔅 → Spf 𝔅 → Type 0
+  Valid φ ψ = (p : Bool) → Holds φ p → Holds ψ p
+
+  abbrev MonOk : 𝔅 → 𝔅 → Type 0
+  MonOk a b = (p q : Bool) → R a p q → R b p q
+
+  abbrev TransOk : 𝔅 → 𝔅 → Type 0
+  TransOk a b = (p q r : Bool) → R a p q → R b q r → R b p r
+
+  abbrev JOk : 𝔅 → 𝔅 → Type 0
+  JOk a b = (p q r : Bool) → R a p q → R b p r → R b q r
+
+-- ------------------------------------------------------------ 数える
+
+mod _ (l : List 𝔅) (R S : 𝔅 → Bool → Bool → Type 0) (m : ℕ)
+    -- 副条件ごとに、フレームの条件が成り立つか、副条件の導出が m 節以上か
+    (mon1 : (a b : 𝔅) (i : Bool) → BC (word a) (word (right b i)) → MonOk R a b)
+    (tr1 : (a b : 𝔅) (i : Bool) → BC (word a) (word (right b i)) → TransOk R a b)
+    (j1 : (a b : 𝔅)
+      → a ∈ l
+      → b ∈ l
+      → (s : BC (word a) (word (right b true))) → Normal s
+      → JOk R a b ⊎ m ≤ tsize s)
+    (mon2 : (a b : 𝔅) (i : Bool)
+      → a ∈ l
+      → b ∈ l
+      → (s : BC (word a) (word (right b i))) → Normal s
+      → MonOk S a b ⊎ m ≤ tsize s)
+    (tr2 : (a b : 𝔅) (i : Bool) → BC (word a) (word (right b i)) → TransOk S a b)
+    (j2 : (a b : 𝔅) → a ∈ l → b ∈ l → BC (word a) (word (right b true)) → JOk S a b) where
+  -- p は (J) の副条件、q は (Mon) の副条件に使った節の数
+  record Tally (φ ψ : Spf 𝔅) (t : ℕ) : Type 0 where
+    p : ℕ
+    q : ℕ
+    one : Valid R φ ψ ⊎ m ≤ p
+    two : Valid S φ ψ ⊎ m ≤ q
+    size : suc (p + q) ≤ t
+
+  leaf : {φ ψ : Spf 𝔅} → Valid R φ ψ → Valid S φ ψ → Tally φ ψ 1
+  leaf f g = record { p = 0; q = 0; one = inl f; two = inl g; size = le_refl 1 }
+
+  join : {A B C : Type 0} (p p' : ℕ) → (A → B → C) → A ⊎ m ≤ p → B ⊎ m ≤ p' → C ⊎ m ≤ p + p'
+  join p p' f (inl a) (inl b) = inl (f a b)
+  join p p' f (inl a) (inr h) = inr (le_trans h (lin (p' ∷ [ p ]) (v 0) (v 1 ⊕ v 0) refl))
+  join p p' f (inr h) b = inr (le_trans h (lin (p ∷ [ p' ]) (v 0) (v 0 ⊕ v 1) refl))
+
+  pair : {φ ψ φ' ψ' φ'' ψ'' : Spf 𝔅} {t t' : ℕ}
+      → (Valid R φ ψ → Valid R φ' ψ' → Valid R φ'' ψ'')
+      → (Valid S φ ψ → Valid S φ' ψ' → Valid S φ'' ψ'')
+      → Tally φ ψ t
+      → Tally φ' ψ' t'
+      → Tally φ'' ψ'' (suc (t + t'))
+  pair {t} {t'} f g a b = record {
+    p = a.p + b.p;
+    q = a.q + b.q;
+    one = join a.p b.p f a.one b.one;
+    two = join a.q b.q g a.two b.two;
+    size = given {r = suc (t + t')} a.size (
+        given {r = suc (t + t') + suc (a.p + a.q)} b.size (
+          lin (a.p ∷ a.q ∷ b.p ∷ b.q ∷ t ∷ [ t' ])
+            ((((v 0 ⊕ v 2) ⊕ (v 1 ⊕ v 3)) ⊕ cn 1) ⊕ v 4 ⊕ v 5)
+            (((v 4 ⊕ v 5) ⊕ cn 1) ⊕ ((v 0 ⊕ v 1) ⊕ cn 1) ⊕ ((v 2 ⊕ v 3) ⊕ cn 1)) refl));
+  }
+
+  tally : {φ ψ : Spf 𝔅} (d : BC φ ψ) → NormalIn l d → Tally φ ψ (tsize d)
+  tally BC.Id n = leaf (λ p h. h) λ p h. h
+  tally BC.Top n = leaf (λ p h. tt) λ p h. tt
+  tally BC.∧E1 n = leaf (λ p h. h.0) λ p h. h.0
+  tally BC.∧E2 n = leaf (λ p h. h.1) λ p h. h.1
+  tally (BC.∧I d e) n =
+      pair (λ f g p h. (f p h, g p h)) (λ f g p h. (f p h, g p h)) (tally d n.0) (tally e n.1)
+  tally (BC.Cut d e) n =
+      pair (λ f g p h. g p (f p h)) (λ f g p h. g p (f p h)) (tally d n.0) (tally e n.1)
+  tally (BC.Mon {a} {b} i d s) n =
+      let k = tally d n.1.0 in
+      record {
+        p = k.p;
+        q = k.q + tsize s;
+        one = elim k.one [
+          | inl f ↦ inl λ x h. (h.0, (mon1 a b i s x h.0 h.1.0, f h.0 h.1.1))
+          | inr h ↦ inr h
+        ];
+        two =
+            join k.q (tsize s) (λ f g x h. (h.0, (g x h.0 h.1.0, f h.0 h.1.1))) k.two
+              (mon2 a b i n.0.0 n.0.1 s n.1.1);
+        size = given {r = suc (tsize d + tsize s)} k.size (
+            lin (k.p ∷ k.q ∷ tsize s ∷ [ tsize d ]) (((v 0 ⊕ (v 1 ⊕ v 2)) ⊕ cn 1) ⊕ v 3)
+              (((v 3 ⊕ v 2) ⊕ cn 1) ⊕ ((v 0 ⊕ v 1) ⊕ cn 1)) refl);
+      }
+  tally (BC.Trans {a} {b} i d s) n =
+      let k = tally d n.1.0 in
+      record {
+        p = k.p;
+        q = k.q;
+        one = elim k.one [
+          | inl f ↦
+              inl λ x h. (h.1.1.0, (tr1 a b i s x h.0 h.1.1.0 h.1.0 h.1.1.1.0, f h.1.1.0 h.1.1.1.1))
+          | inr h ↦ inr h
+        ];
+        two = elim k.two [
+          | inl f ↦
+              inl λ x h. (h.1.1.0, (tr2 a b i s x h.0 h.1.1.0 h.1.0 h.1.1.1.0, f h.1.1.0 h.1.1.1.1))
+          | inr h ↦ inr h
+        ];
+        size = given {r = suc (tsize d + tsize s)} k.size (
+            lin (k.p ∷ k.q ∷ tsize s ∷ [ tsize d ]) (((v 0 ⊕ v 1) ⊕ cn 1) ⊕ v 3)
+              (((v 3 ⊕ v 2) ⊕ cn 1) ⊕ ((v 0 ⊕ v 1) ⊕ cn 1)) refl);
+      }
+  tally (BC.J {a} {b} s) n = record {
+    p = tsize s;
+    q = 0;
+    one = elim (j1 a b n.0.0 n.0.1 s n.1) [
+      | inl f ↦
+          inl λ x h.
+            (h.0.0, (h.0.1.0, (h.0.1.1, (h.1.0, (f x h.0.0 h.1.0 h.0.1.0 h.1.1.0, h.1.1.1)))))
+      | inr h ↦ inr h
+    ];
+    two = inl λ x h.
+        let f = j2 a b n.0.0 n.0.1 s in
+        (h.0.0, (h.0.1.0, (h.0.1.1, (h.1.0, (f x h.0.0 h.1.0 h.0.1.0 h.1.1.0, h.1.1.1)))));
+    size = le_refl (suc (tsize s));
+  }
+
+-- ------------------------------------------------------------ 帰納の一歩
+
+or : {A B : Type 0} → A ⊎ B → ¬ A → B
+or (inl a) n = absurd (n a)
+or (inr b) n = b
+
+mod _ (u w : 𝔅) where
+  abbrev T : 𝔅 → Type 0
+  T a = (a ≡ 𝔅.⊤) × ¬ (w ≡ 𝔅.⊤)
+
+  abbrev F1 : 𝔅 → Bool → Bool → Type 0
+  F1 a p q = (q ≡ true) × ((p ≡ false) ⊎ T a)
+
+  abbrev F2 : 𝔅 → Bool → Bool → Type 0
+  F2 a p q = (q ≡ true) × (((p ≡ false) × ¬ (a ≡ w)) ⊎ T a)
+
+  -- 使われる語は 3 つ
+  abbrev Three : 𝔅 → Type 0
+  Three a = (a ≡ u) ⊎ ((a ≡ w) ⊎ (a ≡ 𝔅.⊤))
+
+  -- y から先に進めるのは T の語だけ
+  onward1 : (b : 𝔅) (q r : Bool) → q ≡ true → F1 b q r → T b
+  onward1 b q r e h = elim h.1 [ inl f ↦ absurd (std.Bool.false≢true (sym f ∙ e)) | inr t ↦ t ]
+
+  onward2 : (b : 𝔅) (q r : Bool) → q ≡ true → F2 b q r → T b
+  onward2 b q r e h = elim h.1 [ inl f ↦ absurd (std.Bool.false≢true (sym f.0 ∙ e)) | inr t ↦ t ]
+
+  -- x では (u)⊤ が真、(w)⊤ は y で偽
+  dead1 : ¬ (Holds F1 (⟨ w ⟩ ⊤) true)
+  dead1 h = let t = onward1 w true h.0 refl h.1.0 in t.1 t.0
+
+  dead2 : ¬ (Holds F2 (⟨ w ⟩ ⊤) true)
+  dead2 h = let t = onward2 w true h.0 refl h.1.0 in t.1 t.0
+
+  mod _ (s0 : BC (word u) (word (right w true))) (m : ℕ)
+      (small : (i : Bool) (s : BC (word u) (word (right w i))) → Normal s → m ≤ tsize s) where
+    back : ¬ (BC (word w) (word (right u true)))
+    back d =
+        B-irreflexive u
+          (BC.Cut s0 (BC.Cut (BC.Mon {b = 𝔅.⊤} false d BC.Top) (BC.Trans false BC.Id BC.Top)))
+
+    t-of : (a b : 𝔅) (i : Bool) → BC (word a) (word (right b i)) → T a → T b
+    t-of a b i s t = (top-only b i (subst (λ z. BC (word z) (word (right b i))) t.0 s), t.1)
+
+    not-top : (a b : 𝔅) → a ≡ 𝔅.⊤ → ¬ (BC (word a) (word (right b true)))
+    not-top a b e s = no-below-top b (subst (λ z. BC (word z) (word (right b true))) e s)
+
+    mon-1 : (a b : 𝔅) (i : Bool) → BC (word a) (word (right b i)) → MonOk F1 a b
+    mon-1 a b i s p q h = (h.0, elim h.1 [ inl f ↦ inl f | inr t ↦ inr (t-of a b i s t) ])
+
+    tr-1 : (a b : 𝔅) (i : Bool) → BC (word a) (word (right b i)) → TransOk F1 a b
+    tr-1 a b i s p q r h k = (k.0, inr (onward1 b q r h.0 k))
+
+    tr-2 : (a b : 𝔅) (i : Bool) → BC (word a) (word (right b i)) → TransOk F2 a b
+    tr-2 a b i s p q r h k = (k.0, inr (onward2 b q r h.0 k))
+
+    -- a = u、b = w のときの副条件は m 節以上
+    small-at : (a b : 𝔅) (i : Bool)
+        → a ≡ u
+        → b ≡ w
+        → (s : BC (word a) (word (right b i))) → Normal s
+        → m ≤ tsize s
+    small-at a b i e f =
+        subst (λ z. (s : BC (word z) (word (right b i))) → Normal s → m ≤ tsize s) (sym e)
+          (subst (λ z. (s : BC (word u) (word (right z i))) → Normal s → m ≤ tsize s) (sym f)
+            (small i))
+
+    no-uu : (a b : 𝔅) → a ≡ b → ¬ (BC (word a) (word (right b true)))
+    no-uu a b e s = B-irreflexive b (subst (λ z. BC (word z) (word (right b true))) e s)
+
+    no-wu : (a b : 𝔅) → a ≡ w → b ≡ u → ¬ (BC (word a) (word (right b true)))
+    no-wu a b e f s = back (
+        subst (λ z. BC (word z) (word (right u true))) e
+          (subst (λ z. BC (word a) (word (right z true))) f s))
+
+    is-top : Dec (w ≡ 𝔅.⊤)
+    is-top = top? w
+
+    j-1 : (a b : 𝔅)
+        → Three a
+        → Three b
+        → (s : BC (word a) (word (right b true))) → Normal s
+        → JOk F1 a b ⊎ m ≤ tsize s
+    j-1 a b (inl e) (inl f) s n = absurd (no-uu a b (e ∙ sym f) s)
+    j-1 a b (inl e) (inr (inl f)) s n = inr (small-at a b true e f s n)
+    j-1 a b (inl e) (inr (inr f)) s n = elim is-top [
+      | yes g ↦ inr (small-at a b true e (f ∙ sym g) s n)
+      | no g ↦ inl λ p q r h k. (k.0, inr (f, g))
+    ]
+    j-1 a b (inr (inl e)) (inl f) s n = absurd (no-wu a b e f s)
+    j-1 a b (inr (inl e)) (inr (inl f)) s n = absurd (no-uu a b (e ∙ sym f) s)
+    j-1 a b (inr (inl e)) (inr (inr f)) s n = elim is-top [
+      | yes g ↦ absurd (not-top a b (e ∙ g) s)
+      | no g ↦ inl λ p q r h k. (k.0, inr (f, g))
+    ]
+    j-1 a b (inr (inr e)) _ s n = absurd (not-top a b e s)
+
+    mon-2 : (a b : 𝔅) (i : Bool)
+        → Three a
+        → Three b
+        → (s : BC (word a) (word (right b i))) → Normal s
+        → MonOk F2 a b ⊎ m ≤ tsize s
+    mon-2 a b i ta tb s n = go ta (dec-w tb)
+      where
+        -- b = w か、b ≠ w か
+        dec-w : Three b → Dec (b ≡ w)
+        dec-w (inl f) = no λ g. no-uu u w (sym f ∙ g) s0
+        dec-w (inr (inl f)) = yes f
+        dec-w (inr (inr f)) = elim is-top [ yes g ↦ yes (f ∙ sym g) | no g ↦ no λ h. g (sym h ∙ f) ]
+
+        go : Three a → Dec (b ≡ w) → MonOk F2 a b ⊎ m ≤ tsize s
+        go _ (no f) =
+            inl λ p q h. (h.0, elim h.1 [ inl g ↦ inl (g.0, f) | inr t ↦ inr (t-of a b i s t) ])
+        go (inl e) (yes f) = inr (small-at a b i e f s n)
+        go (inr (inl e)) (yes f) =
+            inl λ p q h. (h.0, elim h.1 [ inl g ↦ absurd (g.1 e) | inr t ↦ inr (t-of a b i s t) ])
+        go (inr (inr e)) (yes f) =
+            let g = top-only b i (subst (λ z. BC (word z) (word (right b i))) e s) in
+            inl λ p q h. (h.0,
+              elim h.1 [ inl k ↦ absurd (k.1 (e ∙ sym g ∙ f)) | inr t ↦ inr (t-of a b i s t) ])
+
+    j-2 : (a b : 𝔅) → Three a → Three b → BC (word a) (word (right b true)) → JOk F2 a b
+    j-2 a b (inl e) (inl f) s = absurd (no-uu a b (e ∙ sym f) s)
+    j-2 a b (inr (inl e)) (inl f) s = absurd (no-wu a b e f s)
+    j-2 a b (inr (inr e)) _ s = absurd (not-top a b e s)
+    j-2 a b _ (inr (inl f)) s =
+        λ p q r h k. elim k.1 [ inl g ↦ absurd (g.1 f) | inr t ↦ (k.0, inr t) ]
+    j-2 a b _ (inr (inr f)) s = λ p q r h k. elim k.1 [
+      | inl g ↦ (k.0, inr (f, λ z. g.1 (f ∙ sym z)))
+      | inr t ↦ (k.0, inr t)
+    ]
+
+    -- l の語が 3 つのどれかで、結論が ⟨⊤⟩ をいくつか付けた (w)⊤ の導出
+    double : (l : List 𝔅)
+        → ((a : 𝔅) → a ∈ l → Three a)
+        → (φ : Spf 𝔅) → ¬ (Holds F1 φ false)
+        → ¬ (Holds F2 φ false)
+        → (d : BC (⟨ u ⟩ ⊤) φ) → NormalIn l d
+        → suc (m + m) ≤ tsize d
+    double l three φ n1 n2 d n =
+        let k =
+          tally l F1 F2 m mon-1 tr-1 (λ a b x y. j-1 a b (three a x) (three b y))
+            (λ a b i x y. mon-2 a b i (three a x) (three b y)) tr-2
+            (λ a b x y. j-2 a b (three a x) (three b y)) d n in
+        let h1 = or k.one λ f. n1 (f false (true, ((refl, inl refl), tt))) in
+        let h2 = or k.two λ f. n2 (f false (true, ((refl, inl (refl, λ e. no-uu u w e s0)), tt))) in
+        given h1 (
+          given h2 (
+            given k.size (
+              lin (m ∷ k.p ∷ k.q ∷ [ tsize d ]) (((((v 0 ⊕ v 0) ⊕ cn 1) ⊕ v 1) ⊕ v 2) ⊕ v 3)
+                (((v 3 ⊕ v 0) ⊕ v 0) ⊕ ((v 1 ⊕ v 2) ⊕ cn 1)) refl)))
+
+-- ------------------------------------------------------------ 族 H の下界
+
+three-of : (d : ℕ) (i : Bool) (a : 𝔅)
+    → a ∈ Mods order (word (X (suc d))) (word (right (Y (suc d)) i))
+    → Three (X d) (Y d) a
+three-of d i _ here = inr (inr refl)
+three-of d i _ (there here) = inl refl
+three-of d false _ (there (there here)) = inr (inr refl)
+three-of d false _ (there (there (there here))) = inr (inl refl)
+three-of d false a (there (there (there (there m)))) = elim m [ ]
+three-of d true _ (there (there here)) = inr (inr refl)
+three-of d true _ (there (there (there here))) = inr (inr refl)
+three-of d true _ (there (there (there (there here)))) = inr (inl refl)
+three-of d true a (there (there (there (there (there m))))) = elim m [ ]
+
+mod _ (u w : 𝔅) where
+  -- ()^i()(w)⊤ は x で偽
+  false1 : (i : Bool) → ¬ (Holds (F1 u w) (word (right (𝔅.⟨◌⟩◌ 𝔅.⊤ (𝔅.⟨◌⟩◌ w 𝔅.⊤)) i)) false)
+  false1 false h = dead1 u w (subst (λ z. Holds (F1 u w) (⟨ w ⟩ ⊤) z) h.1.0.0 h.1.1)
+  false1 true h = dead1 u w (subst (λ z. Holds (F1 u w) (⟨ w ⟩ ⊤) z) h.1.1.1.0.0 h.1.1.1.1)
+
+  false2 : (i : Bool) → ¬ (Holds (F2 u w) (word (right (𝔅.⟨◌⟩◌ 𝔅.⊤ (𝔅.⟨◌⟩◌ w 𝔅.⊤)) i)) false)
+  false2 false h = dead2 u w (subst (λ z. Holds (F2 u w) (⟨ w ⟩ ⊤) z) h.1.0.0 h.1.1)
+  false2 true h = dead2 u w (subst (λ z. Holds (F2 u w) (⟨ w ⟩ ⊤) z) h.1.1.1.0.0 h.1.1.1.1)
+
+least : ℕ → ℕ
+least zero = 1
+least (suc d) = suc (least d + least d)
+
+some : {φ ψ : Spf 𝔅} (d : BC φ ψ) → 1 ≤ tsize d
+some BC.Id = le_refl 1
+some BC.Top = le_refl 1
+some BC.∧E1 = le_refl 1
+some BC.∧E2 = le_refl 1
+some (BC.∧I d e) = std.Nat.suc-le-suc zero-le
+some (BC.Cut d e) = std.Nat.suc-le-suc zero-le
+some (BC.Mon i d s) = std.Nat.suc-le-suc zero-le
+some (BC.Trans i d s) = std.Nat.suc-le-suc zero-le
+some (BC.J s) = std.Nat.suc-le-suc zero-le
+
+grows :
+    (d : ℕ) (i : Bool) (s : BC (word (X d)) (word (right (Y d) i))) → Normal s → least d ≤ tsize s
+unfolding least
+grows zero i s n = some s
+grows (suc d) i s n =
+    double (X d) (Y d) (below d) (least d) (grows d)
+      (Mods order (word (X (suc d))) (word (right (Y (suc d)) i))) (three-of d i)
+      (word (right (Y (suc d)) i)) (false1 (X d) (Y d) i) (false2 (X d) (Y d) i) s n
+
+power : (d : ℕ) → 2 ^ suc d ≡ suc (least d)
+unfolding least
+power zero = refl
+power (suc d) =
+    std.Path.ap (λ z. z * 2) (power d) ∙ std.Nat.mul_comm (suc (least d)) 2 ∙ twice (least d)
+  where
+    twice : (k : ℕ) → 2 * suc k ≡ suc (suc (k + k))
+    twice k =
+        std.Path.ap (λ z. suc (suc z))
+          (std.Nat.mul_comm 2 k ∙ std.Path.ap (λ z. z + k) (std.Nat.zero-add k))
+
+-- 族 H の正規形の導出は 2^{d+1} − 1 節以上
+pub normal-tree-lower : (d : ℕ) (i : Bool) (π : BC (word (X d)) (word (right (Y d) i)))
+    → Normal π
+    → 2 ^ suc d ≤ suc (tsize π)
+normal-tree-lower d i π n =
+    subst (λ z. z ≤ suc (tsize π)) (sym (power d)) (std.Nat.suc-le-suc (grows d i π n))
