@@ -9,6 +9,8 @@ pub mod Direct
 pub mod Nesting
 pub mod Closure
 pub mod TreeClosure
+pub mod Size
+pub mod Shared
 pub mod Autonomous
 pub mod FiniteWords
 pub mod Quotient
