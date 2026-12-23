@@ -82,7 +82,7 @@ mod _ {S : Type 0} {less : S → S → Type 0} (r : S → 𝔅) where
           (spell-in r (λ y. r n ◁ y) b (λ s m. h n s (k s m))))
 
 -- 入れ子の深さが n 以下(Bc.Syntax の nest a ≤ n と同じこと。帰納法に使いやすい形)
-data Deep : ℕ → 𝔅 → Type 0 where
+pub data Deep : ℕ → 𝔅 → Type 0 where
   nil : {n : ℕ} → Deep n ⊤
   cons : {n : ℕ} {x c : 𝔅} → Deep n x → Deep (suc n) c → Deep (suc n) (⟨ x ⟩ c)
 
@@ -90,26 +90,26 @@ deep-suc : {n : ℕ} {a : 𝔅} → Deep n a → Deep (suc n) a
 deep-suc nil = nil
 deep-suc (cons d e) = cons (deep-suc d) (deep-suc e)
 
-deep-right : {n : ℕ} (k : ℕ) {a : 𝔅} → Deep n a → Deep (n + k) a
+pub deep-right : {n : ℕ} (k : ℕ) {a : 𝔅} → Deep n a → Deep (n + k) a
 deep-right zero d = d
 deep-right (suc k) d = deep-suc (deep-right k d)
 
-deep-left : (k : ℕ) {n : ℕ} {a : 𝔅} → Deep n a → Deep (k + n) a
+pub deep-left : (k : ℕ) {n : ℕ} {a : 𝔅} → Deep n a → Deep (k + n) a
 deep-left k nil = nil
 deep-left k (cons d e) = cons (deep-left k d) (deep-left k e)
 
-deep : (a : 𝔅) → (n : ℕ) × Deep n a
+pub deep : (a : 𝔅) → (n : ℕ) × Deep n a
 deep ⊤ = (zero, nil)
 deep (⟨ x ⟩ c) =
     (suc ((deep x).0 + (deep c).0),
       cons (deep-right (deep c).0 (deep x).1) (deep-suc (deep-left (deep x).0 (deep c).1)))
 
-deep-in : {n : ℕ} {a z : 𝔅} → Deep (suc n) a → z ∈ a → Deep n z
+pub deep-in : {n : ℕ} {a z : 𝔅} → Deep (suc n) a → z ∈ a → Deep n z
 deep-in nil m = elim m [ ]
 deep-in (cons d e) ◌∈◌.here = d
 deep-in (cons d e) (◌∈◌.there m) = deep-in e m
 
-in-letters : {z : 𝔅} (a : 𝔅) → W.◌∈◌ z (letters a) → z ∈ a
+pub in-letters : {z : 𝔅} (a : 𝔅) → W.◌∈◌ z (letters a) → z ∈ a
 in-letters ⊤ m = elim m [ ]
 in-letters (⟨ x ⟩ c) W.◌∈◌.here = ◌∈◌.here
 in-letters (⟨ x ⟩ c) (W.◌∈◌.there m) = ◌∈◌.there (in-letters c m)
@@ -118,7 +118,7 @@ to-letters : {z a : 𝔅} → z ∈ a → W.◌∈◌ z (letters a)
 to-letters ◌∈◌.here = W.◌∈◌.here
 to-letters (◌∈◌.there m) = W.◌∈◌.there (to-letters m)
 
-occ-letters : {z : 𝔅} (a : 𝔅) → Occurs z (word a) → W.◌∈◌ z (letters a)
+pub occ-letters : {z : 𝔅} (a : 𝔅) → Occurs z (word a) → W.◌∈◌ z (letters a)
 occ-letters ⊤ o = elim o [ ]
 occ-letters (⟨ x ⟩ c) Occurs.here = W.◌∈◌.here
 occ-letters (⟨ x ⟩ c) (Occurs.under o) = W.◌∈◌.there (occ-letters c o)

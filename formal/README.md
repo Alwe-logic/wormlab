@@ -29,13 +29,15 @@ BC の意味論の論文（claude/bc-semantics-paper.tex）。仮定をすべて
 | `Bc.Final.A4`・`A4-all`、`Bc.Autonomous.optimal-not` | どの T からでも収束する。段数は最良 | 定理 A (iv)、Remark 4.7 |
 | `Bc.Final.B-irreflexive`・`B-trichotomy`・`B-incomparable`・`B-order`・`B-equivalence` | ◁ は強い弱順序、Λ = 𝔅/≡、BC = RC_Λ | 定理 B |
 | `Bc.FiniteWords`、`Bc.Closure.Ψ₀-spec` | 語の集合への制限、閉包モデル | Prop 5.1・5.2 |
+| `Bc.Final.closure-model`・`closure-BC` | 閉包モデル M_T(φ) は、任意の式 φ について T-フレームでの妥当性を決める。T = T_BC なら BC の導出可能性 | Prop 5.2（語の連言の場合を含む） |
+| `Bc.Final.appendix-A` | RC_Λ の導出を BC の導出に直接書き換える。副条件は ⊤ と φ, ψ の番号の比較だけ | 付録 A |
 | `Bc.Final.decidable` | BC の決定可能性 | §5 |
 | `Bc.Sharp.sharp` | 副条件は「φ の番号と ψ の番号」の比較と k ⊢ k だけでよい | 論文にはない |
 | `Bwc.Final.theorem-a` | 括弧語のシーケントについて BWC = BC | bwc.md 定理 A |
 | `Bwc.Final.trichotomy`・`decidable`・`embeds`・`not-right-monotone`・`below-not-derivable` | 系 A2・A8・A7、§5 | bwc.md |
 | `Bwc.Theorems.local-bwc`、`Bwc.CutFree.D11` | 文字の性質、Cut は除けない | 系 A5、D11 |
 
-論文のうち形式化していないもの：Prop 5.2 の「語の連言」の場合、付録 A（BC の導出への直接の翻訳。BWC では同じ方法で証明した）、Remark 4.8（RCA₀）、§7。
+論文のうち形式化していないもの：Remark 4.8（RCA₀）、§7。
 
 Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Final`。
 

@@ -1,0 +1,182 @@
+-- 閉包モデル M_T(φ):式 φ の木の上の最小の T-フレーム。論文 Prop 5.2 の、語の連言の場合を含む形。
+-- φ は連言・変数・⟨a⟩ を自由に入れ子にした式でよい。φ が語なら道、語の連言なら根から出る何本かの道になる。
+-- 点は Rc.Tree の Node φ(根と、φ の中の ⟨a⟩ の出現)。
+from std.Bool use Bool, true
+from std.Logic use inl, inr, ◌↔◌
+from std.Nat use ℕ
+from std.Path use refl, subst₂, ◌≡◌
+from wormlab.Bc.Basic use rel-sound, tbc-to-bc
+from wormlab.Bc.Canonical use direct
+from wormlab.Bc.Derivation use BC, Main, TBC, Theory
+from wormlab.Bc.Frame use IsT
+from wormlab.Bc.Syntax use cmp
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Rc.Kripke use Forces, Frame, Validates, Valuation
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Rc.Tree use Node, Sub
+
+-- φ が点 x の因子で、φ の中の点を e で W に写すときの、木の辺と、点の変数
+pub data Edge {W : Type 0} : (φ : Spf 𝔅) → W → (Sub φ → W) → 𝔅 → W → W → Type 0 where
+  first : {k : 𝔅} {c : Spf 𝔅} {x : W} {e : Sub (⟨ k ⟩ c) → W} → Edge (⟨ k ⟩ c) x e k x (e (inl tt))
+  under : {k l : 𝔅} {c : Spf 𝔅} {x u v : W} {e : Sub (⟨ k ⟩ c) → W}
+      → Edge c (e (inl tt)) (λ n. e (inr n)) l u v
+      → Edge (⟨ k ⟩ c) x e l u v
+  left : {l : 𝔅} {a b : Spf 𝔅} {x u v : W} {e : Sub (a ⋏ b) → W}
+      → Edge a x (λ n. e (inl n)) l u v
+      → Edge (a ⋏ b) x e l u v
+  right : {l : 𝔅} {a b : Spf 𝔅} {x u v : W} {e : Sub (a ⋏ b) → W}
+      → Edge b x (λ n. e (inr n)) l u v
+      → Edge (a ⋏ b) x e l u v
+
+pub data Label {W : Type 0} : (φ : Spf 𝔅) → W → (Sub φ → W) → W → ℕ → Type 0 where
+  here : {p : ℕ} {x : W} {e : Sub {Λ = 𝔅} (atom p) → W} → Label (atom p) x e x p
+  under : {k : 𝔅} {c : Spf 𝔅} {x u : W} {p : ℕ} {e : Sub (⟨ k ⟩ c) → W}
+      → Label c (e (inl tt)) (λ n. e (inr n)) u p
+      → Label (⟨ k ⟩ c) x e u p
+  left : {a b : Spf 𝔅} {x u : W} {p : ℕ} {e : Sub (a ⋏ b) → W}
+      → Label a x (λ n. e (inl n)) u p
+      → Label (a ⋏ b) x e u p
+  right : {a b : Spf 𝔅} {x u : W} {p : ℕ} {e : Sub (a ⋏ b) → W}
+      → Label b x (λ n. e (inr n)) u p
+      → Label (a ⋏ b) x e u p
+
+abbrev pub root : {φ : Spf 𝔅} → Node φ
+root = inl tt
+
+-- 木の辺を含み、(C1)・(C2) で閉じた最小の関係
+pub data Cl (T : Theory) (φ : Spf 𝔅) : 𝔅 → Node φ → Node φ → Type 0 where
+  edge : {l : 𝔅} {x y : Node φ} → Edge φ (inl tt) (λ n. inr n) l x y → Cl T φ l x y
+  incl : {c d : 𝔅} {x y : Node φ} (i : Bool) → T (cmp c d i) → Cl T φ c x y → Cl T φ d x y
+  comp : {c d : 𝔅} {x y z : Node φ} (i : Bool)
+      → T (cmp c d i)
+      → Cl T φ c x y
+      → Cl T φ d y z
+      → Cl T φ d x z
+  c2 : {c d : 𝔅} {x y z : Node φ} → T (cmp c d true) → Cl T φ c x y → Cl T φ d x z → Cl T φ d y z
+
+abbrev pub closure : Theory → Spf 𝔅 → Frame 𝔅
+closure T φ = record { World = Node φ; Rel = Cl T φ }
+
+-- 変数は、φ がその点に書いているものだけ真
+abbrev pub least : (T : Theory) (φ : Spf 𝔅) → Valuation (closure T φ)
+least T φ x p = Label φ (inl tt) (λ n. inr n) x p
+
+pub closure-isT : (T : Theory) (φ : Spf 𝔅) → IsT T (closure T φ)
+closure-isT T φ = record {
+  incl = λ c d i t x y p. Cl.incl i t p;
+  comp = λ c d i t x y z p q. Cl.comp i t p q;
+  c2 = λ c d t x y z p q. Cl.c2 t p q;
+}
+
+-- 辺と変数があれば、その点で因子は真
+build : (F : Frame 𝔅) (V : Valuation F) (φ : Spf 𝔅) (x : F.World) (e : Sub φ → F.World)
+    → ((l : 𝔅) (u v : F.World) → Edge φ x e l u v → F.Rel l u v)
+    → ((u : F.World) (p : ℕ) → Label φ x e u p → V u p)
+    → Forces F V x φ
+build F V ⊤ x e h g = tt
+build F V (atom p) x e h g = g x p here
+build F V (a ⋏ b) x e h g =
+    (build F V a x (λ n. e (inl n)) (λ l u v d. h l u v (left d)) λ u p d. g u p (left d),
+      build F V b x (λ n. e (inr n)) (λ l u v d. h l u v (right d)) λ u p d. g u p (right d))
+build F V (⟨ k ⟩ c) x e h g = (e (inl tt), h k x (e (inl tt)) first,
+    build F V c (e (inl tt)) (λ n. e (inr n)) (λ l u v d. h l u v (under d))
+      λ u p d. g u p (under d))
+
+-- 根では φ が真
+pub root-forces : (T : Theory) (φ : Spf 𝔅) → Forces (closure T φ) (least T φ) root φ
+root-forces T φ =
+    build (closure T φ) (least T φ) φ (inl tt) (λ n. inr n) (λ l u v d. Cl.edge d) λ u p d. d
+
+-- x ⊩ φ なら、φ の木は x から始まる F の点に写る
+mod _ (F : Frame 𝔅) (V : Valuation F) where
+  abbrev sub-pt : (φ : Spf 𝔅) (x : F.World) → Forces F V x φ → Sub φ → F.World
+  sub-pt ⊤ x s n = absurd n
+  sub-pt (atom p) x s n = absurd n
+  sub-pt (a ⋏ b) x s (inl n) = sub-pt a x s.0 n
+  sub-pt (a ⋏ b) x s (inr n) = sub-pt b x s.1 n
+  sub-pt (⟨ k ⟩ c) x s (inl u) = s.0
+  sub-pt (⟨ k ⟩ c) x s (inr n) = sub-pt c s.0 s.2 n
+
+  abbrev pt : (φ : Spf 𝔅) (x : F.World) → Forces F V x φ → Node φ → F.World
+  pt φ x s (inl u) = x
+  pt φ x s (inr n) = sub-pt φ x s n
+
+  -- f は x0 を x に、e n を sub-pt φ x s n に写す
+  on-edge :
+      {W : Type 0} (f : W → F.World) (φ : Spf 𝔅) (x0 : W) (e : Sub φ → W) (x : F.World)
+      (s : Forces F V x φ)
+      → f x0 ≡ x
+      → ((n : Sub φ) → f (e n) ≡ sub-pt φ x s n)
+      → {l : 𝔅} {u v : W} → Edge φ x0 e l u v
+      → F.Rel l (f u) (f v)
+  on-edge f _ x0 e x s p q (first {k}) =
+      subst₂ (F.Rel k) (std.Path.sym p) (std.Path.sym (q (inl tt))) s.1
+  on-edge f _ x0 e x s p q (under {c} d) =
+      on-edge f c (e (inl tt)) (λ n. e (inr n)) s.0 s.2 (q (inl tt)) (λ n. q (inr n)) d
+  on-edge f _ x0 e x s p q (left {a} d) = on-edge f a x0 (λ n. e (inl n)) x s.0 p (λ n. q (inl n)) d
+  on-edge f _ x0 e x s p q (right {b} d) =
+      on-edge f b x0 (λ n. e (inr n)) x s.1 p (λ n. q (inr n)) d
+
+  on-label :
+      {W : Type 0} (f : W → F.World) (φ : Spf 𝔅) (x0 : W) (e : Sub φ → W) (x : F.World)
+      (s : Forces F V x φ)
+      → f x0 ≡ x
+      → ((n : Sub φ) → f (e n) ≡ sub-pt φ x s n)
+      → {u : W} {p : ℕ} → Label φ x0 e u p
+      → V (f u) p
+  on-label f _ x0 e x s p q (here {p = r}) = std.Path.subst (λ w. V w r) (std.Path.sym p) s
+  on-label f _ x0 e x s p q (under {c} d) =
+      on-label f c (e (inl tt)) (λ n. e (inr n)) s.0 s.2 (q (inl tt)) (λ n. q (inr n)) d
+  on-label f _ x0 e x s p q (left {a} d) =
+      on-label f a x0 (λ n. e (inl n)) x s.0 p (λ n. q (inl n)) d
+  on-label f _ x0 e x s p q (right {b} d) =
+      on-label f b x0 (λ n. e (inr n)) x s.1 p (λ n. q (inr n)) d
+
+  -- M_T(φ) の最小性
+  on-cl : (T : Theory)
+      → IsT T F
+      → (φ : Spf 𝔅) (x : F.World) (s : Forces F V x φ) (l : 𝔅) (u v : Node φ) → Cl T φ l u v
+      → F.Rel l (pt φ x s u) (pt φ x s v)
+  on-cl T t φ x s l u v (Cl.edge d) =
+      on-edge (pt φ x s) φ (inl tt) (λ n. inr n) x s refl (λ n. refl) d
+  on-cl T t φ x s l u v (Cl.incl {c} i h r) =
+      t.incl c l i h (pt φ x s u) (pt φ x s v) (on-cl T t φ x s c u v r)
+  on-cl T t φ x s l u v (Cl.comp {c} {y} i h r r') =
+      t.comp c l i h (pt φ x s u) (pt φ x s y) (pt φ x s v) (on-cl T t φ x s c u y r)
+        (on-cl T t φ x s l y v r')
+  on-cl T t φ x s l u v (Cl.c2 {c} {x = y} h r r') =
+      t.c2 c l h (pt φ x s y) (pt φ x s u) (pt φ x s v) (on-cl T t φ x s c y u r)
+        (on-cl T t φ x s l y v r')
+
+-- 辺と変数を保つ写像で、真は移る
+pub hom : (F G : Frame 𝔅) (V : Valuation F) (U : Valuation G) (f : F.World → G.World)
+    → ((l : 𝔅) (x y : F.World) → F.Rel l x y → G.Rel l (f x) (f y))
+    → ((x : F.World) (p : ℕ) → V x p → U (f x) p)
+    → (ψ : Spf 𝔅) (x : F.World) → Forces F V x ψ
+    → Forces G U (f x) ψ
+hom F G V U f h g ⊤ x s = tt
+hom F G V U f h g (atom p) x s = g x p s
+hom F G V U f h g (a ⋏ b) x s = (hom F G V U f h g a x s.0, hom F G V U f h g b x s.1)
+hom F G V U f h g (⟨ l ⟩ c) x s = (f s.0, h l x s.0 s.1, hom F G V U f h g c s.0 s.2)
+
+-- 論文 Prop 5.2 の一般形:φ ⊢ ψ がすべての T-フレームで妥当 ⟺ M_T(φ) の根で ψ が真
+pub spec : (T : Theory) (φ ψ : Spf 𝔅)
+    → Forces (closure T φ) (least T φ) root ψ ↔ ((F : Frame 𝔅) → IsT T F → Validates F φ ψ)
+spec T φ ψ =
+    (λ h F t V x s.
+        hom (closure T φ) F (least T φ) V (pt F V φ x s) (on-cl F V T t φ x s)
+          (λ u p d. on-label F V (pt F V φ x s) φ (inl tt) (λ n. inr n) x s refl (λ n. refl) d) ψ
+          root h,
+      λ v. v (closure T φ) (closure-isT T φ) (least T φ) root (root-forces T φ))
+
+-- 副条件が T に入る導出があれば、M_T(φ) の根で ψ が真
+pub main-forces : (T : Theory) (φ ψ : Spf 𝔅) → Main T φ ψ → Forces (closure T φ) (least T φ) root ψ
+main-forces T φ ψ d = (spec T φ ψ).1 (rel-sound T φ ψ d)
+
+-- T = T_BC のとき:φ ⊢ ψ が BC で導ける ⟺ 有限の 1 つのフレーム M(φ) の根で ψ が真
+pub universal : (φ ψ : Spf 𝔅) → BC φ ψ ↔ Forces (closure TBC φ) (least TBC φ) root ψ
+universal φ ψ =
+    (λ d.
+        ((direct φ ψ).1.0 d) (closure TBC φ) (tbc-to-bc (closure TBC φ) (closure-isT TBC φ))
+          (least TBC φ) root (root-forces TBC φ),
+      λ h. (direct φ ψ).1.1 λ F c. (spec TBC φ ψ).0 h F (wormlab.Bc.Basic.bc-to-tbc F c))
