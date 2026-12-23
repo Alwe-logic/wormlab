@@ -1,0 +1,217 @@
+-- 計算量のノートの Lemma 5.3 と、定理 C の判定(時間は扱わない)。
+-- B を左から右への狭義の最小値 α_0 > α_1 > … で α_0 y_0 α_1 y_1 … と切ると
+--   A ⊢ B ⟺ どの j でも y_j ◁ h_{α_j}(A)(h_α(A) は α 以上の文字の最長の先頭部分)
+-- だから、y_j と h_{α_j}(A) に Wc.Rank で番号を付ければ、A ⊢ B は番号の比較だけで決まる。
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌
+from std.Nat use ℕ
+from std.Path use ap, refl, subst, sym, ◌≡◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Irrefl use irreflexive
+from wormlab.Wc.Basic use Above, Le, each, in-split, lower, lt-le, prefix, suffix
+from wormlab.Wc.Compare use Cmp, cmp, less, more, same
+from wormlab.Wc.Decide use Low, end, low, refute
+from wormlab.Wc.Derivation use A1, A2, Cut, Nec, R3, WDer
+from wormlab.Wc.Heads use Lt, Means, Right, Three, high, lt-irrefl, lt-trans, mid, same-lt
+from wormlab.Wc.Rank use cmp-nat, ranking, ranking-right
+from wormlab.Wc.Syntax use Worm, here, there, ◌∈◌
+from wormlab.Wc.ToRc use to-rc
+
+-- ------------------------------------------------------------ 手続き
+
+-- h_α(A)
+abbrev pub top-part : {X : Type 0} → (X → X → Three) → X → List X → List X
+top-part c α [] = []
+top-part c α (x ∷ a) = elim (c x α) [
+  | Three.low ↦ []
+  | mid ↦ x ∷ top-part c α a
+  | high ↦ x ∷ top-part c α a
+]
+
+-- α y w の分解。y は、いまの最小値 α のあとに読んだ文字
+abbrev pub blocks : {X : Type 0} → (X → X → Three) → X → List X → List X → List (X × List X)
+blocks c α y [] = [ (α, y) ]
+blocks c α y (x ∷ w) = elim (c x α) [
+  | Three.low ↦ (α, y) ∷ blocks c x [] w
+  | mid ↦ blocks c α (y ++ [ x ]) w
+  | high ↦ blocks c α (y ++ [ x ]) w
+]
+
+-- 比べる worm の族
+abbrev pub needed : {X : Type 0} → (X → X → Three) → List X → List (X × List X) → List (List X)
+needed c A [] = []
+needed c A (b ∷ l) = b.1 ∷ top-part c b.0 A ∷ needed c A l
+
+abbrev pub is-low : Three → Bool
+is-low Three.low = true
+is-low mid = false
+is-low high = false
+
+abbrev pub all-low :
+    {X : Type 0} → (X → X → Three) → (List X → ℕ) → List X → List (X × List X) → Bool
+all-low c r A [] = true
+all-low c r A (b ∷ l) = is-low (cmp-nat (r b.1) (r (top-part c b.0 A))) && all-low c r A l
+
+-- A ⊢ B の判定
+abbrev pub decide-by-ranks : {X : Type 0} → (X → X → Three) → List X → List X → Bool
+decide-by-ranks c A [] = true
+decide-by-ranks c A (x ∷ B) =
+    all-low c (ranking c (needed c A (blocks c x [] B))) A (blocks c x [] B)
+
+-- ------------------------------------------------------------ 正しさ
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (c : Λ → Λ → Three)
+    (cr : (x y : Λ) → Means (lt x y) (x ≡ y) (lt y x) (c x y)) where
+  -- A = h r
+  record Cutting (α : Λ) (A h : Worm Λ) : Type 0 where
+    r : Worm Λ
+    whole : h ++ r ≡ A
+    above : Above lt α h
+    rest : Low lt α r
+
+  cutting : (α : Λ) (A : Worm Λ) → Cutting α A (top-part c α A)
+  cutting α [] = record { r = []; whole = refl; above = λ x m. elim m [ ]; rest = end }
+  cutting α (x ∷ a) = go (c x α) (cr x α) (cutting α a)
+    where
+      longer : Le lt α x → Cutting α a (top-part c α a) → Cutting α (x ∷ a) (x ∷ top-part c α a)
+      longer p s = record {
+        r = s.r;
+        whole = ap (λ z. x ∷ z) s.whole;
+        above = each (Le lt α) p s.above;
+        rest = s.rest;
+      }
+
+      go : (t : Three)
+          → Means (lt x α) (x ≡ α) (lt α x) t
+          → Cutting α a (top-part c α a)
+          → Cutting α (x ∷ a) (elim t as (λ _. List Λ) [
+            | Three.low ↦ []
+            | mid ↦ x ∷ top-part c α a
+            | high ↦ x ∷ top-part c α a
+          ])
+      go Three.low p s = record {
+        r = x ∷ a;
+        whole = refl;
+        above = λ x m. elim m [ ];
+        rest = low x a p;
+      }
+      go mid p s = longer (inr (sym p)) s
+      go high p s = longer (inl p) s
+
+  -- A ⊢ α y ⟺ y ◁ h_α(A)(y の文字は α 以上)
+  head-to : (α : Λ) (A y : Worm Λ) → Above lt α y → WDer lt A (α ∷ y) → Lt L y (top-part c α A)
+  head-to α A y ay d = go (cutting α A)
+    where
+      h : Worm Λ
+      h = top-part c α A
+
+      go : Cutting α A (top-part c α A) → Lt L y (top-part c α A)
+      go s = elim (cmp L y (top-part c α A)) [
+        | less k m e ↦ (k, e)
+        | same e f ↦ absurd (no (Nec f))
+        | more k m e ↦ absurd (no (
+              Cut
+                (Nec (
+                  Cut e (lower (top-part c α A) (elim m [ inl i ↦ ay k i | inr i ↦ s.above k i ]))))
+                A2))
+      ]
+        where
+          no : ¬ (WDer lt (α ∷ y) (α ∷ top-part c α A))
+          no e =
+              refute L (λ a b. to-rc) (irreflexive L) α (top-part c α A) s.r y s.above s.rest e
+                (subst
+                  (λ a.
+                    wormlab.Rc.Derivation.Der lt (wormlab.Wc.Syntax.spf a)
+                      (wormlab.Wc.Syntax.spf (α ∷ y)))
+                  (sym s.whole) (to-rc d))
+
+  head-from : (α : Λ) (A y : Worm Λ) → Above lt α y → Lt L y (top-part c α A) → WDer lt A (α ∷ y)
+  head-from α A y ay p =
+      let s = cutting α A in
+      let h = top-part c α A in
+      Cut (subst (λ a. WDer lt a h) s.whole (prefix h s.r)) (go s.above (cmp L y h))
+    where
+      go :
+          Above lt α (top-part c α A) → Cmp lt y (top-part c α A) → WDer lt (top-part c α A) (α ∷ y)
+      go a (less k m e) = Cut e (lower y (elim m [ inl i ↦ ay k i | inr i ↦ a k i ]))
+      go a (same e f) = absurd (lt-irrefl L (top-part c α A) (same-lt L (f, e) p))
+      go a (more k m e) = absurd (lt-irrefl L (top-part c α A) (lt-trans L (k, e) p))
+
+  abbrev pub Tests : Worm Λ → List (Λ × Worm Λ) → Type 0
+  Tests A [] = Unit {0}
+  Tests A (b ∷ l) = Lt L b.1 (top-part c b.0 A) × Tests A l
+
+  -- α 以上の文字の先頭 α y は、α より小さい文字 x の手前で切り離せる
+  cut-to : (α x : Λ) (y w : Worm Λ) → Above lt α y → lt x α → WDer lt (α ∷ (y ++ (x ∷ w))) (x ∷ w)
+  cut-to α x y w ay p = suffix (α ∷ y) w (each (Le lt x) (inl p) λ z m. inl (lt-le L p (ay z m)))
+
+  mod _ (A : Worm Λ) where
+    snoc-above : (α x : Λ) (y : Worm Λ) → Above lt α y → Le lt α x → Above lt α (y ++ [ x ])
+    snoc-above α x y ay p z m = elim (in-split y m) [
+      | inl i ↦ ay z i
+      | inr i ↦ each (Le lt α) p (λ z k. elim k [ ]) z i
+    ]
+
+    red :
+        (α : Λ) (y w : Worm Λ) → Above lt α y → WDer lt A (α ∷ (y ++ w)) ↔ Tests A (blocks c α y w)
+    red α y [] ay =
+        (λ d. (head-to α A y ay (subst (λ z. WDer lt A (α ∷ z)) (std.List.append-nil y) d), tt),
+          λ t.
+            subst (λ z. WDer lt A (α ∷ z)) (sym (std.List.append-nil y)) (head-from α A y ay t.0))
+    red α y (x ∷ w) ay =
+        go (c x α) (cr x α) (red x [] w λ z m. elim m [ ])
+          λ p. red α (y ++ [ x ]) w (snoc-above α x y ay p)
+      where
+        go : (t : Three)
+            → Means (lt x α) (x ≡ α) (lt α x) t
+            → WDer lt A (x ∷ w) ↔ Tests A (blocks c x [] w)
+            → (Le lt α x
+                → WDer lt A (α ∷ ((y ++ [ x ]) ++ w)) ↔ Tests A (blocks c α (y ++ [ x ]) w))
+            → WDer lt A (α ∷ (y ++ (x ∷ w)))
+              ↔ Tests A (elim t as (λ _. List (Λ × List Λ)) [
+                | Three.low ↦ (α, y) ∷ blocks c x [] w
+                | mid ↦ blocks c α (y ++ [ x ]) w
+                | high ↦ blocks c α (y ++ [ x ]) w
+              ])
+        go Three.low p r1 r2 =
+            (λ d. (head-to α A y ay (Cut d (prefix (α ∷ y) (x ∷ w))),
+                r1.0 (Cut d (cut-to α x y w ay p))),
+              λ t. R3 (head-from α A y ay t.0) (r1.1 t.1) (each (lt x) p λ z m. lt-le L p (ay z m)))
+        go mid p r1 r2 =
+            subst (λ z. WDer lt A (α ∷ z) ↔ Tests A (blocks c α (y ++ [ x ]) w))
+              (std.List.append_assoc y [ x ] w) (r2 (inr (sym p)))
+        go high p r1 r2 =
+            subst (λ z. WDer lt A (α ∷ z) ↔ Tests A (blocks c α (y ++ [ x ]) w))
+              (std.List.append_assoc y [ x ] w) (r2 (inl p))
+
+    -- Lemma 5.3
+    pub reduce : (x : Λ) (B : Worm Λ) → WDer lt A (x ∷ B) ↔ Tests A (blocks c x [] B)
+    reduce x B = red x [] B λ z m. elim m [ ]
+
+    -- 番号の比較で Tests を判定する
+    by-ranks : (r : Worm Λ → ℕ) (l : List (Λ × Worm Λ))
+        → ((w u : Worm Λ) → w ∈ needed c A l → u ∈ needed c A l → Right L w u (cmp-nat (r w) (r u)))
+        → (all-low c r A l ≡ true) ↔ Tests A l
+    by-ranks r [] h = (λ e. tt, λ t. refl)
+    by-ranks r (b ∷ l) h =
+        go (cmp-nat (r b.1) (r (top-part c b.0 A))) (h b.1 (top-part c b.0 A) here (there here))
+          (by-ranks r l λ w u i j. h w u (there (there i)) (there (there j)))
+      where
+        go : (t : Three)
+            → Right L b.1 (top-part c b.0 A) t
+            → (all-low c r A l ≡ true) ↔ Tests A l
+            → ((is-low t && all-low c r A l) ≡ true) ↔ (Lt L b.1 (top-part c b.0 A) × Tests A l)
+        go Three.low p i = (λ e. (p, i.0 e), λ s. i.1 s.1)
+        go mid p i = (λ e. absurd (std.Bool.false≢true e),
+            λ s. absurd (lt-irrefl L (top-part c b.0 A) (same-lt L (p.1, p.0) s.0)))
+        go high p i = (λ e. absurd (std.Bool.false≢true e),
+            λ s. absurd (lt-irrefl L (top-part c b.0 A) (lt-trans L p s.0)))
+
+    -- 定理 C の判定は正しい
+    pub decide-by-ranks-right : (B : Worm Λ) → (decide-by-ranks c A B ≡ true) ↔ WDer lt A B
+    decide-by-ranks-right [] = (λ e. A1, λ d. refl)
+    decide-by-ranks-right (x ∷ B) =
+        let l = blocks c x [] B in
+        let i = by-ranks (ranking c (needed c A l)) l (ranking-right L c cr (needed c A l)) in
+        let j = reduce x B in (λ e. j.1 (i.0 e), λ d. i.1 (j.0 d))

@@ -13,4 +13,5 @@ pub mod Bnf
 pub mod Rel
 pub mod Natural
 pub mod Rank
+pub mod Minima
 pub mod Theorems
