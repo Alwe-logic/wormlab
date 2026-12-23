@@ -156,7 +156,7 @@ never = record {
     cotrans = λ x y z p. inl p };
   low = λ a. refl }
 
-pub stage : ℕ → Stage
+unfoldable pub stage : ℕ → Stage
 stage zero = never
 stage (suc n) = step (stage n)
 
@@ -187,13 +187,13 @@ prec-stage n b a h g =
       (bnd-right (nest b) (nest a) a (bnd-nest a)) g
 
 -- 3 つの語に共通の段
-common : (x y z : 𝔅) → (n : ℕ) × Bnd n x × Bnd n y × Bnd n z
+pub common : (x y z : 𝔅) → (n : ℕ) × Bnd n x × Bnd n y × Bnd n z
 common x y z = (max (max (nest x) (nest y)) (nest z),
     bnd-left (max (nest x) (nest y)) (nest z) x (bnd-left (nest x) (nest y) x (bnd-nest x)),
     bnd-left (max (nest x) (nest y)) (nest z) y (bnd-right (nest x) (nest y) y (bnd-nest y)),
     bnd-right (max (nest x) (nest y)) (nest z) z (bnd-nest z))
 
-pub limit : Stage
+unfoldable pub limit : Stage
 limit = record {
   less = prec;
   weak = record {

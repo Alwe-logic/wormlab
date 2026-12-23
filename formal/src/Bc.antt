@@ -14,6 +14,8 @@ pub mod Shared
 pub mod TreeSize
 pub mod TreeLower
 pub mod TreeUpper
+pub mod Compare
+pub mod Rank
 pub mod Autonomous
 pub mod FiniteWords
 pub mod Quotient

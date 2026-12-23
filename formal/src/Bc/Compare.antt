@@ -1,0 +1,366 @@
+-- 括弧語の構文的な比較と正規形の手続き(wormlab の Bracket::cmp_syntactic・normal_form_syntactic)と、その正しさ。
+-- 順序数の表記を使わず、括弧語だけで計算する。どちらも入れ子の深さについての再帰で、
+--   比較:文字を再帰的に比べながら、worm として比べる(Wc.Rel)
+--   正規形:文字を再帰的に正規形に直してから、worm の標準形に直す(Wc.Bnf)
+-- 証明では、深さ n までの計算が、段 n の順序 stage n(Bc.Lambda)についての計算になっていることを、
+-- すべての括弧語について示す(wormlab のメモ化と番号付けは答えに影響しないので省いた)。
+from std.Bool use false
+from std.List use List, [], map, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bc.Derivation use BC
+from wormlab.Bc.Final use B-incomparable, B-order, D
+from wormlab.Bc.Lambda use
+    Bnd, Lam, Stage, Under, bnd-left, bnd-nest, bnd-right, c, lam-least, lam-lin, lam-lt, limit,
+    prec-stage, stage, step, step-iff
+from wormlab.Bc.Letters use letters, spf-letters, tr, tr-no-both
+from wormlab.Bc.Nesting use nest-lt
+from wormlab.Bc.Quotient use clash, effective, split
+from wormlab.Bc.Syntax use max, nest, word
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Order use IsLinear, nat-tri
+from wormlab.Rc.Derivation use Der, Mono
+from wormlab.Rc.Syntax use ⟨◌⟩◌
+from wormlab.Wc.Bnf use bnf, bnf-in, bnf-same, bnf-unique
+from wormlab.Wc.Compare use Short, cons, nil
+from wormlab.Wc.Derivation use WDer
+from wormlab.Wc.Heads use Lt, Means, Right, Same, Three, high, low, mid, only
+from wormlab.Wc.Natural use bnf-nat, compare-nat
+from wormlab.Wc.Rel use compare-right, compare-words
+from wormlab.Wc.Size use len
+from wormlab.Wc.Syntax use here, spf, there, ◌∈◌
+from wormlab.Wc.ToRc use to-rc
+
+-- ------------------------------------------------------------ 手続き
+
+-- 括弧語とその文字の列
+abbrev pub chars : 𝔅 → List 𝔅
+chars 𝔅.⊤ = []
+chars (𝔅.⟨◌⟩◌ x a) = x ∷ chars a
+
+abbrev pub bracket : List 𝔅 → 𝔅
+bracket [] = 𝔅.⊤
+bracket (x ∷ w) = 𝔅.⟨◌⟩◌ x (bracket w)
+
+-- 深さ n までの比較。n は 2 つの語の入れ子の深さ以上ならよい
+abbrev pub compare-to : ℕ → 𝔅 → 𝔅 → Three
+compare-to zero a b = mid
+compare-to (suc n) a b = compare-words (compare-to n) (chars a) (chars b)
+
+abbrev pub compare : 𝔅 → 𝔅 → Three
+compare a b = compare-to (max (nest a) (nest b)) a b
+
+-- 深さ n までの正規形
+abbrev pub normal-to : ℕ → 𝔅 → 𝔅
+normal-to zero a = 𝔅.⊤
+normal-to (suc n) a = bracket (
+    bnf (compare-to n) (compare-words (compare-to n)) (len (chars a)) (map (normal-to n) (chars a)))
+
+abbrev pub normal : 𝔅 → 𝔅
+normal a = normal-to (nest a) a
+
+-- ------------------------------------------------------------ 道具
+
+pub map-chars : {Λ : Type 0} (f : 𝔅 → Λ) (a : 𝔅) → map f (chars a) ≡ letters f a
+map-chars f 𝔅.⊤ = refl
+map-chars f (𝔅.⟨◌⟩◌ x a) = ap (λ z. f x ∷ z) (map-chars f a)
+
+chars-bracket : (w : List 𝔅) → chars (bracket w) ≡ w
+chars-bracket [] = refl
+chars-bracket (x ∷ w) = ap (λ z. x ∷ z) (chars-bracket w)
+
+short-map : {X : Type 0} (f : 𝔅 → X) (a : 𝔅) → Short (len (chars a)) (map f (chars a))
+short-map f 𝔅.⊤ = nil
+short-map f (𝔅.⟨◌⟩◌ x a) = cons (short-map f a)
+
+-- 線形順序の比較
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  three-of : {x y : Λ} → lt x y ⊎ ((x ≡ y) ⊎ lt y x) → Three
+  three-of (inl p) = low
+  three-of (inr (inl p)) = mid
+  three-of (inr (inr p)) = high
+
+  tri3 : Λ → Λ → Three
+  tri3 x y = three-of (L.tri x y)
+
+  tri3-right : (x y : Λ) → Means (lt x y) (x ≡ y) (lt y x) (tri3 x y)
+  unfolding tri3 three-of
+  tri3-right x y = go (L.tri x y)
+    where
+      go : (t : lt x y ⊎ ((x ≡ y) ⊎ lt y x)) → Means (lt x y) (x ≡ y) (lt y x) (three-of t)
+      go (inl p) = p
+      go (inr (inl p)) = p
+      go (inr (inr p)) = p
+
+-- ------------------------------------------------------------ 段ごとの正しさ
+
+-- 段 S の順序での大小
+abbrev At : Stage → 𝔅 → 𝔅 → Three → Type 0
+At S a b = Means (lam-lt S (c S a) (c S b)) (c S a ≡ c S b) (lam-lt S (c S b) (c S a))
+
+mod _ (S : Stage) where
+  -- worm としての ◁ から、次の段の順序へ
+  lift-lt : (a b : 𝔅) → Lt (lam-lin S) (letters (c S) a) (letters (c S) b) → Under S a b
+  lift-lt a b p =
+      subst (λ s. Der (lam-lt S) (tr (c S) b) (⟨ c S 𝔅.⊤ ⟩ s)) (spf-letters (c S) a)
+        (subst (λ s. Der (lam-lt S) s (⟨ c S 𝔅.⊤ ⟩ spf (letters (c S) a))) (spf-letters (c S) b)
+          (wormlab.Rc.Derivation.Cut (to-rc p.1) (go (lam-least S p.0))))
+    where
+      go :
+          lam-lt S (c S 𝔅.⊤) p.0 ⊎ (c S 𝔅.⊤ ≡ p.0)
+          → Der (lam-lt S) (⟨ p.0 ⟩ spf (letters (c S) a)) (⟨ c S 𝔅.⊤ ⟩ spf (letters (c S) a))
+      go (inl h) = Mono h
+      go (inr e) =
+          subst
+            (λ k. Der (lam-lt S) (⟨ k ⟩ spf (letters (c S) a)) (⟨ c S 𝔅.⊤ ⟩ spf (letters (c S) a)))
+            e wormlab.Rc.Derivation.Id
+
+  lift-same :
+      (a b : 𝔅) → Same (lam-lin S) (letters (c S) a) (letters (c S) b) → c (step S) a ≡ c (step S) b
+  lift-same a b p = (effective (step S).weak a b).1 (off a b p.1, off b a p.0)
+    where
+      off : (a b : 𝔅)
+          → WDer (lam-lt S) (letters (c S) a) (letters (c S) b)
+          → (step S).less a b ≡ false
+      off a b d = elim (split ((step S).less a b)) [
+        | inl t ↦ absurd (
+            tr-no-both (lam-lin S) (c S) b a (c S 𝔅.⊤) ((step-iff S a b).0 t) (
+              subst (λ s. Der (lam-lt S) s (tr (c S) b)) (spf-letters (c S) a)
+                (subst (λ s. Der (lam-lt S) (spf (letters (c S) a)) s) (spf-letters (c S) b)
+                  (to-rc d))))
+        | inr f ↦ f
+      ]
+
+  lift : (a b : 𝔅) (t : Three)
+      → Right (lam-lin S) (letters (c S) a) (letters (c S) b) t
+      → At (step S) a b t
+  lift a b low p = (step-iff S a b).1 (lift-lt a b p)
+  lift a b mid p = lift-same a b p
+  lift a b high p = (step-iff S b a).1 (lift-lt b a p)
+
+  -- 段 S で正しい文字の比較から
+  mod _ (q : 𝔅 → 𝔅 → Three) (qr : (x y : 𝔅) → At S x y (q x y)) where
+    agrees : (x y : 𝔅) → q x y ≡ tri3 (lam-lin S) (c S x) (c S y)
+    agrees x y =
+        only (lam-lin S) (c S x) (c S y) (q x y) (tri3 (lam-lin S) (c S x) (c S y)) (qr x y)
+          (tri3-right (lam-lin S) (c S x) (c S y))
+
+    abbrev T : Lam S → Lam S → Three
+    T = tri3 (lam-lin S)
+
+    words-right : (a b : 𝔅)
+        → Right
+            (lam-lin S)
+            (letters (c S) a)
+            (letters (c S) b)
+            (compare-words q (chars a) (chars b))
+    words-right a b =
+        subst (λ t. Right (lam-lin S) (letters (c S) a) (letters (c S) b) t)
+          (sym (
+            compare-nat (c S) q T agrees (chars a) (chars b)
+            ∙ ap₂ (compare-words T) (map-chars (c S) a) (map-chars (c S) b)))
+          (compare-right (lam-lin S) T (tri3-right (lam-lin S)) (letters (c S) a) (letters (c S) b))
+
+    step-right : (a b : 𝔅) → At (step S) a b (compare-words q (chars a) (chars b))
+    step-right a b = lift a b (compare-words q (chars a) (chars b)) (words-right a b)
+
+    -- 次の段で同じ類なら、文字の列は worm として同値
+    lower-same : (a b : 𝔅)
+        → c (step S) a ≡ c (step S) b
+        → Same (lam-lin S) (letters (c S) a) (letters (c S) b)
+    lower-same a b e = go (compare-words q (chars a) (chars b)) (words-right a b)
+      where
+        i : ((step S).less a b ≡ false) × ((step S).less b a ≡ false)
+        i = (effective (step S).weak a b).0 e
+
+        go : (t : Three)
+            → Right (lam-lin S) (letters (c S) a) (letters (c S) b) t
+            → Same (lam-lin S) (letters (c S) a) (letters (c S) b)
+        go low p = absurd (clash (lift a b low p) i.0)
+        go mid p = p
+        go high p = absurd (clash (lift a b high p) i.1)
+
+    mod _ (nf : 𝔅 → 𝔅) (nf-class : (x : 𝔅) → c S (nf x) ≡ c S x) where
+      abbrev next : 𝔅 → List 𝔅
+      next a = bnf q (compare-words q) (len (chars a)) (map nf (chars a))
+
+      same-letters : (a : 𝔅) → map (c S) (map nf (chars a)) ≡ letters (c S) a
+      same-letters 𝔅.⊤ = refl
+      same-letters (𝔅.⟨◌⟩◌ x a) = ap₂ (λ y z. y ∷ z) (nf-class x) (same-letters a)
+
+      -- 類の列としては、worm の標準形
+      next-letters :
+          (a : 𝔅) → map (c S) (next a) ≡ bnf T (compare-words T) (len (chars a)) (letters (c S) a)
+      next-letters a =
+          bnf-nat (c S) q T agrees (compare-words q) (compare-words T)
+            (compare-nat (c S) q T agrees) (len (chars a)) (map nf (chars a))
+          ∙ ap (bnf T (compare-words T) (len (chars a))) (same-letters a)
+
+      short-letters : (a : 𝔅) → Short (len (chars a)) (letters (c S) a)
+      short-letters a = subst (Short (len (chars a))) (map-chars (c S) a) (short-map (c S) a)
+
+      next-class : (a : 𝔅) → c (step S) (bracket (next a)) ≡ c (step S) a
+      next-class a = lift-same (bracket (next a)) a (
+          subst (λ w. Same (lam-lin S) w (letters (c S) a))
+            (sym (
+              sym (map-chars (c S) (bracket (next a)))
+              ∙ (ap (map (c S)) (chars-bracket (next a)) ∙ next-letters a)))
+            (bnf-same (lam-lin S) T (tri3-right (lam-lin S)) (compare-words T)
+              (compare-right (lam-lin S) T (tri3-right (lam-lin S))) (len (chars a))
+              (letters (c S) a) (short-letters a)))
+
+      from-map : (a y : 𝔅) → y ∈ map nf (chars a) → (x : 𝔅) × (y ≡ nf x)
+      from-map 𝔅.⊤ y m = elim m [ ]
+      from-map (𝔅.⟨◌⟩◌ x a) _ here = (x, refl)
+      from-map (𝔅.⟨◌⟩◌ x a) y (there m) = from-map a y m
+
+      inject : (w u : List 𝔅)
+          → ((x y : 𝔅) → x ∈ w → y ∈ u → c S x ≡ c S y → x ≡ y)
+          → map (c S) w ≡ map (c S) u
+          → w ≡ u
+      inject [] [] h e = refl
+      inject [] (y ∷ u) h e = absurd (std.List.nil≢cons e)
+      inject (x ∷ w) [] h e = absurd (std.List.nil≢cons (sym e))
+      inject (x ∷ w) (y ∷ u) h e =
+          ap₂ (λ a b. a ∷ b) (h x y here here (std.List.head-eq_of_cons-eq e))
+            (inject w u (λ a b i j. h a b (there i) (there j)) (std.List.tail-eq_of_cons-eq e))
+
+      -- 正規形は類だけで決まる
+      next-unique :
+          ((x y : 𝔅) → c S x ≡ c S y → nf x ≡ nf y)
+          → (a b : 𝔅) → c (step S) a ≡ c (step S) b
+          → next a ≡ next b
+      next-unique r a b e =
+          inject (next a) (next b)
+            (λ x y i j p.
+              let u =
+                from-map a x (bnf-in q (compare-words q) (len (chars a)) (map nf (chars a)) x i) in
+              let w =
+                from-map b y (bnf-in q (compare-words q) (len (chars b)) (map nf (chars b)) y j) in
+              u.1
+              ∙ (r u.0 w.0 (
+                    sym (nf-class u.0) ∙ (sym (ap (c S) u.1) ∙ (p ∙ (ap (c S) w.1 ∙ nf-class w.0))))
+                  ∙ sym w.1))
+            (next-letters a
+              ∙ (bnf-unique (lam-lin S) T (tri3-right (lam-lin S)) (compare-words T)
+                    (compare-right (lam-lin S) T (tri3-right (lam-lin S))) (len (chars a))
+                    (len (chars b)) (letters (c S) a) (letters (c S) b) (short-letters a)
+                    (short-letters b) (lower-same a b e)
+                  ∙ sym (next-letters b)))
+
+-- 深さ n までの計算は、段 n の計算
+to-right : (n : ℕ) (a b : 𝔅) → At (stage n) a b (compare-to n a b)
+unfolding stage
+to-right zero a b = (effective (stage zero).weak a b).1 (refl, refl)
+to-right (suc n) a b = step-right (stage n) (compare-to n) (to-right n) a b
+
+to-class : (n : ℕ) (a : 𝔅) → c (stage n) (normal-to n a) ≡ c (stage n) a
+unfolding stage
+to-class zero a = (effective (stage zero).weak 𝔅.⊤ a).1 (refl, refl)
+to-class (suc n) a = next-class (stage n) (compare-to n) (to-right n) (normal-to n) (to-class n) a
+
+to-unique : (n : ℕ) (a b : 𝔅) → c (stage n) a ≡ c (stage n) b → normal-to n a ≡ normal-to n b
+unfolding stage
+to-unique zero a b e = refl
+to-unique (suc n) a b e = ap bracket (
+    next-unique (stage n) (compare-to n) (to-right n) (normal-to n) (to-class n) (to-unique n) a b
+      e)
+
+-- ------------------------------------------------------------ BC での意味
+
+abbrev pub Equal : 𝔅 → 𝔅 → Type 0
+Equal a b = BC (word a) (word b) × BC (word b) (word a)
+
+-- 段 n の答えは、深さ n 以下の語では極限の順序(= BC の ◁)の答え
+at-limit : (n : ℕ) (a b : 𝔅) → Bnd n a → Bnd n b → (t : Three) → At (stage n) a b t → At limit a b t
+unfolding limit
+at-limit n a b ha hb low p = prec-stage n a b ha hb ∙ p
+at-limit n a b ha hb mid p =
+    let i = (effective (stage n).weak a b).0 p in
+    (effective limit.weak a b).1 (prec-stage n a b ha hb ∙ i.0, prec-stage n b a hb ha ∙ i.1)
+at-limit n a b ha hb high p = prec-stage n b a hb ha ∙ p
+
+from-limit :
+    (n : ℕ) (a b : 𝔅) → Bnd n a → Bnd n b → c limit a ≡ c limit b → c (stage n) a ≡ c (stage n) b
+unfolding limit
+from-limit n a b ha hb e =
+    let i = (effective limit.weak a b).0 e in
+    (effective (stage n).weak a b).1
+      (sym (prec-stage n a b ha hb) ∙ i.0, sym (prec-stage n b a hb ha) ∙ i.1)
+
+in-bc : (a b : 𝔅) (t : Three)
+    → At limit a b t
+    → Means (wormlab.Bc.Derivation.Lt a b) (Equal a b) (wormlab.Bc.Derivation.Lt b a) t
+in-bc a b low p = (B-order b a).0.1 p
+in-bc a b mid p = (B-order a b).1.1 p
+in-bc a b high p = (B-order a b).0.1 p
+
+-- 比較の手続きは正しい:答えは a ◁ b、a ≡ b、b ◁ a
+pub compare-correct : (a b : 𝔅)
+    → Means (wormlab.Bc.Derivation.Lt a b) (Equal a b) (wormlab.Bc.Derivation.Lt b a) (compare a b)
+compare-correct a b =
+    let n = max (nest a) (nest b) in
+    in-bc a b (compare a b) (
+      at-limit n a b (bnd-left (nest a) (nest b) a (bnd-nest a))
+        (bnd-right (nest a) (nest b) b (bnd-nest b)) (compare a b) (to-right n a b))
+
+bracket-bnd : (n : ℕ) (w : List 𝔅) → ((x : 𝔅) → x ∈ w → Bnd n x) → Bnd (suc n) (bracket w)
+bracket-bnd n [] h = tt
+bracket-bnd n (x ∷ w) h = (h x here, bracket-bnd n w λ y m. h y (there m))
+
+pub map-in :
+    (f : 𝔅 → 𝔅) (P : 𝔅 → Type 0) → ((x : 𝔅) → P (f x)) → (w : List 𝔅) (y : 𝔅) → y ∈ map f w → P y
+map-in f P h [] y m = elim m [ ]
+map-in f P h (x ∷ w) _ here = h x
+map-in f P h (x ∷ w) y (there m) = map-in f P h w y m
+
+normal-bnd : (n : ℕ) (a : 𝔅) → Bnd n (normal-to n a)
+normal-bnd zero a = tt
+normal-bnd (suc n) a =
+    let ws = map (normal-to n) (chars a) in
+    bracket-bnd n (bnf (compare-to n) (compare-words (compare-to n)) (len (chars a)) ws) λ x m.
+      map-in (normal-to n) (Bnd n) (normal-bnd n) (chars a) x
+        (bnf-in (compare-to n) (compare-words (compare-to n)) (len (chars a)) ws x m)
+
+-- 正規形は元の語と同値
+pub normal-equal : (a : 𝔅) → Equal (normal a) a
+normal-equal a =
+    let n = nest a in
+    in-bc (normal a) a mid
+      (at-limit n (normal a) a (normal-bnd n a) (bnd-nest a) mid (to-class n a))
+
+-- 同値な語は入れ子の深さが等しい(論文 Prop 4.2)
+same-nest : (a b : 𝔅) → Equal a b → nest a ≡ nest b
+same-nest a b e = elim (nat-tri (nest a) (nest b)) [
+  | inl h ↦ absurd (((B-incomparable a b).1 e).1 (nest-lt D a b h))
+  | inr (inl h) ↦ h
+  | inr (inr h) ↦ absurd (((B-incomparable a b).1 e).0 (nest-lt D b a h))
+]
+
+-- 同値な語の正規形は、文字列として等しい
+pub normal-unique : (a b : 𝔅) → Equal a b → normal a ≡ normal b
+normal-unique a b e =
+    let h : nest a ≡ nest b = same-nest a b e in
+    to-unique (nest a) a b (
+      from-limit (nest a) a b (bnd-nest a) (subst (λ n. Bnd n b) (sym h) (bnd-nest b))
+        ((B-order a b).1.0 e))
+    ∙ ap (λ n. normal-to n b) h
+
+pub normal-iff : (a b : 𝔅) → Equal a b ↔ (normal a ≡ normal b)
+normal-iff a b = (normal-unique a b,
+    λ h.
+      let p = normal-equal a in
+      let q : Equal (normal a) b = subst (λ z. Equal z b) (sym h) (normal-equal b) in
+      (BC.Cut p.1 q.0, BC.Cut q.1 p.0))
+
+-- 計算できる:(())() の正規形は (())、()(()) はそのまま
+check-1 : normal (bracket (bracket [ 𝔅.⊤ ] ∷ [ 𝔅.⊤ ])) ≡ bracket [ bracket [ 𝔅.⊤ ] ]
+check-1 = refl
+
+check-2 : normal (bracket (𝔅.⊤ ∷ [ bracket [ 𝔅.⊤ ] ])) ≡ bracket (𝔅.⊤ ∷ [ bracket [ 𝔅.⊤ ] ])
+check-2 = refl
+
+check-3 :
+    compare (bracket (𝔅.⊤ ∷ [ bracket [ 𝔅.⊤ ] ])) (bracket [ bracket [ bracket [ 𝔅.⊤ ] ] ]) ≡ low
+check-3 = refl

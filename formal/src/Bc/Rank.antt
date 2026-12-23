@@ -1,0 +1,420 @@
+-- 計算量のノートの Theorem 6.2 と Theorem D (i)(ii)(時間を除く):括弧語の有限集合 U に、◁ の順の番号を付ける手続き。
+-- 入れ子の深さごとに進む。深さ d + 1 の語は、文字の番号の worm(自然数の worm)に直して、worm の族として順位を付け(Wc.Rank)、
+-- 深さ d 以下の種類の数だけずらす。深さの単調性(論文 Prop 4.2)から、これが全体の順位になる。
+-- 番号に直せば、BC のシーケントは自然数の RC のシーケントとして判定できる(sequent-by-ranks)。
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Nat use le-add_right, le_refl, le_trans, suc, suc-le-suc, zero, zero-le, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bc.Compare use Equal, chars, map-chars
+from wormlab.Bc.Derivation use BC, Lt
+from wormlab.Bc.Final use B-equivalence, B-incomparable, B-order, D
+from wormlab.Bc.Lambda use order
+from wormlab.Bc.Letters use spf-letters
+from wormlab.Bc.Nesting use max-left, max-right, nest-lt
+from wormlab.Bc.Syntax use max, nest, word
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Order use nat-linear
+from wormlab.Rc.Derivation use Der, Mono
+from wormlab.Rc.Syntax use Spf, rename, ⟨◌⟩◌
+from wormlab.Rc.Transport use Occurs, transport
+from wormlab.Wc.Basic use in-left, in-right, in-split
+from wormlab.Wc.Derivation use WDer
+from wormlab.Wc.Heads use Means, Right, Three, high, low, mid, only
+from wormlab.Wc.Rank use cmp-nat, cmp-nat-right, ranking, ranking-classes, ranking-right, ranks-few
+from wormlab.Wc.Syntax use Worm, here, spf, there, ◌∈◌
+from wormlab.Wc.ToRc use to-rc
+
+-- ------------------------------------------------------------ 手続き
+
+-- U の中の、深さがちょうど d の語
+abbrev pub depth : ℕ → List 𝔅 → List 𝔅
+depth d [] = []
+depth d (x ∷ U) = elim (cmp-nat (nest x) d) [
+  | low ↦ depth d U
+  | mid ↦ x ∷ depth d U
+  | high ↦ depth d U
+]
+
+-- 文字を番号に直した worm
+abbrev pub recode : (𝔅 → ℕ) → 𝔅 → Worm ℕ
+recode r x = map r (chars x)
+
+-- 深さ d 以下の語の番号と、番号の種類の数
+abbrev pub table : List 𝔅 → ℕ → (𝔅 → ℕ) × ℕ
+table U zero = (λ x. zero, 1)
+table U (suc d) =
+    (λ x. elim (cmp-nat (nest x) (suc d)) [
+      | low ↦ (table U d).0 x
+      | mid ↦
+          (table U d).1
+          + ranking cmp-nat (map (recode (table U d).0) (depth (suc d) U)) (recode (table U d).0 x)
+      | high ↦ zero
+    ],
+      (table U d).1 + ranking-classes cmp-nat (map (recode (table U d).0) (depth (suc d) U)))
+
+-- U の語の深さの最大
+abbrev pub deepest : List 𝔅 → ℕ
+deepest [] = zero
+deepest (x ∷ U) = max (nest x) (deepest U)
+
+abbrev pub rank : List 𝔅 → 𝔅 → ℕ
+rank U = (table U (deepest U)).0
+
+-- 語の中に(文字の文字まで)現れる語。⊤ も入れる
+abbrev pub inside : 𝔅 → List 𝔅
+inside 𝔅.⊤ = []
+inside (𝔅.⟨◌⟩◌ x a) = x ∷ (inside x ++ inside a)
+
+abbrev pub parts : List 𝔅 → List 𝔅
+parts [] = [ 𝔅.⊤ ]
+parts (a ∷ l) = a ∷ (inside a ++ parts l)
+
+-- ------------------------------------------------------------ 道具
+
+abbrev Ans : 𝔅 → 𝔅 → Three → Type 0
+Ans x y = Means (Lt x y) (Equal x y) (Lt y x)
+
+letter-nest : (x y : 𝔅) → y ∈ chars x → suc (nest y) ≤ nest x
+letter-nest 𝔅.⊤ y m = elim m [ ]
+letter-nest (𝔅.⟨◌⟩◌ z a) _ here = max-left (suc (nest z)) (nest a)
+letter-nest (𝔅.⟨◌⟩◌ z a) y (there m) =
+    le_trans (letter-nest a y m) (max-right (suc (nest z)) (nest a))
+
+occurs-char : (x y : 𝔅) → Occurs y (word x) → y ∈ chars x
+occurs-char 𝔅.⊤ y o = elim o [ ]
+occurs-char (𝔅.⟨◌⟩◌ z a) y Occurs.here = here
+occurs-char (𝔅.⟨◌⟩◌ z a) y (Occurs.under o) = there (occurs-char a y o)
+
+depth-in : (d : ℕ) (U : List 𝔅) (x : 𝔅) → x ∈ U → nest x ≡ d → x ∈ depth d U
+depth-in d [] x m e = elim m [ ]
+depth-in d (y ∷ U) x m e =
+    go (cmp-nat (nest y) d) (cmp-nat-right (nest y) d) (look m) λ k. depth-in d U x k e
+  where
+    look : {x' : 𝔅} → x' ∈ y ∷ U → (x' ≡ y) ⊎ (x' ∈ U)
+    look here = inl refl
+    look (there m) = inr m
+
+    irr : ¬ (d < d)
+    irr = nat-linear.irrefl d
+
+    go : (t : Three)
+        → Means (nest y < d) (nest y ≡ d) (d < nest y) t
+        → (x ≡ y) ⊎ (x ∈ U)
+        → (x ∈ U → x ∈ depth d U)
+        → x ∈ elim t as (λ _. List 𝔅) [ low ↦ depth d U | mid ↦ y ∷ depth d U | high ↦ depth d U ]
+    go low p (inl q) r = absurd (irr (subst (λ z. z < d) (sym (ap nest q) ∙ e) p))
+    go low p (inr k) r = r k
+    go mid p (inl q) r = subst (λ z. z ∈ y ∷ depth d U) (sym q) here
+    go mid p (inr k) r = there (r k)
+    go high p (inl q) r = absurd (irr (subst (λ z. d < z) (sym (ap nest q) ∙ e) p))
+    go high p (inr k) r = r k
+
+map-mem : {X Y : Type 0} (f : X → Y) (l : List X) (x : X) → x ∈ l → f x ∈ map f l
+map-mem f [] x m = elim m [ ]
+map-mem f (_ ∷ l) x here = here
+map-mem f (y ∷ l) x (there m) = there (map-mem f l x m)
+
+-- 答えが正しければ、番号の < と ◁ は同じ
+less-iff : (r : 𝔅 → ℕ) (x y : 𝔅)
+    → Ans x y (cmp-nat (r x) (r y))
+    → (r x < r y) ↔ order.lt (order.cls x) (order.cls y)
+less-iff r x y h = go (cmp-nat (r x) (r y)) (cmp-nat-right (r x) (r y)) h
+  where
+    b : Lt x y ↔ order.lt (order.cls x) (order.cls y)
+    b = (B-order y x).0
+
+    go : (t : Three)
+        → Means (r x < r y) (r x ≡ r y) (r y < r x) t
+        → Ans x y t
+        → (r x < r y) ↔ order.lt (order.cls x) (order.cls y)
+    go low p q = (λ _. b.0 q, λ _. p)
+    go mid p q = (λ k. absurd (nat-linear.irrefl (r y) (subst (λ z. z < r y) p k)),
+        λ k. absurd (((B-incomparable x y).1 q).1 (b.1 k)))
+    go high p q = (λ k. absurd (nat-linear.irrefl (r x) (nat-linear.trans (r x) (r y) (r x) k p)),
+        λ k. absurd (
+          order.linear.irrefl (order.cls x)
+            (order.linear.trans (order.cls x) (order.cls y) (order.cls x) k ((B-order x y).0.0 q))))
+
+-- ------------------------------------------------------------ 番号に直した式
+
+mod _ (r : 𝔅 → ℕ) (P : 𝔅 → Type 0)
+    (ok : (x y : 𝔅) → P x → P y → Ans x y (cmp-nat (r x) (r y))) where
+  pub to-numbers : (φ ψ : Spf 𝔅)
+      → ((x : 𝔅) → Occurs x φ ⊎ Occurs x ψ → P x)
+      → BC φ ψ
+      → Der ◌<◌ (rename r φ) (rename r ψ)
+  to-numbers φ ψ p d =
+      transport order.linear nat-linear order.cls r φ ψ
+        (λ x y ox oy. let i = less-iff r x y (ok x y (p x ox) (p y oy)) in (i.1, i.0))
+        ((B-equivalence φ ψ).0 d)
+
+  pub from-numbers : (φ ψ : Spf 𝔅)
+      → ((x : 𝔅) → Occurs x φ ⊎ Occurs x ψ → P x)
+      → Der ◌<◌ (rename r φ) (rename r ψ)
+      → BC φ ψ
+  from-numbers φ ψ p d = (B-equivalence φ ψ).1 (
+      transport nat-linear order.linear r order.cls φ ψ
+        (λ x y ox oy. less-iff r x y (ok x y (p x ox) (p y oy))) d)
+
+  spf-recode : (x : 𝔅) → spf (recode r x) ≡ rename r (word x)
+  spf-recode x = ap spf (map-chars r x) ∙ spf-letters r x
+
+  char-letters : (x : 𝔅) → ((z : 𝔅) → z ∈ chars x → P z) → (z : 𝔅) → Occurs z (word x) → P z
+  char-letters x p z o = p z (occurs-char x z o)
+
+  derive : (x y : 𝔅)
+      → ((z : 𝔅) → z ∈ chars x → P z)
+      → ((z : 𝔅) → z ∈ chars y → P z)
+      → WDer ◌<◌ (recode r x) (recode r y)
+      → BC (word x) (word y)
+  derive x y px py d =
+      from-numbers (word x) (word y)
+        (λ z o. elim o [ inl a ↦ char-letters x px z a | inr b ↦ char-letters y py z b ])
+        (subst (λ s. Der ◌<◌ s (rename r (word y))) (spf-recode x)
+          (subst (λ s. Der ◌<◌ (spf (recode r x)) s) (spf-recode y) (to-rc d)))
+
+  under :
+      P 𝔅.⊤
+      → r 𝔅.⊤ ≡ 0
+      → (x y : 𝔅) → ((z : 𝔅) → z ∈ chars x → P z)
+      → ((z : 𝔅) → z ∈ chars y → P z)
+      → (k : ℕ) → WDer ◌<◌ (recode r y) (k ∷ recode r x)
+      → Lt x y
+  under p0 z0 x y px py k d = from-numbers (word y) (⟨ 𝔅.⊤ ⟩ word x) all (
+      subst (λ s. Der ◌<◌ s (⟨ r 𝔅.⊤ ⟩ rename r (word x))) (spf-recode y)
+        (subst (λ s. Der ◌<◌ (spf (recode r y)) (⟨ r 𝔅.⊤ ⟩ s)) (spf-recode x)
+          (subst (λ n. Der ◌<◌ (spf (recode r y)) (⟨ n ⟩ spf (recode r x))) (sym z0)
+            (wormlab.Rc.Derivation.Cut (to-rc d) (lower k)))))
+    where
+      all : (z : 𝔅) → Occurs z (word y) ⊎ Occurs z (⟨ 𝔅.⊤ ⟩ word x) → P z
+      all z (inl o) = char-letters y py z o
+      all z (inr Occurs.here) = p0
+      all z (inr (Occurs.under o)) = char-letters x px z o
+
+      lower : (k : ℕ) → Der ◌<◌ (⟨ k ⟩ spf (recode r x)) (⟨ 0 ⟩ spf (recode r x))
+      lower zero = wormlab.Rc.Derivation.Id
+      lower (suc k) = Mono (suc-le-suc zero-le)
+
+  -- 番号の worm としての比較から、括弧語の比較
+  bc-of :
+      P 𝔅.⊤
+      → r 𝔅.⊤ ≡ 0
+      → (x y : 𝔅) → ((z : 𝔅) → z ∈ chars x → P z)
+      → ((z : 𝔅) → z ∈ chars y → P z)
+      → (t : Three) → Right nat-linear (recode r x) (recode r y) t
+      → Ans x y t
+  bc-of p0 z0 x y px py low h = under p0 z0 x y px py h.0 h.1
+  bc-of p0 z0 x y px py mid h = (derive x y px py h.1, derive y x py px h.0)
+  bc-of p0 z0 x y px py high h = under p0 z0 y x py px h.0 h.1
+
+-- ------------------------------------------------------------ 表の正しさ
+
+shift : (K a b : ℕ) (t : Three)
+    → Means (a < b) (a ≡ b) (b < a) t
+    → Means (K + a < K + b) (K + a ≡ K + b) (K + b < K + a) t
+shift K a b low p = std.Nat.add-le-add (le_refl K) p
+shift K a b mid p = ap (λ z. K + z) p
+shift K a b high p = std.Nat.add-le-add (le_refl K) p
+
+shift-cmp : (K a b : ℕ) → cmp-nat a b ≡ cmp-nat (K + a) (K + b)
+shift-cmp K a b =
+    only nat-linear (K + a) (K + b) (cmp-nat a b) (cmp-nat (K + a) (K + b))
+      (shift K a b (cmp-nat a b) (cmp-nat-right a b)) (cmp-nat-right (K + a) (K + b))
+
+cmp-low : (m n : ℕ) → m < n → cmp-nat m n ≡ low
+cmp-low m n p = only nat-linear m n (cmp-nat m n) low (cmp-nat-right m n) p
+
+cmp-high : (m n : ℕ) → n < m → cmp-nat m n ≡ high
+cmp-high m n p = only nat-linear m n (cmp-nat m n) high (cmp-nat-right m n) p
+
+mod _ (U : List 𝔅) (top : 𝔅.⊤ ∈ U) (closed : (x : 𝔅) → x ∈ U → (y : 𝔅) → y ∈ chars x → y ∈ U) where
+  abbrev Upto : ℕ → 𝔅 → Type 0
+  Upto d x = (x ∈ U) × (nest x ≤ d)
+
+  record Good (d : ℕ) : Type 0 where
+    few : (x : 𝔅) → Upto d x → (table U d).0 x < (table U d).1
+    ans : (x y : 𝔅) → Upto d x → Upto d y → Ans x y (cmp-nat ((table U d).0 x) ((table U d).0 y))
+    bottom : (table U d).0 𝔅.⊤ ≡ 0
+
+  only-top : (x : 𝔅) → nest x ≤ 0 → x ≡ 𝔅.⊤
+  only-top 𝔅.⊤ h = refl
+  only-top (𝔅.⟨◌⟩◌ x a) h = absurd (
+      nat-linear.irrefl zero
+        (le_trans (le_trans (suc-le-suc zero-le) (max-left (suc (nest x)) (nest a))) h))
+
+  mod _ (d : ℕ) (G : Good d) where
+    abbrev r : 𝔅 → ℕ
+    r = (table U d).0
+
+    abbrev K : ℕ
+    K = (table U d).1
+
+    abbrev fam : List (Worm ℕ)
+    fam = map (recode (table U d).0) (depth (suc d) U)
+
+    -- 深さの比較の答えごとの番号
+    abbrev value : Three → 𝔅 → ℕ
+    value low x = (table U d).0 x
+    value mid x =
+        (table U d).1
+        + ranking cmp-nat (map (recode (table U d).0) (depth (suc d) U)) (recode (table U d).0 x)
+    value high x = zero
+
+    value-is : (x : 𝔅) → (table U (suc d)).0 x ≡ value (cmp-nat (nest x) (suc d)) x
+    value-is x = go (cmp-nat (nest x) (suc d))
+      where
+        go : (t : Three)
+            → elim t as (λ _. ℕ) [
+              | low ↦ (table U d).0 x
+              | mid ↦
+                  (table U d).1
+                  + ranking cmp-nat
+                      (map (recode (table U d).0) (depth (suc d) U))
+                      (recode (table U d).0 x)
+              | high ↦ zero
+            ]
+              ≡ value t x
+        go low = refl
+        go mid = refl
+        go high = refl
+
+    in-fam : (x : 𝔅) → x ∈ U → nest x ≡ suc d → recode r x ∈ fam
+    in-fam x m e = map-mem (recode r) (depth (suc d) U) x (depth-in (suc d) U x m e)
+
+    small : (x : 𝔅) → nest x < suc d → nest x ≤ d
+    small x (suc-le-suc h) = h
+
+    no-more : (x : 𝔅) → nest x ≤ suc d → ¬ (suc d < nest x)
+    no-more x h k = nat-linear.irrefl (nest x) (le_trans (suc-le-suc h) k)
+
+    chars-up : (x : 𝔅) → x ∈ U → nest x ≡ suc d → (z : 𝔅) → z ∈ chars x → Upto d z
+    chars-up x m e z k = (closed x m z k, small z (subst (λ n. nest z < n) e (letter-nest x z k)))
+
+    next-few : (x : 𝔅) → Upto (suc d) x → (table U (suc d)).0 x < (table U (suc d)).1
+    next-few x h =
+        subst (λ v. v < (table U (suc d)).1) (sym (value-is x))
+          (go (cmp-nat (nest x) (suc d)) (cmp-nat-right (nest x) (suc d)))
+      where
+        go : (t : Three)
+            → Means (nest x < suc d) (nest x ≡ suc d) (suc d < nest x) t
+            → value t x < K + ranking-classes cmp-nat fam
+        go low p =
+            le_trans (G.few x (h.0, small x p)) (le-add_right K (ranking-classes cmp-nat fam))
+        go mid p = std.Nat.add-le-add (le_refl K) (
+            ranks-few cmp-nat (wormlab.Wc.Rank.sort cmp-nat (wormlab.Wc.Rank.all-letters fam)) fam
+              (recode r x) (in-fam x h.0 p))
+        go high p = absurd (no-more x h.1 p)
+
+    next-ans : (x y : 𝔅)
+        → Upto (suc d) x
+        → Upto (suc d) y
+        → Ans x y (cmp-nat ((table U (suc d)).0 x) ((table U (suc d)).0 y))
+    next-ans x y hx hy =
+        subst (λ a. Ans x y (cmp-nat a ((table U (suc d)).0 y))) (sym (value-is x))
+          (subst (λ b. Ans x y (cmp-nat (value (cmp-nat (nest x) (suc d)) x) b)) (sym (value-is y))
+            (go (cmp-nat (nest x) (suc d)) (cmp-nat-right (nest x) (suc d))
+              (cmp-nat (nest y) (suc d)) (cmp-nat-right (nest y) (suc d))))
+      where
+        lower-value : (x : 𝔅) → Upto d x → (n : ℕ) → r x < K + n
+        lower-value x h n = le_trans (G.few x h) (le-add_right K n)
+
+        go : (t : Three)
+            → Means (nest x < suc d) (nest x ≡ suc d) (suc d < nest x) t
+            → (t' : Three) → Means (nest y < suc d) (nest y ≡ suc d) (suc d < nest y) t'
+            → Ans x y (cmp-nat (value t x) (value t' y))
+        go low p low q = G.ans x y (hx.0, small x p) (hy.0, small y q)
+        go low p mid q =
+            subst (Ans x y)
+              (sym (
+                cmp-low (r x) (K + ranking cmp-nat fam (recode r y))
+                  (lower-value x (hx.0, small x p) (ranking cmp-nat fam (recode r y)))))
+              (nest-lt D x y (subst (λ n. nest x < n) (sym q) p))
+        go mid p low q =
+            subst (Ans x y)
+              (sym (
+                cmp-high (K + ranking cmp-nat fam (recode r x)) (r y)
+                  (lower-value y (hy.0, small y q) (ranking cmp-nat fam (recode r x)))))
+              (nest-lt D y x (subst (λ n. nest y < n) (sym p) q))
+        go mid p mid q =
+            subst (Ans x y)
+              (shift-cmp K (ranking cmp-nat fam (recode r x)) (ranking cmp-nat fam (recode r y)))
+              (bc-of r (Upto d) G.ans (top, zero-le) G.bottom x y (chars-up x hx.0 p)
+                (chars-up y hy.0 q)
+                (cmp-nat (ranking cmp-nat fam (recode r x)) (ranking cmp-nat fam (recode r y)))
+                (ranking-right nat-linear cmp-nat cmp-nat-right fam (recode r x) (recode r y)
+                  (in-fam x hx.0 p) (in-fam y hy.0 q)))
+        go high p t' q = absurd (no-more x hx.1 p)
+        go low p high q = absurd (no-more y hy.1 q)
+        go mid p high q = absurd (no-more y hy.1 q)
+
+  good : (d : ℕ) → Good d
+  good zero = record {
+    few = λ x h. le_refl 1;
+    ans = λ x y hx hy.
+        subst (λ z. Equal z y) (sym (only-top x hx.1))
+          (subst (λ z. Equal 𝔅.⊤ z) (sym (only-top y hy.1)) (BC.Id, BC.Id));
+    bottom = refl;
+  }
+  good (suc d) = record {
+    few = next-few d (good d);
+    ans = next-ans d (good d);
+    bottom = (good d).bottom;
+  }
+
+  deep-enough : (V : List 𝔅) (x : 𝔅) → x ∈ V → nest x ≤ deepest V
+  deep-enough [] x m = elim m [ ]
+  deep-enough (_ ∷ V) x here = max-left (nest x) (deepest V)
+  deep-enough (y ∷ V) x (there m) = le_trans (deep-enough V x m) (max-right (nest y) (deepest V))
+
+  -- Theorem 6.2:番号の大小は ◁
+  rank-ans : (x y : 𝔅) → x ∈ U → y ∈ U → Ans x y (cmp-nat (rank U x) (rank U y))
+  rank-ans x y mx my = (good (deepest U)).ans x y (mx, deep-enough U x mx) (my, deep-enough U y my)
+
+-- ------------------------------------------------------------ 前提のない形
+
+inside-chars : (a y : 𝔅) → y ∈ chars a → y ∈ inside a
+inside-chars 𝔅.⊤ y m = elim m [ ]
+inside-chars (𝔅.⟨◌⟩◌ z a) _ here = here
+inside-chars (𝔅.⟨◌⟩◌ z a) y (there m) = there (in-right (inside z) (inside-chars a y m))
+
+inside-closed : (a x : 𝔅) → x ∈ inside a → (y : 𝔅) → y ∈ chars x → y ∈ inside a
+inside-closed 𝔅.⊤ x m y k = elim m [ ]
+inside-closed (𝔅.⟨◌⟩◌ z a) _ here y k = there (in-left (inside a) (inside-chars z y k))
+inside-closed (𝔅.⟨◌⟩◌ z a) x (there m) y k = there (elim (in-split (inside z) m) [
+  | inl i ↦ in-left (inside a) (inside-closed z x i y k)
+  | inr i ↦ in-right (inside z) (inside-closed a x i y k)
+])
+
+parts-top : (l : List 𝔅) → 𝔅.⊤ ∈ parts l
+parts-top [] = here
+parts-top (a ∷ l) = there (in-right (inside a) (parts-top l))
+
+pub parts-in : (l : List 𝔅) (a : 𝔅) → a ∈ l → a ∈ parts l
+parts-in [] a m = elim m [ ]
+parts-in (_ ∷ l) a here = here
+parts-in (b ∷ l) a (there m) = there (in-right (inside b) (parts-in l a m))
+
+parts-closed : (l : List 𝔅) (x : 𝔅) → x ∈ parts l → (y : 𝔅) → y ∈ chars x → y ∈ parts l
+parts-closed [] _ here y k = elim k [ ]
+parts-closed [] x (there m) y k = elim m [ ]
+parts-closed (a ∷ l) _ here y k = there (in-left (parts l) (inside-chars a y k))
+parts-closed (a ∷ l) x (there m) y k = there (elim (in-split (inside a) m) [
+  | inl i ↦ in-left (parts l) (inside-closed a x i y k)
+  | inr i ↦ in-right (inside a) (parts-closed l x i y k)
+])
+
+-- 与えた語 l に番号を付ける。cmp-nat の答えは、語の ◁・同値・▷
+pub rank-correct : (l : List 𝔅) (x y : 𝔅)
+    → x ∈ l
+    → y ∈ l
+    → Means (Lt x y) (Equal x y) (Lt y x) (cmp-nat (rank (parts l) x) (rank (parts l) y))
+rank-correct l x y mx my =
+    rank-ans (parts l) (parts-top l) (parts-closed l) x y (parts-in l x mx) (parts-in l y my)
+
+-- Theorem D (ii) の還元:様相を番号に替えると、BC のシーケントは自然数の RC のシーケント
+pub sequent-by-ranks : (φ ψ : Spf 𝔅) (l : List 𝔅)
+    → ((x : 𝔅) → Occurs x φ ⊎ Occurs x ψ → x ∈ l)
+    → BC φ ψ ↔ Der ◌<◌ (rename (rank (parts l)) φ) (rename (rank (parts l)) ψ)
+sequent-by-ranks φ ψ l h = (to-numbers (rank (parts l)) (λ x. x ∈ l) (rank-correct l) φ ψ h,
+    from-numbers (rank (parts l)) (λ x. x ∈ l) (rank-correct l) φ ψ h)
