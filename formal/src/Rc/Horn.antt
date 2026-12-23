@@ -1,0 +1,546 @@
+-- 計算量のノートの定理 A:φ ⊢ ψ は、大きさ O(|φ| |ψ|) の命題 Horn プログラムの最小モデルで決まる。
+-- 節は、φ の木の点 x と ψ の部分式の出現 χ の組ごとに 3 個以下で、前提はどれも 2 個以下。
+-- Horn プログラムの最小モデルが線形時間で計算できること(Dowling–Gallier)と、節を作る時間は形式化していない。
+--   (V)(∧) :点の中の規則。(U):辺を上る。(D):辺を下る(ノートの Definition 3.3)
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Nat use le_refl, le_trans, suc, suc-le-suc, zero-le, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from wormlab.Lin use cn, given, lin, v, ◌⊕◌, ◌⊛◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Bound use
+    Ext, Fac, Good, Wit, World, at, forces-at, frame, frame-rc, from-forces, here, left, len, right,
+    step, stop, val
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Kripke use Forces, sound
+from wormlab.Rc.Size use size
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Rc.Tree use Le
+from wormlab.Wc.Basic use in-left, in-right, in-split
+from wormlab.Wc.Syntax use ◌∈◌
+
+-- 事実:点 x で χ が真
+abbrev pub Fact : Type 0 → Type 0
+Fact Λ = World Λ × Spf Λ
+
+pub record Clause (Λ : Type 0) : Type 0 where
+  pub prems : List (Fact Λ)
+  pub head : Fact Λ
+
+abbrev pub clause : {Λ : Type 0} → List (Fact Λ) → Fact Λ → Clause Λ
+clause ps f = record { prems = ps; head = f }
+
+-- 節の列の最小モデル
+pub data Least {Λ : Type 0} (cs : List (Clause Λ)) : Fact Λ → Type 0 where
+  fire : (c : Clause Λ) → c ∈ cs → ((f : Fact Λ) → f ∈ c.prems → Least cs f) → Least cs c.head
+
+mod _ {Λ : Type 0} where
+  -- 部分式の出現
+  abbrev pub subs : Spf Λ → List (Spf Λ)
+  subs ⊤ = [ ⊤ ]
+  subs (atom p) = [ atom p ]
+  subs (a ⋏ b) = (a ⋏ b) ∷ (subs a ++ subs b)
+  subs (⟨ k ⟩ a) = (⟨ k ⟩ a) ∷ subs a
+
+  -- x の式の因子 a の中の ⟨k⟩ が作る点
+  abbrev pub kids : World Λ → Spf Λ → List (World Λ)
+  kids x ⊤ = []
+  kids x (atom p) = []
+  kids x (a ⋏ b) = kids x a ++ kids x b
+  kids x (⟨ k ⟩ a) = ((k, a) ∷ x) ∷ kids ((k, a) ∷ x) a
+
+  abbrev pub nodes : Spf Λ → List (World Λ)
+  nodes φ = [] ∷ kids [] φ
+
+  len-app : {A : Type 0} (a b : List A) → len (a ++ b) ≡ len a + len b
+  len-app [] b = sym (std.Nat.zero-add (len b))
+  len-app (x ∷ a) b = ap suc (len-app a b) ∙ sym (std.Nat.suc-add (len a) (len b))
+
+  subs-len : (a : Spf Λ) → len (subs a) ≡ size a
+  subs-len ⊤ = refl
+  subs-len (atom p) = refl
+  subs-len (a ⋏ b) =
+      ap suc (len-app (subs a) (subs b) ∙ std.Path.ap₂ (λ s t. s + t) (subs-len a) (subs-len b))
+  subs-len (⟨ k ⟩ a) = ap suc (subs-len a)
+
+  kids-len : (x : World Λ) (a : Spf Λ) → len (kids x a) + 1 ≤ size a
+  kids-len x ⊤ = le_refl 1
+  kids-len x (atom p) = le_refl 1
+  kids-len x (a ⋏ b) = given (kids-len x a) (
+      given (kids-len x b) (
+        given (std.Nat.le_of_eq (len-app (kids x a) (kids x b))) (
+          lin (len (kids x a ++ kids x b) ∷ len (kids x a) ∷ len (kids x b) ∷ size a ∷ [ size b ])
+            (v 0 ⊕ cn 1 ⊕ v 3 ⊕ v 4 ⊕ (v 1 ⊕ v 2))
+            ((v 3 ⊕ v 4 ⊕ cn 1) ⊕ (v 1 ⊕ cn 1) ⊕ (v 2 ⊕ cn 1) ⊕ v 0) refl)))
+  kids-len x (⟨ k ⟩ a) = suc-le-suc (kids-len ((k, a) ∷ x) a)
+
+  sub-here : (a : Spf Λ) → a ∈ subs a
+  sub-here ⊤ = ◌∈◌.here
+  sub-here (atom p) = ◌∈◌.here
+  sub-here (a ⋏ b) = ◌∈◌.here
+  sub-here (⟨ k ⟩ a) = ◌∈◌.here
+
+  sub-trans : {θ : Spf Λ} (a χ : Spf Λ) → χ ∈ subs a → θ ∈ subs χ → θ ∈ subs a
+  sub-trans ⊤ _ ◌∈◌.here q = q
+  sub-trans ⊤ χ (◌∈◌.there m) q = elim m [ ]
+  sub-trans (atom p) _ ◌∈◌.here q = q
+  sub-trans (atom p) χ (◌∈◌.there m) q = elim m [ ]
+  sub-trans (a ⋏ b) _ ◌∈◌.here q = q
+  sub-trans (a ⋏ b) χ (◌∈◌.there m) q = ◌∈◌.there (elim (in-split (subs a) m) [
+    | inl k ↦ in-left (subs b) (sub-trans a χ k q)
+    | inr k ↦ in-right (subs a) (sub-trans b χ k q)
+  ])
+  sub-trans (⟨ k ⟩ a) _ ◌∈◌.here q = q
+  sub-trans (⟨ k ⟩ a) χ (◌∈◌.there m) q = ◌∈◌.there (sub-trans a χ m q)
+
+  -- 列挙は木の点をちょうど尽くす
+  kid-of : (x : World Λ) {k : Λ} {c : Spf Λ} (a : Spf Λ) → Fac (⟨ k ⟩ c) a → ((k, c) ∷ x) ∈ kids x a
+  kid-of x _ here = ◌∈◌.here
+  kid-of x _ (left {a} {b} f) = in-left (kids x b) (kid-of x a f)
+  kid-of x _ (right {a} {b} f) = in-right (kids x a) (kid-of x b f)
+
+  mod _ {lt : Λ → Λ → Type 0} (φ : Spf Λ) where
+    abbrev G : World Λ → Type 0
+    G = Good {lt = lt} φ
+
+    abbrev A : World Λ → Spf Λ
+    A = at {lt = lt} φ
+
+    kid-below : (x y : World Λ) {k : Λ} {c : Spf Λ} (a : Spf Λ)
+        → y ∈ kids x a
+        → Fac (⟨ k ⟩ c) (A y)
+        → ((k, c) ∷ y) ∈ kids x a
+    kid-below x y ⊤ m f = elim m [ ]
+    kid-below x y (atom p) m f = elim m [ ]
+    kid-below x y (a ⋏ b) m f = elim (in-split (kids x a) m) [
+      | inl k ↦ in-left (kids x b) (kid-below x y a k f)
+      | inr k ↦ in-right (kids x a) (kid-below x y b k f)
+    ]
+    kid-below x _ (⟨ k ⟩ a) ◌∈◌.here f = ◌∈◌.there (kid-of ((k, a) ∷ x) a f)
+    kid-below x y (⟨ k ⟩ a) (◌∈◌.there m) f = ◌∈◌.there (kid-below ((k, a) ∷ x) y a m f)
+
+    listed : (x : World Λ) → G x → x ∈ nodes φ
+    listed [] g = ◌∈◌.here
+    listed (e ∷ x) g = ◌∈◌.there (grow (listed x g.1) g.0)
+      where
+        grow : {x : World Λ} → x ∈ nodes φ → Fac (⟨ e.0 ⟩ e.1) (A x) → (e ∷ x) ∈ kids [] φ
+        grow ◌∈◌.here f = kid-of [] φ f
+        grow {x} (◌∈◌.there m) f = kid-below [] x φ m f
+
+    good-kid : (x y : World Λ) (a : Spf Λ)
+        → G x
+        → ((θ : Spf Λ) → Fac θ a → Fac θ (A x))
+        → y ∈ kids x a
+        → G y
+    good-kid x y ⊤ g h m = elim m [ ]
+    good-kid x y (atom p) g h m = elim m [ ]
+    good-kid x y (a ⋏ b) g h m = elim (in-split (kids x a) m) [
+      | inl k ↦ good-kid x y a g (λ θ f. h θ (left f)) k
+      | inr k ↦ good-kid x y b g (λ θ f. h θ (right f)) k
+    ]
+    good-kid x _ (⟨ k ⟩ a) g h ◌∈◌.here = (h (⟨ k ⟩ a) here, g)
+    good-kid x y (⟨ k ⟩ a) g h (◌∈◌.there m) =
+        good-kid ((k, a) ∷ x) y a (h (⟨ k ⟩ a) here, g) (λ θ f. f) m
+
+    good : (x : World Λ) → x ∈ nodes φ → G x
+    good _ ◌∈◌.here = tt
+    good x (◌∈◌.there m) = good-kid [] x φ tt (λ θ f. f) m
+
+  -- ---------------------------------------------------------------- 節の列
+
+  abbrev code : Spf Λ → ℕ → Type 0
+  code ⊤ p = ⊥
+  code (atom q) p = p ≡ q
+  code (a ⋏ b) p = code a p ⊎ code b p
+  code (⟨ k ⟩ a) p = ⊥
+
+  to-code : {p : ℕ} (a : Spf Λ) → Fac (atom p) a → code a p
+  to-code _ here = refl
+  to-code _ (left {a} f) = inl (to-code a f)
+  to-code _ (right {b} f) = inr (to-code b f)
+
+  of-code : {p : ℕ} (a : Spf Λ) → code a p → Fac (atom p) a
+  of-code ⊤ c = absurd c
+  of-code (atom q) c = std.Path.subst (λ q. Fac (atom _) (atom q)) c here
+  of-code (a ⋏ b) (inl c) = left (of-code a c)
+  of-code (a ⋏ b) (inr c) = right (of-code b c)
+  of-code (⟨ k ⟩ a) c = absurd c
+
+  pub code? : (a : Spf Λ) (p : ℕ) → Dec (code a p)
+  code? ⊤ p = no λ c. c
+  code? (atom q) p = std.Nat.ℕ_discrete p q
+  code? (a ⋏ b) p = either (code? a p) (code? b p)
+    where
+      either : {X Y : Type 0} → Dec X → Dec Y → Dec (X ⊎ Y)
+      either (yes x) d = yes (inl x)
+      either (no f) (yes y) = yes (inr y)
+      either (no f) (no g) = no λ c. elim c [ inl x ↦ f x | inr y ↦ g y ]
+  code? (⟨ k ⟩ a) p = no λ c. c
+
+  mod _ {lt : Λ → Λ → Type 0} (L : IsLinear lt) (φ : Spf Λ) where
+    abbrev when : {X : Type 0} → Dec X → Clause Λ → List (Clause Λ)
+    when (yes x) c = [ c ]
+    when (no f) c = []
+
+    -- 辺 u →k y についての ⟨m⟩θ の節:(U) の 2 つと (D)
+    abbrev edge :
+        (m k : Λ) → lt m k ⊎ ((m ≡ k) ⊎ lt k m) → (y u : World Λ) → Spf Λ → List (Clause Λ)
+    edge m k (inl p) y u θ =
+        clause [ (y, θ) ] (u, ⟨ m ⟩ θ)
+        ∷ clause [ (y, ⟨ m ⟩ θ) ] (u, ⟨ m ⟩ θ)
+        ∷ [ clause [ (u, ⟨ m ⟩ θ) ] (y, ⟨ m ⟩ θ) ]
+    edge m k (inr (inl p)) y u θ =
+        clause [ (y, θ) ] (u, ⟨ m ⟩ θ) ∷ [ clause [ (y, ⟨ m ⟩ θ) ] (u, ⟨ m ⟩ θ) ]
+    edge m k (inr (inr p)) y u θ = []
+
+    -- 点 x と部分式 χ の組の節
+    abbrev local : World Λ → Spf Λ → List (Clause Λ)
+    local x ⊤ = [ clause [] (x, ⊤) ]
+    local x (atom p) = when (code? (at {lt = lt} φ x) p) (clause [] (x, atom p))
+    local x (a ⋏ b) = [ clause ((x, a) ∷ [ (x, b) ]) (x, a ⋏ b) ]
+    local [] (⟨ m ⟩ θ) = []
+    local (e ∷ u) (⟨ m ⟩ θ) = edge m e.0 (L.tri m e.0) (e ∷ u) u θ
+
+    abbrev row : World Λ → List (Spf Λ) → List (Clause Λ)
+    row x [] = []
+    row x (χ ∷ l) = local x χ ++ row x l
+
+    abbrev rows : List (World Λ) → List (Spf Λ) → List (Clause Λ)
+    rows [] l = []
+    rows (x ∷ xs) l = row x l ++ rows xs l
+
+    -- プログラム全体
+    abbrev pub program : Spf Λ → List (Clause Λ)
+    program ψ = rows (nodes φ) (subs ψ)
+
+    -- ------------------------------------------------------------ 大きさ
+
+    local-len : (x : World Λ) (χ : Spf Λ) → len (local x χ) ≤ 3
+    local-len x ⊤ = suc-le-suc zero-le
+    local-len x (atom p) = go (code? (at {lt = lt} φ x) p)
+      where
+        go : (d : Dec (code (at {lt = lt} φ x) p)) → len (when d (clause [] (x, atom p))) ≤ 3
+        go (yes c) = suc-le-suc zero-le
+        go (no f) = zero-le
+    local-len x (a ⋏ b) = suc-le-suc zero-le
+    local-len [] (⟨ m ⟩ θ) = zero-le
+    local-len (e ∷ u) (⟨ m ⟩ θ) = go (L.tri m e.0)
+      where
+        go : (t : lt m e.0 ⊎ ((m ≡ e.0) ⊎ lt e.0 m)) → len (edge m e.0 t (e ∷ u) u θ) ≤ 3
+        go (inl p) = le_refl 3
+        go (inr (inl p)) = suc-le-suc (suc-le-suc zero-le)
+        go (inr (inr p)) = zero-le
+
+    row-len : (x : World Λ) (l : List (Spf Λ)) → len (row x l) ≤ 3 * len l
+    row-len x [] = zero-le
+    row-len x (χ ∷ l) = given (std.Nat.le_of_eq (len-app (local x χ) (row x l))) (
+        given (local-len x χ) (
+          given (row-len x l) (
+            lin (len (local x χ ++ row x l) ∷ len (local x χ) ∷ len (row x l) ∷ [ len l ])
+              (v 0 ⊕ (v 1 ⊕ v 2) ⊕ cn 3 ⊕ 3 ⊛ v 3) (3 ⊛ (v 3 ⊕ cn 1) ⊕ v 0 ⊕ v 1 ⊕ v 2) refl)))
+
+    rows-len : (xs : List (World Λ)) (l : List (Spf Λ)) → len (rows xs l) ≤ (3 * len l) * len xs
+    rows-len [] l = zero-le
+    rows-len (x ∷ xs) l = given (std.Nat.le_of_eq (len-app (row x l) (rows xs l))) (
+        given (row-len x l) (
+          given (rows-len xs l) (
+            lin
+              (len (row x l ++ rows xs l)
+                ∷ len (row x l)
+                ∷ len (rows xs l)
+                ∷ 3 * len l
+                ∷ [ (3 * len l) * len xs ])
+              (v 0 ⊕ (v 1 ⊕ v 2) ⊕ v 3 ⊕ v 4) ((v 4 ⊕ v 3) ⊕ v 0 ⊕ v 1 ⊕ v 2) refl)))
+
+    pub program-size : (ψ : Spf Λ) → len (program ψ) ≤ 3 * (size φ * size ψ)
+    program-size ψ = le_trans (rows-len (nodes φ) (subs ψ)) (
+        le_trans
+          (wormlab.Lin.times-both (std.Nat.le_of_eq (ap (λ t. 3 * t) (subs-len ψ))) (kids-len [] φ))
+          (std.Nat.le_of_eq (
+            std.Nat.mul_assoc 3 (size ψ) (size φ)
+            ∙ ap (λ t. 3 * t) (std.Nat.mul_comm (size ψ) (size φ)))))
+
+    -- 前提は 2 個以下
+    prems-small : (x : World Λ) (χ : Spf Λ) (c : Clause Λ) → c ∈ local x χ → len c.prems ≤ 2
+    prems-small x ⊤ _ ◌∈◌.here = zero-le
+    prems-small x ⊤ c (◌∈◌.there m) = elim m [ ]
+    prems-small x (atom p) c m = go (code? (at {lt = lt} φ x) p) c m
+      where
+        go : (d : Dec (code (at {lt = lt} φ x) p)) (c : Clause Λ)
+            → c ∈ when d (clause [] (x, atom p))
+            → len c.prems ≤ 2
+        go (yes e) _ ◌∈◌.here = zero-le
+        go (yes e) c (◌∈◌.there m) = elim m [ ]
+        go (no f) c m = elim m [ ]
+    prems-small x (a ⋏ b) _ ◌∈◌.here = le_refl 2
+    prems-small x (a ⋏ b) c (◌∈◌.there m) = elim m [ ]
+    prems-small [] (⟨ l ⟩ θ) c m = elim m [ ]
+    prems-small (e ∷ u) (⟨ l ⟩ θ) c m = go (L.tri l e.0) c m
+      where
+        go : (t : lt l e.0 ⊎ ((l ≡ e.0) ⊎ lt e.0 l)) (c : Clause Λ)
+            → c ∈ edge l e.0 t (e ∷ u) u θ
+            → len c.prems ≤ 2
+        go (inl p) _ ◌∈◌.here = suc-le-suc zero-le
+        go (inl p) _ (◌∈◌.there ◌∈◌.here) = suc-le-suc zero-le
+        go (inl p) _ (◌∈◌.there (◌∈◌.there ◌∈◌.here)) = suc-le-suc zero-le
+        go (inl p) c (◌∈◌.there (◌∈◌.there (◌∈◌.there m))) = elim m [ ]
+        go (inr (inl p)) _ ◌∈◌.here = suc-le-suc zero-le
+        go (inr (inl p)) _ (◌∈◌.there ◌∈◌.here) = suc-le-suc zero-le
+        go (inr (inl p)) c (◌∈◌.there (◌∈◌.there m)) = elim m [ ]
+        go (inr (inr p)) c m = elim m [ ]
+
+    -- 節がどの組から来たか
+    from-row : (x : World Λ) (l : List (Spf Λ)) (c : Clause Λ)
+        → c ∈ row x l
+        → (χ : Spf Λ) × (χ ∈ l) × (c ∈ local x χ)
+    from-row x [] c m = elim m [ ]
+    from-row x (χ ∷ l) c m = elim (in-split (local x χ) m) [
+      | inl k ↦ (χ, ◌∈◌.here, k)
+      | inr k ↦ let r = from-row x l c k in (r.0, ◌∈◌.there r.1, r.2)
+    ]
+
+    from-rows : (xs : List (World Λ)) (l : List (Spf Λ)) (c : Clause Λ)
+        → c ∈ rows xs l
+        → (x : World Λ) × (x ∈ xs) × (χ : Spf Λ) × (χ ∈ l) × (c ∈ local x χ)
+    from-rows [] l c m = elim m [ ]
+    from-rows (x ∷ xs) l c m = elim (in-split (row x l) m) [
+      | inl k ↦ let r = from-row x l c k in (x, ◌∈◌.here, r.0, r.1, r.2)
+      | inr k ↦ let r = from-rows xs l c k in (r.0, ◌∈◌.there r.1, r.2, r.3, r.4)
+    ]
+
+    to-row : (x : World Λ) (l : List (Spf Λ)) (χ : Spf Λ) (c : Clause Λ)
+        → χ ∈ l
+        → c ∈ local x χ
+        → c ∈ row x l
+    to-row x [] χ c m k = elim m [ ]
+    to-row x (χ ∷ l) _ c ◌∈◌.here k = in-left (row x l) k
+    to-row x (ρ ∷ l) χ c (◌∈◌.there m) k = in-right (local x ρ) (to-row x l χ c m k)
+
+    to-rows : (xs : List (World Λ)) (l : List (Spf Λ)) (x : World Λ) (χ : Spf Λ) (c : Clause Λ)
+        → x ∈ xs
+        → χ ∈ l
+        → c ∈ local x χ
+        → c ∈ rows xs l
+    to-rows [] l x χ c m k q = elim m [ ]
+    to-rows (x ∷ xs) l _ χ c ◌∈◌.here k q = in-left (rows xs l) (to-row x l χ c k q)
+    to-rows (y ∷ xs) l x χ c (◌∈◌.there m) k q = in-right (row y l) (to-rows xs l x χ c m k q)
+
+    pub two-premises : (ψ : Spf Λ) (c : Clause Λ) → c ∈ program ψ → len c.prems ≤ 2
+    two-premises ψ c m = let r = from-rows (nodes φ) (subs ψ) c m in prems-small r.0 r.2 c r.4
+
+    -- ------------------------------------------------------------ 正しさ
+
+    abbrev F : World Λ → Spf Λ → Type 0
+    F x χ = Forces (frame {lt = lt} φ L) (val {lt = lt} φ L) x χ
+
+    -- 辺 u →k y のある点どうし
+    up : (m k : Λ) (c θ : Spf Λ) (u : World Λ)
+        → Good {lt = lt} φ ((k, c) ∷ u)
+        → Le lt m k
+        → F ((k, c) ∷ u) θ
+        → F u (⟨ m ⟩ θ)
+    up m k c θ u g h s = ((k, c) ∷ u, (g, (u, stop, (h, stop))), s)
+
+    up-again : (m k : Λ) (c θ : Spf Λ) (u : World Λ)
+        → Good {lt = lt} φ ((k, c) ∷ u)
+        → Le lt m k
+        → F ((k, c) ∷ u) (⟨ m ⟩ θ)
+        → F u (⟨ m ⟩ θ)
+    up-again m k c θ u g h s = (s.0,
+        (frame-rc {lt = lt} φ L).trans m u ((k, c) ∷ u) s.0 (g, (u, stop, (h, stop))) s.1, s.2)
+
+    keep : (m k : Λ) (c θ : Spf Λ) (u : World Λ)
+        → Good {lt = lt} φ ((k, c) ∷ u)
+        → lt m k
+        → F u (⟨ m ⟩ θ)
+        → F ((k, c) ∷ u) (⟨ m ⟩ θ)
+    keep m k c θ u g h s = (s.0,
+        (frame-rc {lt = lt} φ L).j m k u ((k, c) ∷ u) s.0 h (g, (u, stop, (inl refl, stop))) s.1,
+        s.2)
+
+    -- 規則は健全
+    local-sound : (x : World Λ) (χ : Spf Λ)
+        → Good {lt = lt} φ x
+        → (c : Clause Λ) → c ∈ local x χ
+        → ((f : Fact Λ) → f ∈ c.prems → F f.0 f.1)
+        → F c.head.0 c.head.1
+    local-sound x ⊤ g _ ◌∈◌.here h = tt
+    local-sound x ⊤ g c (◌∈◌.there m) h = elim m [ ]
+    local-sound x (atom p) g c m h = go (code? (at {lt = lt} φ x) p) c m
+      where
+        go : (d : Dec (code (at {lt = lt} φ x) p)) (c : Clause Λ)
+            → c ∈ when d (clause [] (x, atom p))
+            → F c.head.0 c.head.1
+        go (yes e) _ ◌∈◌.here = of-code (at {lt = lt} φ x) e
+        go (yes e) c (◌∈◌.there m) = elim m [ ]
+        go (no f) c m = elim m [ ]
+    local-sound x (a ⋏ b) g _ ◌∈◌.here h = (h (x, a) ◌∈◌.here, h (x, b) (◌∈◌.there ◌∈◌.here))
+    local-sound x (a ⋏ b) g c (◌∈◌.there m) h = elim m [ ]
+    local-sound [] (⟨ l ⟩ θ) g c m h = elim m [ ]
+    local-sound (e ∷ u) (⟨ l ⟩ θ) g c m h = go (L.tri l e.0) c m h
+      where
+        go : (t : lt l e.0 ⊎ ((l ≡ e.0) ⊎ lt e.0 l)) (c : Clause Λ)
+            → c ∈ edge l e.0 t (e ∷ u) u θ
+            → ((f : Fact Λ) → f ∈ c.prems → F f.0 f.1)
+            → F c.head.0 c.head.1
+        go (inl p) _ ◌∈◌.here h = up l e.0 e.1 θ u g (inr p) (h _ ◌∈◌.here)
+        go (inl p) _ (◌∈◌.there ◌∈◌.here) h = up-again l e.0 e.1 θ u g (inr p) (h _ ◌∈◌.here)
+        go (inl p) _ (◌∈◌.there (◌∈◌.there ◌∈◌.here)) h = keep l e.0 e.1 θ u g p (h _ ◌∈◌.here)
+        go (inl p) c (◌∈◌.there (◌∈◌.there (◌∈◌.there m))) h = elim m [ ]
+        go (inr (inl p)) _ ◌∈◌.here h = up l e.0 e.1 θ u g (inl p) (h _ ◌∈◌.here)
+        go (inr (inl p)) _ (◌∈◌.there ◌∈◌.here) h = up-again l e.0 e.1 θ u g (inl p) (h _ ◌∈◌.here)
+        go (inr (inl p)) c (◌∈◌.there (◌∈◌.there m)) h = elim m [ ]
+        go (inr (inr p)) c m h = elim m [ ]
+
+    least-sound : (ψ : Spf Λ) (f : Fact Λ) → Least (program ψ) f → F f.0 f.1
+    least-sound ψ _ (fire c m h) =
+        let r = from-rows (nodes φ) (subs ψ) c m in
+        local-sound r.0 r.2 (good {lt = lt} φ r.0 r.1) c r.4 λ f k. least-sound ψ f (h f k)
+
+    -- 真な事実は最小モデルに入る
+    mod _ (ψ : Spf Λ) where
+      abbrev Lp : World Λ → Spf Λ → Type 0
+      Lp x χ = Least (program ψ) (x, χ)
+
+      apply : (x : World Λ) (χ : Spf Λ)
+          → Good {lt = lt} φ x
+          → χ ∈ subs ψ
+          → (c : Clause Λ) → c ∈ local x χ
+          → ((f : Fact Λ) → f ∈ c.prems → Least (program ψ) f)
+          → Least (program ψ) c.head
+      apply x χ g k c m h = fire c (to-rows (nodes φ) (subs ψ) x χ c (listed {lt = lt} φ x g) k m) h
+
+      single :
+          (f : Fact Λ) → Least (program ψ) f → (f' : Fact Λ) → f' ∈ [ f ] → Least (program ψ) f'
+      single f h _ ◌∈◌.here = h
+      single f h f' (◌∈◌.there m) = elim m [ ]
+
+      both : (f f' : Fact Λ)
+          → Least (program ψ) f
+          → Least (program ψ) f'
+          → (g : Fact Λ) → g ∈ f ∷ [ f' ]
+          → Least (program ψ) g
+      both f f' h h' _ ◌∈◌.here = h
+      both f f' h h' _ (◌∈◌.there ◌∈◌.here) = h'
+      both f f' h h' g (◌∈◌.there (◌∈◌.there m)) = elim m [ ]
+
+      -- 3 つの辺の規則
+      ru : (l k : Λ) (c θ : Spf Λ) (u : World Λ)
+          → Good {lt = lt} φ ((k, c) ∷ u)
+          → (⟨ l ⟩ θ) ∈ subs ψ
+          → Le lt l k
+          → Lp ((k, c) ∷ u) θ
+          → Lp u (⟨ l ⟩ θ)
+      ru l k c θ u g m h s = go (L.tri l k) λ c'. apply ((k, c) ∷ u) (⟨ l ⟩ θ) g m c'
+        where
+          go : (t : lt l k ⊎ ((l ≡ k) ⊎ lt k l))
+              → ((c' : Clause Λ)
+                  → c' ∈ edge l k t ((k, c) ∷ u) u θ
+                  → ((f : Fact Λ) → f ∈ c'.prems → Least (program ψ) f)
+                  → Least (program ψ) c'.head)
+              → Lp u (⟨ l ⟩ θ)
+          go (inl p) a = a _ ◌∈◌.here (single _ s)
+          go (inr (inl p)) a = a _ ◌∈◌.here (single _ s)
+          go (inr (inr p)) a = elim h [
+            | inl e ↦ absurd (L.irrefl k (std.Path.subst (λ j. lt k j) e p))
+            | inr q ↦ absurd (L.irrefl k (L.trans k l k p q))
+          ]
+
+      ru' : (l k : Λ) (c θ : Spf Λ) (u : World Λ)
+          → Good {lt = lt} φ ((k, c) ∷ u)
+          → (⟨ l ⟩ θ) ∈ subs ψ
+          → Le lt l k
+          → Lp ((k, c) ∷ u) (⟨ l ⟩ θ)
+          → Lp u (⟨ l ⟩ θ)
+      ru' l k c θ u g m h s = go (L.tri l k) λ c'. apply ((k, c) ∷ u) (⟨ l ⟩ θ) g m c'
+        where
+          go : (t : lt l k ⊎ ((l ≡ k) ⊎ lt k l))
+              → ((c' : Clause Λ)
+                  → c' ∈ edge l k t ((k, c) ∷ u) u θ
+                  → ((f : Fact Λ) → f ∈ c'.prems → Least (program ψ) f)
+                  → Least (program ψ) c'.head)
+              → Lp u (⟨ l ⟩ θ)
+          go (inl p) a = a _ (◌∈◌.there ◌∈◌.here) (single _ s)
+          go (inr (inl p)) a = a _ (◌∈◌.there ◌∈◌.here) (single _ s)
+          go (inr (inr p)) a = elim h [
+            | inl e ↦ absurd (L.irrefl k (std.Path.subst (λ j. lt k j) e p))
+            | inr q ↦ absurd (L.irrefl k (L.trans k l k p q))
+          ]
+
+      rd : (l k : Λ) (c θ : Spf Λ) (u : World Λ)
+          → Good {lt = lt} φ ((k, c) ∷ u)
+          → (⟨ l ⟩ θ) ∈ subs ψ
+          → lt l k
+          → Lp u (⟨ l ⟩ θ)
+          → Lp ((k, c) ∷ u) (⟨ l ⟩ θ)
+      rd l k c θ u g m h s = go (L.tri l k) λ c'. apply ((k, c) ∷ u) (⟨ l ⟩ θ) g m c'
+        where
+          go : (t : lt l k ⊎ ((l ≡ k) ⊎ lt k l))
+              → ((c' : Clause Λ)
+                  → c' ∈ edge l k t ((k, c) ∷ u) u θ
+                  → ((f : Fact Λ) → f ∈ c'.prems → Least (program ψ) f)
+                  → Least (program ψ) c'.head)
+              → Lp ((k, c) ∷ u) (⟨ l ⟩ θ)
+          go (inl p) a = a _ (◌∈◌.there (◌∈◌.there ◌∈◌.here)) (single _ s)
+          go (inr (inl p)) a = absurd (L.irrefl k (std.Path.subst (λ j. lt j k) p h))
+          go (inr (inr p)) a = absurd (L.irrefl k (L.trans k l k p h))
+
+      ascend : (l : Λ) (θ : Spf Λ)
+          → (⟨ l ⟩ θ) ∈ subs ψ
+          → {a : World Λ} (y : World Λ) → Ext (Le lt l) a y
+          → Good {lt = lt} φ y
+          → Lp y (⟨ l ⟩ θ)
+          → Lp a (⟨ l ⟩ θ)
+      ascend l θ m y stop g s = s
+      ascend l θ m _ (step {x} {k} {c} h e) g s = ascend l θ m x e g.1 (ru' l k c θ x g m h s)
+
+      descend : (l : Λ) (θ : Spf Λ)
+          → (⟨ l ⟩ θ) ∈ subs ψ
+          → {a : World Λ} (x : World Λ) → Ext (lt l) a x
+          → Good {lt = lt} φ x
+          → Lp a (⟨ l ⟩ θ)
+          → Lp x (⟨ l ⟩ θ)
+      descend l θ m x stop g s = s
+      descend l θ m _ (step {x} {k} {c} h e) g s = rd l k c θ x g m h (descend l θ m x e g.1 s)
+
+      travel : (l : Λ) (θ : Spf Λ)
+          → (⟨ l ⟩ θ) ∈ subs ψ
+          → (x y : World Λ) → Good {lt = lt} φ x
+          → Good {lt = lt} φ y
+          → Wit {lt = lt} φ L l x y
+          → Lp y θ
+          → Lp x (⟨ l ⟩ θ)
+      travel l θ m x [] g gy w s = absurd w.2
+      travel l θ m x ((k, c) ∷ y) g gy w s =
+          descend l θ m x w.1 g (ascend l θ m y w.2.1 gy.1 (ru l k c θ y gy m w.2.0 s))
+
+      least-complete :
+          (χ : Spf Λ) → χ ∈ subs ψ → (x : World Λ) → Good {lt = lt} φ x → F x χ → Lp x χ
+      least-complete ⊤ m x g s = apply x ⊤ g m _ ◌∈◌.here λ f k. elim k [ ]
+      least-complete (atom p) m x g s =
+          go (code? (at {lt = lt} φ x) p) λ c'. apply x (atom p) g m c'
+        where
+          go : (d : Dec (code (at {lt = lt} φ x) p))
+              → ((c' : Clause Λ)
+                  → c' ∈ when d (clause [] (x, atom p))
+                  → ((f : Fact Λ) → f ∈ c'.prems → Least (program ψ) f)
+                  → Least (program ψ) c'.head)
+              → Lp x (atom p)
+          go (yes e) a = a _ ◌∈◌.here λ f k. elim k [ ]
+          go (no f) a = absurd (f (to-code (at {lt = lt} φ x) s))
+      least-complete (a ⋏ b) m x g s = apply x (a ⋏ b) g m _ ◌∈◌.here (
+          both _ _
+            (least-complete a (sub-trans ψ (a ⋏ b) m (◌∈◌.there (in-left (subs b) (sub-here a)))) x
+              g s.0)
+            (least-complete b (sub-trans ψ (a ⋏ b) m (◌∈◌.there (in-right (subs a) (sub-here b)))) x
+              g s.1))
+      least-complete (⟨ l ⟩ θ) m x g s =
+          travel l θ m x s.0 g s.1.0 s.1.1
+            (least-complete θ (sub-trans ψ (⟨ l ⟩ θ) m (◌∈◌.there (sub-here θ))) s.0 s.1.0 s.2)
+
+    -- 最小モデルが (根, ψ) を含む ⟺ φ ⊢ ψ
+    pub program-correct : (ψ : Spf Λ) → Least (program ψ) ([], ψ) ↔ Der lt φ ψ
+    program-correct ψ = (λ h. from-forces L φ ψ (least-sound ψ ([], ψ) h),
+        λ d. least-complete ψ ψ (sub-here ψ) [] tt (
+          sound (frame {lt = lt} φ L) (frame-rc {lt = lt} φ L) d (val {lt = lt} φ L) []
+            (forces-at {lt = lt} φ L φ [] tt λ θ f. f)))
