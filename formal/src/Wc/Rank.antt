@@ -1,0 +1,616 @@
+-- 計算量のノートの Proposition 5.5:worm の有限族に、◁ の順の番号を付ける手続き(時間は扱わない)。
+-- 文字を大きい順に処理する。文字 l の処理では、l で切った成分の番号はもう付いているので、
+-- 成分の番号の列 nf_l を作り、列を辞書式に比べて、小さい列の種類の数を番号にする。
+-- 文字の列 ls は小さい順に並べる(先頭が最後に処理する最小の文字)。
+-- ノートの手続きは順序つきリストへの挿入で番号を持つが、ここでは番号そのものを数えて付ける。
+from std.Bool use Bool, false, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use Empty, inl, inr, ◌⊎◌
+from std.Nat use le_refl, suc, suc-le-suc, zero, zero-le, ℕ, ◌<◌, ◌≤◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Order use IsLinear, nat-linear
+from wormlab.Wc.Basic use Above, Over, each, in-left, in-right, in-split
+from wormlab.Wc.Bnf use cut-big, cut-in, glue-cut, mapS
+from wormlab.Wc.Heads use
+    Means, Right, Same, Segs, Three, andthen, choose, cut, glue, heads, heads-all, heads-rises,
+    heads-same, high, last, lex, low, lt-irrefl, lt-trans, mid, only, revs, same-lt, same-refl,
+    same-sym, same-trans, scan, segs-right, ◌▹◌
+from wormlab.Wc.Rel use compare-right, compare-words
+from wormlab.Wc.Size use len
+from wormlab.Wc.Syntax use Worm, here, there, ◌∈◌
+
+-- ------------------------------------------------------------ 数える
+
+-- 自然数の比較
+abbrev pub cmp-nat : ℕ → ℕ → Three
+cmp-nat zero zero = mid
+cmp-nat zero (suc n) = low
+cmp-nat (suc m) zero = high
+cmp-nat (suc m) (suc n) = cmp-nat m n
+
+pub cmp-nat-right : (m n : ℕ) → Means (m < n) (m ≡ n) (n < m) (cmp-nat m n)
+cmp-nat-right zero zero = refl
+cmp-nat-right zero (suc n) = suc-le-suc zero-le
+cmp-nat-right (suc m) zero = suc-le-suc zero-le
+cmp-nat-right (suc m) (suc n) = go (cmp-nat m n) (cmp-nat-right m n)
+  where
+    go : (t : Three)
+        → Means (m < n) (m ≡ n) (n < m) t
+        → Means (suc m < suc n) (suc m ≡ suc n) (suc n < suc m) t
+    go low p = suc-le-suc p
+    go mid p = ap suc p
+    go high p = suc-le-suc p
+
+-- 比較 d が線形順序の比較であること
+pub record Order3 {Y : Type 0} (d : Y → Y → Three) : Type 0 where
+  pub self : (x : Y) → d x x ≡ mid
+  pub eq : (x y : Y) → d x y ≡ mid → x ≡ y
+  pub trans : (x y z : Y) → d x y ≡ low → d y z ≡ low → d x z ≡ low
+  pub down : (x y : Y) → d x y ≡ high → d y x ≡ low
+
+abbrev IsLow : Three → Type 0
+IsLow low = Unit {0}
+IsLow mid = Empty {0}
+IsLow high = Empty {0}
+
+abbrev IsMid : Three → Type 0
+IsMid low = Empty {0}
+IsMid mid = Unit {0}
+IsMid high = Empty {0}
+
+low≢mid : ¬ (low ≡ mid)
+low≢mid e = elim (subst IsLow e tt) [ ]
+
+low≢high : ¬ (low ≡ high)
+low≢high e = elim (subst IsLow e tt) [ ]
+
+mid≢high : ¬ (mid ≡ high)
+mid≢high e = elim (subst IsMid e tt) [ ]
+
+nat-order3 : Order3 cmp-nat
+nat-order3 = record { self = self; eq = eq; trans = trans; down = down }
+  where
+    self : (x : ℕ) → cmp-nat x x ≡ mid
+    self zero = refl
+    self (suc x) = self x
+
+    eq : (x y : ℕ) → cmp-nat x y ≡ mid → x ≡ y
+    eq zero zero e = refl
+    eq zero (suc y) e = absurd (low≢mid e)
+    eq (suc x) zero e = absurd (mid≢high (sym e))
+    eq (suc x) (suc y) e = ap suc (eq x y e)
+
+    trans : (x y z : ℕ) → cmp-nat x y ≡ low → cmp-nat y z ≡ low → cmp-nat x z ≡ low
+    trans zero zero z e f = f
+    trans zero (suc y) zero e f = absurd (low≢high (sym f))
+    trans zero (suc y) (suc z) e f = refl
+    trans (suc x) zero z e f = absurd (low≢high (sym e))
+    trans (suc x) (suc y) zero e f = absurd (low≢high (sym f))
+    trans (suc x) (suc y) (suc z) e f = trans x y z e f
+
+    down : (x y : ℕ) → cmp-nat x y ≡ high → cmp-nat y x ≡ low
+    down zero zero e = absurd (mid≢high e)
+    down zero (suc y) e = absurd (low≢high e)
+    down (suc x) zero e = refl
+    down (suc x) (suc y) e = down x y e
+
+lex-order3 : {Y : Type 0} {d : Y → Y → Three} → Order3 d → Order3 (lex d)
+lex-order3 {Y} {d} O = record { self = self; eq = eq; trans = trans; down = down }
+  where
+    self : (s : List Y) → lex d s s ≡ mid
+    self [] = refl
+    self (x ∷ s) = ap (λ a. andthen a (lex d s s)) (O.self x) ∙ self s
+
+    eq : (s t : List Y) → lex d s t ≡ mid → s ≡ t
+    eq [] [] e = refl
+    eq [] (y ∷ t) e = absurd (low≢mid e)
+    eq (x ∷ s) [] e = absurd (mid≢high (sym e))
+    eq (x ∷ s) (y ∷ t) e = go (d x y) refl e (eq s t)
+      where
+        go : (a : Three)
+            → d x y ≡ a
+            → andthen a (lex d s t) ≡ mid
+            → (lex d s t ≡ mid → s ≡ t)
+            → x ∷ s ≡ y ∷ t
+        go low p e r = absurd (low≢mid e)
+        go mid p e r = ap₂ (λ a b. a ∷ b) (O.eq x y p) (r e)
+        go high p e r = absurd (mid≢high (sym e))
+
+    trans : (s t u : List Y) → lex d s t ≡ low → lex d t u ≡ low → lex d s u ≡ low
+    trans [] [] u e f = f
+    trans [] (y ∷ t) [] e f = absurd (low≢high (sym f))
+    trans [] (y ∷ t) (z ∷ u) e f = refl
+    trans (x ∷ s) [] u e f = absurd (low≢high (sym e))
+    trans (x ∷ s) (y ∷ t) [] e f = absurd (low≢high (sym f))
+    trans (x ∷ s) (y ∷ t) (z ∷ u) e f = go (d x y) refl e (d y z) refl f (trans s t u)
+      where
+        go : (a : Three)
+            → d x y ≡ a
+            → andthen a (lex d s t) ≡ low
+            → (b : Three) → d y z ≡ b
+            → andthen b (lex d t u) ≡ low
+            → (lex d s t ≡ low → lex d t u ≡ low → lex d s u ≡ low)
+            → andthen (d x z) (lex d s u) ≡ low
+        go low p e low q f r = ap (λ c. andthen c (lex d s u)) (O.trans x y z p q)
+        go low p e mid q f r =
+            ap (λ c. andthen c (lex d s u)) (subst (λ w. d x w ≡ low) (O.eq y z q) p)
+        go mid p e low q f r =
+            ap (λ c. andthen c (lex d s u)) (subst (λ w. d w z ≡ low) (sym (O.eq x y p)) q)
+        go mid p e mid q f r =
+            ap (λ c. andthen c (lex d s u)) (subst (λ w. d w z ≡ mid) (sym (O.eq x y p)) q) ∙ r e f
+        go high p e b q f r = absurd (low≢high (sym e))
+        go low p e high q f r = absurd (low≢high (sym f))
+        go mid p e high q f r = absurd (low≢high (sym f))
+
+    down : (s t : List Y) → lex d s t ≡ high → lex d t s ≡ low
+    down [] [] e = absurd (mid≢high e)
+    down [] (y ∷ t) e = absurd (low≢high e)
+    down (x ∷ s) [] e = refl
+    down (x ∷ s) (y ∷ t) e = go (d x y) refl e (down s t)
+      where
+        go : (a : Three)
+            → d x y ≡ a
+            → andthen a (lex d s t) ≡ high
+            → (lex d s t ≡ high → lex d t s ≡ low)
+            → andthen (d y x) (lex d t s) ≡ low
+        go low p e r = absurd (low≢high e)
+        go mid p e r =
+            ap (λ c. andthen c (lex d t s)) (subst (λ w. d y w ≡ mid) (sym (O.eq x y p)) (O.self y))
+            ∙ r e
+        go high p e r = ap (λ c. andthen c (lex d t s)) (O.down x y p)
+
+-- 重複を除いた列と、そのうち s より小さいもの
+abbrev pub member : {Y : Type 0} → (Y → Y → Three) → Y → List Y → Bool
+member d s [] = false
+member d s (x ∷ l) = elim (d x s) [ low ↦ member d s l | mid ↦ true | high ↦ member d s l ]
+
+abbrev pub uniq : {Y : Type 0} → (Y → Y → Three) → List Y → List Y
+uniq d [] = []
+uniq d (x ∷ l) = elim (member d x l) [ true ↦ uniq d l | false ↦ x ∷ uniq d l ]
+
+abbrev pub below : {Y : Type 0} → (Y → Y → Three) → Y → List Y → List Y
+below d s [] = []
+below d s (x ∷ l) = choose (d x s) (x ∷ below d s l) (below d s l)
+
+-- l の中の種類の数と、s より小さい種類の数
+abbrev pub kinds : {Y : Type 0} → (Y → Y → Three) → List Y → ℕ
+kinds d l = len (uniq d l)
+
+abbrev pub place : {Y : Type 0} → (Y → Y → Three) → List Y → Y → ℕ
+place d l s = len (below d s (uniq d l))
+
+mod _ {Y : Type 0} (d : Y → Y → Three) (O : Order3 d) where
+  uniq-in : (l : List Y) (s : Y) → s ∈ l → s ∈ uniq d l
+  uniq-in [] s m = elim m [ ]
+  uniq-in (x ∷ l) s m = go (member d x l) refl (split-in m) λ k. uniq-in l s k
+    where
+      split-in : {s' : Y} → s' ∈ x ∷ l → (s' ≡ x) ⊎ (s' ∈ l)
+      split-in here = inl refl
+      split-in (there m) = inr m
+
+      found : (l : List Y) → member d x l ≡ true → x ∈ l
+      found [] e = absurd (std.Bool.false≢true e)
+      found (y ∷ l) e = look (d y x) refl e (found l)
+        where
+          look : (a : Three)
+              → d y x ≡ a
+              → elim a as (λ _. Bool) [ low ↦ member d x l | mid ↦ true | high ↦ member d x l ]
+                ≡ true
+              → (member d x l ≡ true → x ∈ l)
+              → x ∈ y ∷ l
+          look low p e r = there (r e)
+          look mid p e r = subst (λ z. x ∈ z ∷ l) (sym (O.eq y x p)) here
+          look high p e r = there (r e)
+
+      go : (b : Bool)
+          → member d x l ≡ b
+          → (s ≡ x) ⊎ (s ∈ l)
+          → (s ∈ l → s ∈ uniq d l)
+          → s ∈ elim b as (λ _. List Y) [ true ↦ uniq d l | false ↦ x ∷ uniq d l ]
+      go true e (inl p) r = r (subst (λ z. z ∈ l) (sym p) (found l e))
+      go true e (inr k) r = r k
+      go false e (inl p) r = subst (λ z. z ∈ x ∷ uniq d l) (sym p) here
+      go false e (inr k) r = there (r k)
+
+  below-le : (s t : Y) → d s t ≡ low → (u : List Y) → len (below d s u) ≤ len (below d t u)
+  below-le s t h [] = zero-le
+  below-le s t h (x ∷ u) = go (d x s) refl (d x t) refl (below-le s t h u)
+    where
+      go : (a : Three)
+          → d x s ≡ a
+          → (b : Three) → d x t ≡ b
+          → len (below d s u) ≤ len (below d t u)
+          → len (choose a (x ∷ below d s u) (below d s u))
+            ≤ len (choose b (x ∷ below d t u) (below d t u))
+      go low p low q r = suc-le-suc r
+      go low p mid q r = absurd (low≢mid (sym (O.trans x s t p h) ∙ q))
+      go low p high q r = absurd (low≢high (sym (O.trans x s t p h) ∙ q))
+      go mid p low q r = std.Nat.le_step r
+      go mid p mid q r = r
+      go mid p high q r = r
+      go high p low q r = std.Nat.le_step r
+      go high p mid q r = r
+      go high p high q r = r
+
+  below-lt :
+      (s t : Y) → d s t ≡ low → (u : List Y) → s ∈ u → suc (len (below d s u)) ≤ len (below d t u)
+  below-lt s t h [] m = elim m [ ]
+  below-lt s t h (_ ∷ u) here =
+      subst
+        (λ a.
+          suc (len (choose a (s ∷ below d s u) (below d s u)))
+          ≤ len (choose (d s t) (s ∷ below d t u) (below d t u)))
+        (sym (O.self s))
+        (subst (λ a. suc (len (below d s u)) ≤ len (choose a (s ∷ below d t u) (below d t u)))
+          (sym h) (suc-le-suc (below-le s t h u)))
+  below-lt s t h (x ∷ u) (there m) = go (d x s) refl (d x t) refl (below-lt s t h u m)
+    where
+      go : (a : Three)
+          → d x s ≡ a
+          → (b : Three) → d x t ≡ b
+          → suc (len (below d s u)) ≤ len (below d t u)
+          → suc (len (choose a (x ∷ below d s u) (below d s u)))
+            ≤ len (choose b (x ∷ below d t u) (below d t u))
+      go low p low q r = suc-le-suc r
+      go low p mid q r = absurd (low≢mid (sym (O.trans x s t p h) ∙ q))
+      go low p high q r = absurd (low≢high (sym (O.trans x s t p h) ∙ q))
+      go mid p low q r = std.Nat.le_step r
+      go mid p mid q r = r
+      go mid p high q r = r
+      go high p low q r = std.Nat.le_step r
+      go high p mid q r = r
+      go high p high q r = r
+
+  below-all : (s : Y) (u : List Y) → len (below d s u) ≤ len u
+  below-all s [] = zero-le
+  below-all s (x ∷ u) = go (d x s) (below-all s u)
+    where
+      go : (a : Three)
+          → len (below d s u) ≤ len u
+          → len (choose a (x ∷ below d s u) (below d s u)) ≤ suc (len u)
+      go low r = suc-le-suc r
+      go mid r = std.Nat.le_step r
+      go high r = std.Nat.le_step r
+
+  below-few : (s : Y) (u : List Y) → s ∈ u → suc (len (below d s u)) ≤ len u
+  below-few s [] m = elim m [ ]
+  below-few s (_ ∷ u) here =
+      subst (λ a. suc (len (choose a (s ∷ below d s u) (below d s u))) ≤ suc (len u))
+        (sym (O.self s)) (suc-le-suc (below-all s u))
+  below-few s (x ∷ u) (there m) = go (d x s) (below-few s u m)
+    where
+      go : (a : Three)
+          → suc (len (below d s u)) ≤ len u
+          → suc (len (choose a (x ∷ below d s u) (below d s u))) ≤ suc (len u)
+      go low r = suc-le-suc r
+      go mid r = std.Nat.le_step r
+      go high r = std.Nat.le_step r
+
+  -- 番号は種類の数より小さく、番号の大小は元の大小
+  pub place-few : (l : List Y) (s : Y) → s ∈ l → place d l s < kinds d l
+  place-few l s m = below-few s (uniq d l) (uniq-in l s m)
+
+  pub place-right : (l : List Y) (s t : Y)
+      → s ∈ l
+      → t ∈ l
+      → Means
+          (place d l s < place d l t)
+          (place d l s ≡ place d l t)
+          (place d l t < place d l s)
+          (d s t)
+  place-right l s t ms mt = go (d s t) refl
+    where
+      go : (a : Three)
+          → d s t ≡ a
+          → Means
+              (place d l s < place d l t)
+              (place d l s ≡ place d l t)
+              (place d l t < place d l s)
+              a
+      go low e = below-lt s t e (uniq d l) (uniq-in l s ms)
+      go mid e = ap (place d l) (O.eq s t e)
+      go high e = below-lt t s (O.down s t e) (uniq d l) (uniq-in l t mt)
+
+-- ------------------------------------------------------------ 手続き
+
+-- 族の worm を l で切った成分の族
+abbrev pub pieces : {X : Type 0} → (X → X → Three) → X → List (List X) → List (List X)
+pieces c l [] = []
+pieces c l (w ∷ fam) = revs (cut c l w) ++ pieces c l fam
+
+-- 成分の番号 r から、nf_l の番号の列(右の成分から)
+abbrev pub key : {X : Type 0} → (X → X → Three) → X → (List X → ℕ) → List X → List ℕ
+key c l r w = revs (heads cmp-nat (mapS r (cut c l w)))
+
+abbrev pub ranks : {X : Type 0} → (X → X → Three) → List X → List (List X) → List X → ℕ
+ranks c [] fam w = zero
+ranks c (l ∷ ls) fam w =
+    place (lex cmp-nat) (map (key c l (ranks c ls (pieces c l fam))) fam)
+      (key c l (ranks c ls (pieces c l fam)) w)
+
+-- 番号の種類の数
+abbrev pub classes : {X : Type 0} → (X → X → Three) → List X → List (List X) → ℕ
+classes c [] fam = 1
+classes c (l ∷ ls) fam = kinds (lex cmp-nat) (map (key c l (ranks c ls (pieces c l fam))) fam)
+
+-- 文字を小さい順に並べる(重複は除く)
+abbrev pub insert : {X : Type 0} → (X → X → Three) → X → List X → List X
+insert c x [] = [ x ]
+insert c x (y ∷ l) = elim (c x y) [ low ↦ x ∷ y ∷ l | mid ↦ y ∷ l | high ↦ y ∷ insert c x l ]
+
+abbrev pub sort : {X : Type 0} → (X → X → Three) → List X → List X
+sort c [] = []
+sort c (x ∷ l) = insert c x (sort c l)
+
+-- 族に現れる文字
+abbrev pub all-letters : {X : Type 0} → List (List X) → List X
+all-letters [] = []
+all-letters (w ∷ fam) = w ++ all-letters fam
+
+abbrev pub ranking : {X : Type 0} → (X → X → Three) → List (List X) → List X → ℕ
+ranking c fam = ranks c (sort c (all-letters fam)) fam
+
+abbrev pub ranking-classes : {X : Type 0} → (X → X → Three) → List (List X) → ℕ
+ranking-classes c fam = classes c (sort c (all-letters fam)) fam
+
+map-in : {X Y : Type 0} (f : X → Y) (l : List X) (x : X) → x ∈ l → f x ∈ map f l
+map-in f [] x m = elim m [ ]
+map-in f (_ ∷ l) x here = here
+map-in f (y ∷ l) x (there m) = there (map-in f l x m)
+
+pub ranks-few : {X : Type 0} (c : X → X → Three) (ls : List X) (fam : List (List X)) (w : List X)
+    → w ∈ fam
+    → ranks c ls fam w < classes c ls fam
+ranks-few c [] fam w m = le_refl 1
+ranks-few c (l ∷ ls) fam w m =
+    let k = key c l (ranks c ls (pieces c l fam)) in
+    place-few (lex cmp-nat) (lex-order3 nat-order3) (map k fam) (k w) (map-in k fam w m)
+
+-- ------------------------------------------------------------ 比較が合う範囲での自然性
+
+revs-map : {E F : Type 0} (g : E → F) (s : Segs E) → revs (mapS g s) ≡ map g (revs s)
+revs-map g (last x) = refl
+revs-map g (x ▹ s) =
+    ap (λ z. z ++ [ g x ]) (revs-map g s) ∙ sym (wormlab.Wc.Natural.map-app g (revs s) [ x ])
+
+mod _ {E F : Type 0} (g : E → F) (q : E → E → Three) (q' : F → F → Three) (P : E → Type 0)
+    (e : (x y : E) → P x → P y → q x y ≡ q' (g x) (g y)) where
+  scan-on : (m : E) (s : Segs E)
+      → P m
+      → ((x : E) → x ∈ revs s → P x)
+      → mapS g (scan q m s) ≡ scan q' (g m) (mapS g s)
+  scan-on m (last x) pm ps =
+      pick (q x m) ∙ ap (λ a. choose a (last (g m)) (g m ▹ last (g x))) (e x m (ps x here) pm)
+    where
+      pick : (a : Three)
+          → mapS g (choose a (last m) (m ▹ last x)) ≡ choose a (last (g m)) (g m ▹ last (g x))
+      pick low = refl
+      pick mid = refl
+      pick high = refl
+  scan-on m (x ▹ s) pm ps =
+      pick (q x m) (scan-on m s pm λ y k. ps y (in-left [ x ] k))
+        (scan-on x s (ps x (in-right (revs s) here)) λ y k. ps y (in-left [ x ] k))
+      ∙ ap (λ a. choose a (scan q' (g m) (mapS g s)) (g m ▹ scan q' (g x) (mapS g s)))
+          (e x m (ps x (in-right (revs s) here)) pm)
+    where
+      pick : (a : Three)
+          → mapS g (scan q m s) ≡ scan q' (g m) (mapS g s)
+          → mapS g (scan q x s) ≡ scan q' (g x) (mapS g s)
+          → mapS g (choose a (scan q m s) (m ▹ scan q x s))
+            ≡ choose a (scan q' (g m) (mapS g s)) (g m ▹ scan q' (g x) (mapS g s))
+      pick low i j = i
+      pick mid i j = ap (λ z. g m ▹ z) j
+      pick high i j = ap (λ z. g m ▹ z) j
+
+  heads-on : (s : Segs E) → ((x : E) → x ∈ revs s → P x) → mapS g (heads q s) ≡ heads q' (mapS g s)
+  heads-on (last x) ps = refl
+  heads-on (x ▹ s) ps = scan-on x s (ps x (in-right (revs s) here)) λ y k. ps y (in-left [ x ] k)
+
+  lex-on : (s t : List E)
+      → ((x : E) → x ∈ s → P x)
+      → ((x : E) → x ∈ t → P x)
+      → lex q s t ≡ lex q' (map g s) (map g t)
+  lex-on [] [] ps pt = refl
+  lex-on [] (y ∷ t) ps pt = refl
+  lex-on (x ∷ s) [] ps pt = refl
+  lex-on (x ∷ s) (y ∷ t) ps pt =
+      ap₂ andthen (e x y (ps x here) (pt y here))
+        (lex-on s t (λ z m. ps z (there m)) λ z m. pt z (there m))
+
+-- ------------------------------------------------------------ 正しさ
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (c : Λ → Λ → Three)
+    (cr : (x y : Λ) → Means (lt x y) (x ≡ y) (lt y x) (c x y)) where
+  -- 小さい順
+  abbrev pub Ascends : List Λ → Type 0
+  Ascends [] = Unit {0}
+  Ascends (l ∷ ls) = ((x : Λ) → x ∈ ls → lt l x) × Ascends ls
+
+  one : (w u : Worm Λ) (a b : Three) → Right L w u a → Right L w u b → a ≡ b
+  one w u low low p q = refl
+  one w u low mid p q = absurd (lt-irrefl L u (same-lt L (same-sym L q) p))
+  one w u low high p q = absurd (lt-irrefl L u (lt-trans L q p))
+  one w u mid low p q = absurd (lt-irrefl L u (same-lt L (same-sym L p) q))
+  one w u mid mid p q = refl
+  one w u mid high p q = absurd (lt-irrefl L w (same-lt L p q))
+  one w u high low p q = absurd (lt-irrefl L u (lt-trans L p q))
+  one w u high mid p q = absurd (lt-irrefl L w (same-lt L q p))
+  one w u high high p q = refl
+
+  -- 同値な worm に替えてよい
+  swap :
+      (w w' u u' : Worm Λ) (a : Three) → Same L w w' → Same L u u' → Right L w' u' a → Right L w u a
+  swap w w' u u' low e f p = same-lt L e (wormlab.Wc.Heads.lt-same L p (same-sym L f))
+  swap w w' u u' mid e f p = same-trans L e (same-trans L p (same-sym L f))
+  swap w w' u u' high e f p = same-lt L f (wormlab.Wc.Heads.lt-same L p (same-sym L e))
+
+  pieces-in : (l : Λ) (fam : List (Worm Λ)) (w : Worm Λ)
+      → w ∈ fam
+      → (h : Worm Λ) → h ∈ revs (cut c l w)
+      → h ∈ pieces c l fam
+  pieces-in l [] w m h k = elim m [ ]
+  pieces-in l (_ ∷ fam) w here h k = in-left (pieces c l fam) k
+  pieces-in l (v ∷ fam) w (there m) h k = in-right (revs (cut c l v)) (pieces-in l fam w m h k)
+
+  pieces-from : (l : Λ) (fam : List (Worm Λ)) (h : Worm Λ)
+      → h ∈ pieces c l fam
+      → (w : Worm Λ) × (w ∈ fam × h ∈ revs (cut c l w))
+  pieces-from l [] h k = elim k [ ]
+  pieces-from l (v ∷ fam) h k = elim (in-split (revs (cut c l v)) k) [
+    | inl i ↦ (v, (here, i))
+    | inr i ↦ let r = pieces-from l fam h i in (r.0, (there r.1.0, r.1.1))
+  ]
+
+  -- 番号の大小は worm の大小
+  pub ranks-right : (ls : List Λ) (fam : List (Worm Λ))
+      → Ascends ls
+      → ((w : Worm Λ) → w ∈ fam → (y : Λ) → y ∈ w → y ∈ ls)
+      → (w u : Worm Λ) → w ∈ fam
+      → u ∈ fam
+      → Right L w u (cmp-nat (ranks c ls fam w) (ranks c ls fam u))
+  ranks-right [] fam a h w u mw mu = same-of w u (h w mw) (h u mu)
+    where
+      same-of :
+          (w u : Worm Λ) → ((y : Λ) → y ∈ w → y ∈ []) → ((y : Λ) → y ∈ u → y ∈ []) → Same L w u
+      same-of [] [] i j = same-refl L []
+      same-of (x ∷ w) u i j = elim (i x here) [ ]
+      same-of [] (y ∷ u) i j = elim (j y here) [ ]
+  ranks-right (l ∷ ls) fam a h w u mw mu =
+      let r = ranks c ls (pieces c l fam) in
+      let q = compare-words c in
+      let qr = compare-right L c cr in
+      let above : (w : Worm Λ) → w ∈ fam → Above lt l w = λ w m y k. bound (h w m y k) in
+      let inner : (g : Worm Λ) → g ∈ pieces c l fam → (y : Λ) → y ∈ g → y ∈ ls = λ g m y k.
+        let p = pieces-from l fam g m in
+        smaller (cut-big L c cr l p.0 (above p.0 p.1.0) g p.1.1 y k)
+          (h p.0 p.1.0 y (cut-in c l p.0 g p.1.1 y k)) in
+      let e : (g h : Worm Λ)
+          → g ∈ pieces c l fam
+          → h ∈ pieces c l fam
+          → q g h ≡ cmp-nat (r g) (r h) =
+        λ g h mg mh.
+          one g h (q g h) (cmp-nat (r g) (r h)) (qr g h)
+            (ranks-right ls (pieces c l fam) a.1 inner g h mg mh) in
+      let P : Worm Λ → Type 0 = λ g. g ∈ pieces c l fam in
+      let hw = heads q (cut c l w) in
+      let hu = heads q (cut c l u) in
+      let pw = pieces-in l fam w mw in
+      let pu = pieces-in l fam u mu in
+      let same-w : Same L w (glue l hw) =
+        subst (λ z. Same L z (glue l hw)) (glue-cut L c cr l w)
+          (same-sym L (heads-same L l q qr (cut c l w) (cut-big L c cr l w (above w mw)))) in
+      let same-u : Same L u (glue l hu) =
+        subst (λ z. Same L z (glue l hu)) (glue-cut L c cr l u)
+          (same-sym L (heads-same L l q qr (cut c l u) (cut-big L c cr l u (above u mu)))) in
+      let k = key c l r in
+      let words : Right L w u (lex q (revs hw) (revs hu)) =
+        swap w (glue l hw) u (glue l hu) (lex q (revs hw) (revs hu)) same-w same-u (
+          segs-right L l q qr hw hu
+            (heads-all q (Over lt l) (cut c l w) (cut-big L c cr l w (above w mw)))
+            (heads-all q (Over lt l) (cut c l u) (cut-big L c cr l u (above u mu)))
+            (heads-rises L l q qr (cut c l w)) (heads-rises L l q qr (cut c l u))) in
+      let keys : lex q (revs hw) (revs hu) ≡ lex cmp-nat (k w) (k u) =
+        lex-on r q cmp-nat P e (revs hw) (revs hu) (heads-all q P (cut c l w) pw)
+          (heads-all q P (cut c l u) pu)
+        ∙ ap₂ (lex cmp-nat)
+            (sym (revs-map r hw) ∙ ap revs (heads-on r q cmp-nat P e (cut c l w) pw))
+            (sym (revs-map r hu) ∙ ap revs (heads-on r q cmp-nat P e (cut c l u) pu)) in
+      let numbers : lex cmp-nat (k w) (k u)
+          ≡ cmp-nat (place (lex cmp-nat) (map k fam) (k w))
+              (place (lex cmp-nat) (map k fam) (k u)) =
+        only nat-linear (place (lex cmp-nat) (map k fam) (k w))
+          (place (lex cmp-nat) (map k fam) (k u)) (lex cmp-nat (k w) (k u))
+          (cmp-nat (place (lex cmp-nat) (map k fam) (k w)) (place (lex cmp-nat) (map k fam) (k u)))
+          (place-right (lex cmp-nat) (lex-order3 nat-order3) (map k fam) (k w) (k u)
+            (map-in k fam w mw) (map-in k fam u mu))
+          (cmp-nat-right (place (lex cmp-nat) (map k fam) (k w))
+            (place (lex cmp-nat) (map k fam) (k u))) in
+      subst (Right L w u) (keys ∙ numbers) words
+    where
+      bound : {y : Λ} → y ∈ l ∷ ls → wormlab.Wc.Basic.Le lt l y
+      bound here = inr refl
+      bound (there m) = inl (a.0 _ m)
+
+      smaller : {y : Λ} → lt l y → y ∈ l ∷ ls → y ∈ ls
+      smaller p here = absurd (L.irrefl l p)
+      smaller p (there m) = m
+
+  -- ---------------------------------------------------------- 文字を並べる
+
+  insert-in : (x : Λ) (l : List Λ) (y : Λ) → (y ≡ x) ⊎ (y ∈ l) → y ∈ insert c x l
+  insert-in x [] y (inl e) = subst (λ z. z ∈ [ x ]) (sym e) here
+  insert-in x [] y (inr m) = elim m [ ]
+  insert-in x (z ∷ l) y m = go (c x z) (cr x z) m λ m. insert-in x l y m
+    where
+      go : (a : Three)
+          → Means (lt x z) (x ≡ z) (lt z x) a
+          → (y ≡ x) ⊎ (y ∈ z ∷ l)
+          → ((y ≡ x) ⊎ (y ∈ l) → y ∈ insert c x l)
+          → y ∈ elim a as (λ _. List Λ) [ low ↦ x ∷ z ∷ l | mid ↦ z ∷ l | high ↦ z ∷ insert c x l ]
+      go low p (inl e) r = subst (λ k. k ∈ x ∷ z ∷ l) (sym e) here
+      go low p (inr m) r = there m
+      go mid p (inl e) r = subst (λ k. k ∈ z ∷ l) (sym (e ∙ p)) here
+      go mid p (inr m) r = m
+      go high p (inl e) r = there (r (inl e))
+      go high p (inr m) r = look m r
+        where
+          look : {y' z' : Λ}
+              → y' ∈ z' ∷ l
+              → ((y' ≡ x) ⊎ (y' ∈ l) → y' ∈ insert c x l)
+              → y' ∈ z' ∷ insert c x l
+          look here r = here
+          look (there m) r = there (r (inr m))
+
+  insert-all : (Q : Λ → Type 0) (x : Λ) (l : List Λ)
+      → Q x
+      → ((y : Λ) → y ∈ l → Q y)
+      → (y : Λ) → y ∈ insert c x l
+      → Q y
+  insert-all Q x [] qx ql = each Q qx ql
+  insert-all Q x (z ∷ l) qx ql = go (c x z) (insert-all Q x l qx λ y m. ql y (there m))
+    where
+      go : (a : Three)
+          → ((y : Λ) → y ∈ insert c x l → Q y)
+          → (y : Λ)
+          → y ∈ elim a as (λ _. List Λ) [ low ↦ x ∷ z ∷ l | mid ↦ z ∷ l | high ↦ z ∷ insert c x l ]
+          → Q y
+      go low r = each Q qx ql
+      go mid r = ql
+      go high r = each Q (ql z here) r
+
+  insert-up : (x : Λ) (l : List Λ) → Ascends l → Ascends (insert c x l)
+  insert-up x [] a = (λ y m. elim m [ ], tt)
+  insert-up x (z ∷ l) a = go (c x z) (cr x z) (insert-up x l a.1)
+    where
+      go : (t : Three)
+          → Means (lt x z) (x ≡ z) (lt z x) t
+          → Ascends (insert c x l)
+          → Ascends
+              (elim t as (λ _. List Λ) [ low ↦ x ∷ z ∷ l | mid ↦ z ∷ l | high ↦ z ∷ insert c x l ])
+      go low p r = (each (lt x) p λ y m. L.trans x z y p (a.0 y m), a)
+      go mid p r = a
+      go high p r = (insert-all (lt z) x l p a.0, r)
+
+  pub sort-up : (l : List Λ) → Ascends (sort c l)
+  sort-up [] = tt
+  sort-up (x ∷ l) = insert-up x (sort c l) (sort-up l)
+
+  pub sort-in : (l : List Λ) (y : Λ) → y ∈ l → y ∈ sort c l
+  sort-in [] y m = m
+  sort-in (_ ∷ l) y here = insert-in y (sort c l) y (inl refl)
+  sort-in (x ∷ l) y (there m) = insert-in x (sort c l) y (inr (sort-in l y m))
+
+  all-letters-in :
+      (fam : List (Worm Λ)) (w : Worm Λ) → w ∈ fam → (y : Λ) → y ∈ w → y ∈ all-letters fam
+  all-letters-in [] w m y k = elim m [ ]
+  all-letters-in (_ ∷ fam) w here y k = in-left (all-letters fam) k
+  all-letters-in (v ∷ fam) w (there m) y k = in-right v (all-letters-in fam w m y k)
+
+  -- Proposition 5.5(時間を除く)。前提なしの形
+  pub ranking-right : (fam : List (Worm Λ)) (w u : Worm Λ)
+      → w ∈ fam
+      → u ∈ fam
+      → Right L w u (cmp-nat (ranking c fam w) (ranking c fam u))
+  ranking-right fam =
+      ranks-right (sort c (all-letters fam)) fam (sort-up (all-letters fam))
+        λ w m y k. sort-in (all-letters fam) y (all-letters-in fam w m y k)

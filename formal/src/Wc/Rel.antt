@@ -1,0 +1,332 @@
+-- worm の比較の手続き。wormlab の bracket.rs の BracketOrder::worm_rel(headbody.rs の HeadBody::rec と同じ再帰)から、
+-- メモ化を除いたもの。文字の比較 c を引数にとり、文字の型は何でもよい([FD, Thm 3.17] の再帰)。
+--   rel-right:c が線形順序の比較なら、手続きの答えは w ◁ v・w ⊴ v と一致する
+--   rel-nat:文字を写しても、文字の比較の答えが変わらなければ、手続きの答えは変わらない
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use Empty, inl, inr, ◌↔◌, ◌⊎◌
+from std.Nat use le_refl, suc, suc-le-suc, zero, zero-le, ℕ, ◌+◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bc.Quotient use clash
+from wormlab.Lin use cn, given, lin, v, ◌⊕◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Irrefl use irreflexive
+from wormlab.Wc.Basic use Above, Over, each, in-left, in-right, in-split, lower, ⊤⊬
+from wormlab.Wc.Bnf use smallest, smallest-above, smallest-in
+from wormlab.Wc.Compare use Below, Cmp, Tail, body, cmp, less, more, none, same
+from wormlab.Wc.Decide use BelowEq, head-body-le, head-body-lt, rest
+from wormlab.Wc.Derivation use A1, Cut, Nec
+from wormlab.Wc.Heads use
+    Lt, LtEq, Means, Right, Three, high, low, lt-irrefl, lt-trans, mid, same-lt, same-refl
+from wormlab.Wc.Size use len
+from wormlab.Wc.Syntax use Worm, here, there, ◌∈◌
+from wormlab.Wc.ToRc use to-rc
+
+-- ------------------------------------------------------------ 手続き
+
+-- (h_l(w), b_l(w)):最初の l の手前と、最初の l の後ろ
+abbrev pub cut-off : {X : Type 0} → Three → X → List X → List X × List X → List X × List X
+cut-off low x w r = (x ∷ r.0, r.1)
+cut-off mid x w r = ([], w)
+cut-off high x w r = (x ∷ r.0, r.1)
+
+abbrev pub head-body : {X : Type 0} → (X → X → Three) → X → List X → List X × List X
+head-body c l [] = ([], [])
+head-body c l (x ∷ w) = cut-off (c l x) x w (head-body c l w)
+
+-- s = true なら w ◁ v、false なら w ⊴ v。n は再帰の燃料で、長さの和以上ならよい
+abbrev pub rel : {X : Type 0} → (X → X → Three) → ℕ → Bool → List X → List X → Bool
+rel c n true w [] = false
+rel c n false [] [] = true
+rel c n false (x ∷ w) [] = false
+rel c n s [] (y ∷ u) = true
+rel c zero s (x ∷ w) (y ∷ u) = false
+rel c (suc n) s (x ∷ w) (y ∷ u) =
+    rel c n false (x ∷ w) (head-body c (smallest c x (w ++ (y ∷ u))) (y ∷ u)).1
+    || (rel c n true (head-body c (smallest c x (w ++ (y ∷ u))) (x ∷ w)).1 (y ∷ u)
+        && rel c n s (head-body c (smallest c x (w ++ (y ∷ u))) (x ∷ w)).0
+            (head-body c (smallest c x (w ++ (y ∷ u))) (y ∷ u)).0)
+
+abbrev pub three : Bool → Bool → Three
+three true b = low
+three false true = high
+three false false = mid
+
+-- 語の比較
+abbrev pub compare-words : {X : Type 0} → (X → X → Three) → List X → List X → Three
+compare-words c w u = three (rel c (len w + len u) true w u) (rel c (len u + len w) true u w)
+
+-- ------------------------------------------------------------ 真偽値
+
+or-iff : {p q : Bool} {P Q : Type 0} → (p ≡ true) ↔ P → (q ≡ true) ↔ Q → ((p || q) ≡ true) ↔ (P ⊎ Q)
+or-iff {p = true} f g = (λ e. inl (f.0 refl), λ s. refl)
+or-iff {p = false} f g =
+    (λ e. inr (g.0 e), λ s. elim s [ inl a ↦ absurd (clash (f.1 a) refl) | inr b ↦ g.1 b ])
+
+and-iff :
+    {p q : Bool} {P Q : Type 0} → (p ≡ true) ↔ P → (q ≡ true) ↔ Q → ((p && q) ≡ true) ↔ (P × Q)
+and-iff {p = true} f g = (λ e. (f.0 refl, g.0 e), λ s. g.1 s.1)
+and-iff {p = false} f g = (λ e. absurd (clash e refl), λ s. absurd (clash (f.1 s.0) refl))
+
+then-iff : {A B C : Type 0} → A ↔ B → B ↔ C → A ↔ C
+then-iff f g = (λ a. g.0 (f.0 a), λ c. f.1 (g.1 c))
+
+back-iff : {A B : Type 0} → A ↔ B → B ↔ A
+back-iff f = (f.1, f.0)
+
+-- ------------------------------------------------------------ 正しさ
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (c : Λ → Λ → Three)
+    (cr : (x y : Λ) → Means (lt x y) (x ≡ y) (lt y x) (c x y)) where
+  -- w = h t、t は空か l b
+  record Parted (l : Λ) (w h b : Worm Λ) : Type 0 where
+    t : Worm Λ
+    whole : h ++ t ≡ w
+    over : Over lt l h
+    tail : Tail l t
+    is-rest : rest t ≡ b
+
+  parted : (l : Λ) (w : Worm Λ) → Above lt l w → Parted l w (head-body c l w).0 (head-body c l w).1
+  parted l [] a = record {
+    t = [];
+    whole = refl;
+    over = λ x m. elim m [ ];
+    tail = none;
+    is-rest = refl;
+  }
+  parted l (x ∷ w) a = go (c l x) (cr l x) (parted l w λ y m. a y (there m))
+    where
+      go : (z : Three)
+          → Means (lt l x) (l ≡ x) (lt x l) z
+          → Parted l w (head-body c l w).0 (head-body c l w).1
+          → Parted l (x ∷ w) (cut-off z x w (head-body c l w)).0 (cut-off z x w (head-body c l w)).1
+      go low p r = record {
+        t = r.t;
+        whole = ap (λ z. x ∷ z) r.whole;
+        over = each (lt l) p r.over;
+        tail = r.tail;
+        is-rest = r.is-rest;
+      }
+      go mid p r = record {
+        t = l ∷ w;
+        whole = ap (λ z. z ∷ w) p;
+        over = λ x m. elim m [ ];
+        tail = body w;
+        is-rest = refl;
+      }
+      go high p r = elim (a x here) [
+        | inl q ↦ absurd (L.irrefl l (L.trans l x l q p))
+        | inr e ↦ absurd (L.irrefl l (subst (λ z. lt z l) (sym e) p))
+      ]
+
+  -- 長さ:頭は短くならないことはなく、体は必ず短い。l が現れれば頭も短い
+  body-len : (l x : Λ) (w : Worm Λ) → len (head-body c l (x ∷ w)).1 ≤ len w
+  body-len l x [] = go (c l x)
+    where
+      go : (z : Three) → len (cut-off z x [] ([], [])).1 ≤ 0
+      go low = zero-le
+      go mid = zero-le
+      go high = zero-le
+  body-len l x (y ∷ w) = go (c l x) (body-len l y w)
+    where
+      go : (z : Three)
+          → len (head-body c l (y ∷ w)).1 ≤ len w
+          → len (cut-off z x (y ∷ w) (head-body c l (y ∷ w))).1 ≤ suc (len w)
+      go low r = std.Nat.le_step r
+      go mid r = le_refl (suc (len w))
+      go high r = std.Nat.le_step r
+
+  head-len : (l : Λ) (w : Worm Λ) → len (head-body c l w).0 ≤ len w
+  head-len l [] = zero-le
+  head-len l (x ∷ w) = go (c l x) (head-len l w)
+    where
+      go : (z : Three)
+          → len (head-body c l w).0 ≤ len w
+          → len (cut-off z x w (head-body c l w)).0 ≤ suc (len w)
+      go low r = suc-le-suc r
+      go mid r = zero-le
+      go high r = suc-le-suc r
+
+  head-shorter : (l : Λ) (w : Worm Λ) → l ∈ w → suc (len (head-body c l w).0) ≤ len w
+  head-shorter l [] m = elim m [ ]
+  head-shorter l (x ∷ w) m = go (c l x) (cr l x) (look m) λ k. head-shorter l w k
+    where
+      look : {l' : Λ} → l' ∈ x ∷ w → (l' ≡ x) ⊎ (l' ∈ w)
+      look here = inl refl
+      look (there m) = inr m
+
+      go : (z : Three)
+          → Means (lt l x) (l ≡ x) (lt x l) z
+          → (l ≡ x) ⊎ (l ∈ w)
+          → (l ∈ w → suc (len (head-body c l w).0) ≤ len w)
+          → suc (len (cut-off z x w (head-body c l w)).0) ≤ suc (len w)
+      go low p (inl e) r = absurd (L.irrefl l (subst (λ z. lt l z) (sym e) p))
+      go low p (inr m) r = suc-le-suc (r m)
+      go mid p m r = suc-le-suc zero-le
+      go high p (inl e) r = absurd (L.irrefl l (subst (λ z. lt z l) (sym e) p))
+      go high p (inr m) r = suc-le-suc (r m)
+
+  -- 段は、文字の下界に取ってよい
+  level : (l : Λ) (w u : Worm Λ) → Above lt l w → Above lt l u → Below lt l w u ↔ Lt L w u
+  level l w u aw au = (λ d. (l, d), λ p. go p (cmp L w u))
+    where
+      go : Lt L w u → Cmp lt w u → Below lt l w u
+      go p (less k m d) = Cut d (lower w (elim m [ inl i ↦ aw k i | inr i ↦ au k i ]))
+      go p (same d e) = absurd (lt-irrefl L u (same-lt L (e, d) p))
+      go p (more k m d) = absurd (lt-irrefl L u (lt-trans L (k, d) p))
+
+  level-eq : (l : Λ) (w u : Worm Λ) → Above lt l w → Above lt l u → BelowEq lt l w u ↔ LtEq L w u
+  level-eq l w u aw au =
+      let r = level l w u aw au in
+      (λ s. elim s [ inl d ↦ inl (r.0 d) | inr e ↦ inr e ],
+        λ s. elim s [ inl d ↦ inl (r.1 d) | inr e ↦ inr e ])
+
+  abbrev Rel : Bool → Worm Λ → Worm Λ → Type 0
+  Rel true w u = Lt L w u
+  Rel false w u = LtEq L w u
+
+  no-lt-top : (w : Worm Λ) → ¬ (Lt L w [])
+  no-lt-top w p = ⊤⊬ p.1
+
+  above-rest : (l : Λ) (h t : Worm Λ) → Above lt l (h ++ t) → Above lt l (rest t)
+  above-rest l h [] a x m = elim m [ ]
+  above-rest l h (y ∷ t) a x m = a x (in-right h (there m))
+
+  -- [FD, Thm 3.17] を、段を付けない形で
+  recur : (s : Bool) (l : Λ) (hw tw hu tu : Worm Λ)
+      → Over lt l hw
+      → Tail l tw
+      → Above lt l (hw ++ tw)
+      → Over lt l hu
+      → Tail l tu
+      → Above lt l (hu ++ tu)
+      → ¬ ((hu ++ tu) ≡ [])
+      → (LtEq L (hw ++ tw) (rest tu) ⊎ (Lt L (rest tw) (hu ++ tu) × Rel s hw hu))
+        ↔ Rel s (hw ++ tw) (hu ++ tu)
+  recur s l hw tw hu tu ow kw aw ou ku au ne =
+      let ahw : Above lt l hw = λ x m. aw x (in-left tw m) in
+      let ahu : Above lt l hu = λ x m. au x (in-left tu m) in
+      let e1 = level-eq l (hw ++ tw) (rest tu) aw (above-rest l hu tu au) in
+      let e2 = level l (rest tw) (hu ++ tu) (above-rest l hw tw aw) au in go s e1 e2 ahw ahu
+    where
+      go : (s : Bool)
+          → BelowEq lt l (hw ++ tw) (rest tu) ↔ LtEq L (hw ++ tw) (rest tu)
+          → Below lt l (rest tw) (hu ++ tu) ↔ Lt L (rest tw) (hu ++ tu)
+          → Above lt l hw
+          → Above lt l hu
+          → (LtEq L (hw ++ tw) (rest tu) ⊎ (Lt L (rest tw) (hu ++ tu) × Rel s hw hu))
+            ↔ Rel s (hw ++ tw) (hu ++ tu)
+      go true e1 e2 ahw ahu =
+          let h =
+            head-body-lt L (λ a b. to-rc) (irreflexive L) (inr refl) hw tw hu tu ow kw aw ou ku au
+              ne in
+          let e3 = level l hw hu ahw ahu in
+          let e4 = level l (hw ++ tw) (hu ++ tu) aw au in
+          (λ z. e4.0 (h.1 (elim z [ inl p ↦ inl (e1.1 p) | inr p ↦ inr (e2.1 p.0, e3.1 p.1) ])),
+            λ z. elim (h.0 (e4.1 z)) [ inl p ↦ inl (e1.0 p) | inr p ↦ inr (e2.0 p.0, e3.0 p.1) ])
+      go false e1 e2 ahw ahu =
+          let h =
+            head-body-le L (λ a b. to-rc) (irreflexive L) (inr refl) hw tw hu tu ow kw aw ou ku
+              au in
+          let e3 = level-eq l hw hu ahw ahu in
+          let e4 = level-eq l (hw ++ tw) (hu ++ tu) aw au in
+          (λ z. e4.0 (h.1 (elim z [ inl p ↦ inl (e1.1 p) | inr p ↦ inr (e2.1 p.0, e3.1 p.1) ])),
+            λ z. elim (h.0 (e4.1 z)) [ inl p ↦ inl (e1.0 p) | inr p ↦ inr (e2.0 p.0, e3.0 p.1) ])
+
+  recur' : (s : Bool) (l : Λ) (W hw bw U hu bu : Worm Λ)
+      → Parted l W hw bw
+      → Parted l U hu bu
+      → Above lt l W
+      → Above lt l U
+      → ¬ (U ≡ [])
+      → (LtEq L W bu ⊎ (Lt L bw U × Rel s hw hu)) ↔ Rel s W U
+  recur' s l W hw bw U hu bu p r aw au ne =
+      subst (λ z. (LtEq L W z ⊎ (Lt L bw U × Rel s hw hu)) ↔ Rel s W U) r.is-rest
+        (subst (λ z. (LtEq L W (rest r.t) ⊎ (Lt L z U × Rel s hw hu)) ↔ Rel s W U) p.is-rest
+          (subst (λ z. (LtEq L z (rest r.t) ⊎ (Lt L (rest p.t) U × Rel s hw hu)) ↔ Rel s z U)
+            p.whole
+            (subst
+              (λ z.
+                (LtEq L (hw ++ p.t) (rest r.t) ⊎ (Lt L (rest p.t) z × Rel s hw hu))
+                ↔ Rel s (hw ++ p.t) z)
+              r.whole
+              (recur s l hw p.t hu r.t p.over p.tail (subst (Above lt l) (sym p.whole) aw) r.over
+                r.tail (subst (Above lt l) (sym r.whole) au) λ e. ne (sym r.whole ∙ e)))))
+
+  Head : Worm Λ → Type 0
+  Head [] = Empty {0}
+  Head (x ∷ w) = Unit {0}
+
+  not-nil : (x : Λ) (w : Worm Λ) → ¬ ((x ∷ w) ≡ [])
+  unfolding Head
+  not-nil x w e = elim (subst Head e tt) [ ]
+
+  -- 手続きは正しい
+  pub rel-right :
+      (n : ℕ) (s : Bool) (w u : Worm Λ) → len w + len u ≤ n → (rel c n s w u ≡ true) ↔ Rel s w u
+  rel-right n true w [] h = (λ e. absurd (clash e refl), λ p. absurd (no-lt-top w p))
+  rel-right n false [] [] h = (λ e. inr (same-refl L []), λ p. refl)
+  rel-right n false (x ∷ w) [] h = (λ e. absurd (clash e refl),
+      λ p. elim p [ inl q ↦ absurd (no-lt-top (x ∷ w) q) | inr e ↦ absurd (⊤⊬ e.0) ])
+  rel-right n true [] (y ∷ u) h = (λ e. (y, Nec A1), λ p. refl)
+  rel-right n false [] (y ∷ u) h = (λ e. inl (y, Nec A1), λ p. refl)
+  rel-right zero s (x ∷ w) (y ∷ u) h = absurd (elim h [ ])
+  rel-right (suc n) s (x ∷ w) (y ∷ u) h =
+      let l = smallest c x (w ++ (y ∷ u)) in
+      let a = smallest-above L c cr x (w ++ (y ∷ u)) in
+      let aw : Above lt l (x ∷ w) = λ z m. a z (in-left (y ∷ u) m) in
+      let au : Above lt l (y ∷ u) = λ z m. a z (in-right (x ∷ w) m) in
+      then-iff
+        (or-iff
+          (rel-right n false (x ∷ w) (head-body c l (y ∷ u)).1 (
+            given h (
+              given (body-len l y u) (
+                lin (len w ∷ len u ∷ n ∷ [ len (head-body c l (y ∷ u)).1 ])
+                  ((((v 0 ⊕ cn 1) ⊕ v 3) ⊕ (v 2 ⊕ cn 1)) ⊕ v 1)
+                  ((v 2 ⊕ ((v 0 ⊕ cn 1) ⊕ (v 1 ⊕ cn 1))) ⊕ v 3) refl))))
+          (and-iff
+            (rel-right n true (head-body c l (x ∷ w)).1 (y ∷ u) (
+              given h (
+                given (body-len l x w) (
+                  lin (len w ∷ len u ∷ n ∷ [ len (head-body c l (x ∷ w)).1 ])
+                    (((v 3 ⊕ (v 1 ⊕ cn 1)) ⊕ (v 2 ⊕ cn 1)) ⊕ v 0)
+                    ((v 2 ⊕ ((v 0 ⊕ cn 1) ⊕ (v 1 ⊕ cn 1))) ⊕ v 3) refl))))
+            (rel-right n s (head-body c l (x ∷ w)).0 (head-body c l (y ∷ u)).0 (
+              heads-fit l n (x ∷ w) (y ∷ u) (in-split (x ∷ w) (smallest-in c x (w ++ (y ∷ u))))
+                h))))
+        (recur' s l (x ∷ w) (head-body c l (x ∷ w)).0 (head-body c l (x ∷ w)).1 (y ∷ u)
+          (head-body c l (y ∷ u)).0 (head-body c l (y ∷ u)).1 (parted l (x ∷ w) aw)
+          (parted l (y ∷ u) au) aw au (not-nil y u))
+    where
+      heads-fit : (l : Λ) (n : ℕ) (w u : Worm Λ)
+          → (l ∈ w) ⊎ (l ∈ u)
+          → len w + len u ≤ suc n
+          → len (head-body c l w).0 + len (head-body c l u).0 ≤ n
+      heads-fit l n w u (inl m) h = given h (
+          given (head-shorter l w m) (
+            given (head-len l u) (
+              lin (len w ∷ len u ∷ n ∷ len (head-body c l w).0 ∷ [ len (head-body c l u).0 ])
+                ((((v 3 ⊕ v 4) ⊕ (v 2 ⊕ cn 1)) ⊕ v 0) ⊕ v 1)
+                (((v 2 ⊕ (v 0 ⊕ v 1)) ⊕ (v 3 ⊕ cn 1)) ⊕ v 4) refl)))
+      heads-fit l n w u (inr m) h = given h (
+          given (head-len l w) (
+            given (head-shorter l u m) (
+              lin (len w ∷ len u ∷ n ∷ len (head-body c l w).0 ∷ [ len (head-body c l u).0 ])
+                ((((v 3 ⊕ v 4) ⊕ (v 2 ⊕ cn 1)) ⊕ v 0) ⊕ v 1)
+                (((v 2 ⊕ (v 0 ⊕ v 1)) ⊕ v 3) ⊕ (v 4 ⊕ cn 1)) refl)))
+
+  -- 3 通りの答えも正しい
+  pub compare-right : (w u : Worm Λ) → Right L w u (compare-words c w u)
+  compare-right w u =
+      go (rel c (len w + len u) true w u) (rel c (len u + len w) true u w)
+        (rel-right (len w + len u) true w u (le_refl (len w + len u)))
+        (rel-right (len u + len w) true u w (le_refl (len u + len w)))
+    where
+      go : (p q : Bool) → (p ≡ true) ↔ Lt L w u → (q ≡ true) ↔ Lt L u w → Right L w u (three p q)
+      go true q f g = f.0 refl
+      go false true f g = g.0 refl
+      go false false f g = elim (cmp L w u) [
+        | less k m d ↦ absurd (clash (f.1 (k, d)) refl)
+        | same d e ↦ (d, e)
+        | more k m d ↦ absurd (clash (g.1 (k, d)) refl)
+      ]

@@ -1,0 +1,522 @@
+-- 計算量のノートの §5.3:worm W を最小の文字 λ で h₀ λ h₁ λ … λ h_m と切り、左の成分のどれかより小さい成分を捨てた列 nf_λ(W)。
+--   sharpen:W はその列をつないだ worm と同値(捨てた成分は吸収される)
+--   lex-below / lex-same:worm の大小は、nf_λ の列を右の成分から辞書式に比べた大小(Lemma 5.6、[FD] の head/body の再帰は使わない)
+-- 列は左から右の順に Segs で持つ。w ◁ v は「ある k で v ⊢ k w」。
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Irrefl use irreflexive
+from wormlab.Wc.Basic use
+    Over, congr, each, in-left, in-right, in-split, lower, lt-or-le, prefix, refl⊢, suffix
+from wormlab.Wc.Compare use Cmp, Equiv, cmp, less, more, same
+from wormlab.Wc.Derivation use A2, A3, Cut, Nec, R3, WDer
+from wormlab.Wc.Syntax use Worm, here, there, ◌∈◌
+from wormlab.Wc.ToRc use to-rc
+
+-- 比較の答え:小さい・同じ・大きい
+pub data Three : Type 0 where
+  low mid high : Three
+
+-- 答えの意味
+abbrev pub Means : Type 0 → Type 0 → Type 0 → Three → Type 0
+Means A B C low = A
+Means A B C mid = B
+Means A B C high = C
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  -- 正しい答えは 1 つしかない
+  pub only : (x y : Λ) (a b : Three)
+      → Means (lt x y) (x ≡ y) (lt y x) a
+      → Means (lt x y) (x ≡ y) (lt y x) b
+      → a ≡ b
+  only x y low low p q = refl
+  only x y low mid p q = absurd (L.irrefl y (subst (λ z. lt z y) q p))
+  only x y low high p q = absurd (L.irrefl x (L.trans x y x p q))
+  only x y mid low p q = absurd (L.irrefl y (subst (λ z. lt z y) p q))
+  only x y mid mid p q = refl
+  only x y mid high p q = absurd (L.irrefl y (subst (λ z. lt y z) p q))
+  only x y high low p q = absurd (L.irrefl x (L.trans x y x q p))
+  only x y high mid p q = absurd (L.irrefl y (subst (λ z. lt y z) q p))
+  only x y high high p q = refl
+
+-- ------------------------------------------------------------ 手続き
+
+-- 1 つ以上の成分の列(左から右)
+infixr 60 ◌▹◌
+pub data Segs (E : Type 0) : Type 0 where
+  last : E → Segs E
+  ◌▹◌ : E → Segs E → Segs E
+
+abbrev pub cons-seg : {X : Type 0} → X → Segs (List X) → Segs (List X)
+cons-seg x (last h) = last (x ∷ h)
+cons-seg x (h ▹ s) = (x ∷ h) ▹ s
+
+-- 文字 l で切る。c は文字の比較
+abbrev pub put : {X : Type 0} → Three → X → Segs (List X) → Segs (List X)
+put low x s = cons-seg x s
+put mid x s = [] ▹ s
+put high x s = cons-seg x s
+
+abbrev pub cut : {X : Type 0} → (X → X → Three) → X → List X → Segs (List X)
+cut c l [] = last []
+cut c l (x ∷ w) = put (c l x) x (cut c l w)
+
+abbrev pub choose : {A : Type 0} → Three → A → A → A
+choose low a b = a
+choose mid a b = b
+choose high a b = b
+
+-- 左から見て、直前に残した成分 m より小さい成分を捨てる。q は成分の比較
+abbrev pub scan : {E : Type 0} → (E → E → Three) → E → Segs E → Segs E
+scan q m (last e) = choose (q e m) (last m) (m ▹ last e)
+scan q m (e ▹ s) = choose (q e m) (scan q m s) (m ▹ scan q e s)
+
+abbrev pub heads : {E : Type 0} → (E → E → Three) → Segs E → Segs E
+heads q (last e) = last e
+heads q (e ▹ s) = scan q e s
+
+-- つなぎ直した worm
+abbrev pub glue : {X : Type 0} → X → Segs (List X) → List X
+glue l (last h) = h
+glue l (h ▹ s) = h ++ (l ∷ glue l s)
+
+-- 右の成分から並べた列と、辞書式の比較
+abbrev pub revs : {E : Type 0} → Segs E → List E
+revs (last e) = [ e ]
+revs (e ▹ s) = revs s ++ [ e ]
+
+abbrev pub andthen : Three → Three → Three
+andthen low b = low
+andthen mid b = b
+andthen high b = high
+
+abbrev pub lex : {E : Type 0} → (E → E → Three) → List E → List E → Three
+lex q [] [] = mid
+lex q [] (f ∷ t) = low
+lex q (e ∷ s) [] = high
+lex q (e ∷ s) (f ∷ t) = andthen (q e f) (lex q s t)
+
+mod _ {E : Type 0} (q : E → E → Three) where
+  -- scan は成分を増やさない
+  pub scan-all : (P : E → Type 0) (m : E) (s : Segs E)
+      → P m
+      → ((x : E) → x ∈ revs s → P x)
+      → (x : E) → x ∈ revs (scan q m s)
+      → P x
+  scan-all P m (last e) pm ps = go (q e m)
+    where
+      go : (c : Three) (x : E) → x ∈ revs (choose c (last m) (m ▹ last e)) → P x
+      go low = each P pm λ x k. elim k [ ]
+      go mid = each P (ps e here) (each P pm λ x k. elim k [ ])
+      go high = each P (ps e here) (each P pm λ x k. elim k [ ])
+  scan-all P m (e ▹ s) pm ps =
+      go (q e m) (scan-all P m s pm λ x k. ps x (in-left [ e ] k))
+        (scan-all P e s (ps e (in-right (revs s) here)) λ x k. ps x (in-left [ e ] k))
+    where
+      put-m :
+          ((x : E) → x ∈ revs (scan q e s) → P x) → (x : E) → x ∈ revs (scan q e s) ++ [ m ] → P x
+      put-m b x k = elim (in-split (revs (scan q e s)) k) [
+        | inl i ↦ b x i
+        | inr i ↦ each P pm (λ x k. elim k [ ]) x i
+      ]
+
+      go : (c : Three)
+          → ((x : E) → x ∈ revs (scan q m s) → P x)
+          → ((x : E) → x ∈ revs (scan q e s) → P x)
+          → (x : E) → x ∈ revs (choose c (scan q m s) (m ▹ scan q e s))
+          → P x
+      go low a b = a
+      go mid a b = put-m b
+      go high a b = put-m b
+
+  pub heads-all : (P : E → Type 0) (s : Segs E)
+      → ((x : E) → x ∈ revs s → P x)
+      → (x : E) → x ∈ revs (heads q s)
+      → P x
+  heads-all P (last e) ps = ps
+  heads-all P (e ▹ s) ps =
+      scan-all P e s (ps e (in-right (revs s) here)) λ x k. ps x (in-left [ e ] k)
+
+-- ------------------------------------------------------------ worm の前順序
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  -- w ◁ v。段 k は決めない
+  abbrev pub Lt : Worm Λ → Worm Λ → Type 0
+  Lt w v = (k : Λ) × WDer lt v (k ∷ w)
+
+  abbrev pub Same : Worm Λ → Worm Λ → Type 0
+  Same w v = Equiv lt w v
+
+  abbrev pub LtEq : Worm Λ → Worm Λ → Type 0
+  LtEq w v = Lt w v ⊎ Same w v
+
+  abbrev pub Right : Worm Λ → Worm Λ → Three → Type 0
+  Right w v = Means (Lt w v) (Same w v) (Lt v w)
+
+  pub lt-irrefl : (w : Worm Λ) → ¬ (Lt w w)
+  lt-irrefl w p = irreflexive L w p.0 (to-rc p.1)
+
+  pub same-sym : {w v : Worm Λ} → Same w v → Same v w
+  same-sym e = (e.1, e.0)
+
+  pub same-trans : {u w v : Worm Λ} → Same u w → Same w v → Same u v
+  same-trans e f = (Cut f.0 e.0, Cut e.1 f.1)
+
+  pub same-refl : (w : Worm Λ) → Same w w
+  same-refl w = (refl⊢ w, refl⊢ w)
+
+  pub lt-same : {u w v : Worm Λ} → Lt u w → Same w v → Lt u v
+  lt-same p e = (p.0, Cut e.0 p.1)
+
+  pub same-lt : {u w v : Worm Λ} → Same u w → Lt w v → Lt u v
+  same-lt e p = (p.0, Cut p.1 (Nec e.0))
+
+  pub lt-trans : {u w v : Worm Λ} → Lt u w → Lt w v → Lt u v
+  lt-trans {u} {w} {v} p q = elim (lt-or-le L p.0 q.0) [
+    | inl h ↦ (p.0, Cut q.1 (Cut (A3 h) (Cut (Nec p.1) A2)))
+    | inr h ↦ (q.0, Cut q.1 (Cut (Nec p.1) (Cut (Nec (lower u h)) A2)))
+  ]
+
+  pub le-trans' : {u w v : Worm Λ} → LtEq u w → LtEq w v → LtEq u v
+  le-trans' (inl p) (inl q) = inl (lt-trans p q)
+  le-trans' (inl p) (inr f) = inl (lt-same p f)
+  le-trans' (inr e) (inl q) = inl (same-lt e q)
+  le-trans' (inr e) (inr f) = inr (same-trans e f)
+
+  pub le-lt' : {u w v : Worm Λ} → LtEq u w → Lt w v → Lt u v
+  le-lt' (inl p) q = lt-trans p q
+  le-lt' (inr e) q = same-lt e q
+
+  -- 文字がすべて l より大きい worm の間では、段を l に取れる
+  pub at-level : {l : Λ} {w v : Worm Λ} → Over lt l w → Over lt l v → Lt w v → WDer lt v (l ∷ w)
+  at-level {l} {w} {v} ow ov p = elim (cmp L w v) [
+    | less k m d ↦ Cut d (A3 (elim m [ inl i ↦ ow k i | inr i ↦ ov k i ]))
+    | same d e ↦ absurd (lt-irrefl v (same-lt (e, d) p))
+    | more k m d ↦ absurd (lt-irrefl v (lt-trans (k, d) p))
+  ]
+
+  -- つないだ worm。P に左から成分を足していく
+  mod _ (l : Λ) where
+    abbrev Big : Worm Λ → Type 0
+    Big w = Over lt l w
+
+    abbrev pub pile : Worm Λ → List (Worm Λ) → Worm Λ
+    pile P [] = P
+    pile P (e ∷ es) = pile (e ++ (l ∷ P)) es
+
+    -- a ⊢ e、a ⊢ l P から a ⊢ e l P
+    gather : {a P : Worm Λ} (e : Worm Λ)
+        → Big e
+        → WDer lt a e
+        → WDer lt a (l ∷ P)
+        → WDer lt a (e ++ (l ∷ P))
+    gather e o d f = R3 d f o
+
+    drop : (e P : Worm Λ) → Big e → WDer lt (e ++ (l ∷ P)) (l ∷ P)
+    drop e P o = suffix e P λ x m. inl (o x m)
+
+    keeps : (Q Z : Worm Λ) (es : List (Worm Λ))
+        → ((e : Worm Λ) → e ∈ es → Big e)
+        → WDer lt Q (l ∷ Z)
+        → WDer lt (pile Q es) (l ∷ Z)
+    keeps Q Z [] o d = d
+    keeps Q Z (e ∷ es) o d =
+        keeps (e ++ (l ∷ Q)) Z es (λ x m. o x (there m))
+          (Cut (drop e Q (o e here)) (Cut (Nec d) A2))
+
+    -- T が f と l Q を出し、es がどれも f より小さければ、T は l (pile Q es) を出す
+    climb : (T f Q : Worm Λ) (es : List (Worm Λ))
+        → Big f
+        → ((e : Worm Λ) → e ∈ es → Big e)
+        → ((e : Worm Λ) → e ∈ es → Lt e f)
+        → WDer lt T f
+        → WDer lt T (l ∷ Q)
+        → WDer lt T (l ∷ pile Q es)
+    climb T f Q [] bf o h a d = d
+    climb T f Q (e ∷ es) bf o h a d =
+        let s = h e here in
+        climb T f (e ++ (l ∷ Q)) es bf (λ x m. o x (there m)) (λ x m. h x (there m)) a
+          (step (cmp L e f))
+      where
+        step : Cmp lt e f → WDer lt T (l ∷ (e ++ (l ∷ Q)))
+        step (less k m c) =
+            let lk : lt l k = elim m [ inl i ↦ o e here k i | inr i ↦ bf k i ] in
+            Cut (gather (k ∷ e) (each (lt l) lk (o e here)) (Cut a c) d) (A3 lk)
+        step (same c c') = absurd (lt-irrefl f (same-lt (c', c) (h e here)))
+        step (more k m c) = absurd (lt-irrefl f (lt-trans (k, c) (h e here)))
+
+    -- 右から 1 つずつ:残りはどれもその成分以下
+    abbrev Falls : List (Worm Λ) → Type 0
+    Falls [] = Unit {0}
+    Falls (e ∷ es) = ((x : Worm Λ) → x ∈ es → LtEq x e) × Falls es
+
+    mod _ (q : Worm Λ → Worm Λ → Three) (right : (w v : Worm Λ) → Right w v (q w v)) where
+      -- 先頭が違えば、そこで決まる
+      front : (T f Q e : Worm Λ) (es fs : List (Worm Λ))
+          → Big f
+          → ((x : Worm Λ) → x ∈ e ∷ es → Big x)
+          → ((x : Worm Λ) → x ∈ fs → Big x)
+          → ((x : Worm Λ) → x ∈ es → LtEq x e)
+          → Lt e f
+          → WDer lt T f
+          → WDer lt T (l ∷ Q)
+          → Lt (pile Q es) (pile T fs)
+      front T f Q e es fs bf oe ofs fall p a d = (l,
+          keeps T (pile Q es) fs ofs
+            (climb T f Q es bf (λ x m. oe x (there m)) (λ x m. le-lt' (fall x m) p) a d))
+
+      after : (P P' : Worm Λ) (es fs : List (Worm Λ))
+          → Same P P'
+          → ((x : Worm Λ) → x ∈ es → Big x)
+          → ((x : Worm Λ) → x ∈ fs → Big x)
+          → Falls es
+          → Falls fs
+          → Right (pile P es) (pile P' fs) (lex q es fs)
+      after P P' [] [] s oe of fe ff = s
+      after P P' [] (f ∷ fs) s oe of fe ff = (l,
+          keeps (f ++ (l ∷ P')) P fs (λ x m. of x (there m))
+            (Cut (drop f P' (of f here)) (Nec s.0)))
+      after P P' (e ∷ es) [] s oe of fe ff = (l,
+          keeps (e ++ (l ∷ P)) P' es (λ x m. oe x (there m)) (Cut (drop e P (oe e here)) (Nec s.1)))
+      after P P' (e ∷ es) (f ∷ fs) s oe of fe ff = go (q e f) (right e f) λ c.
+          after (e ++ (l ∷ P)) (f ++ (l ∷ P')) es fs
+            (gather e (oe e here) (Cut (prefix f (l ∷ P')) c.0)
+                (Cut (drop f P' (of f here)) (Nec s.0)),
+              gather f (of f here) (Cut (prefix e (l ∷ P)) c.1)
+                (Cut (drop e P (oe e here)) (Nec s.1)))
+            (λ x m. oe x (there m)) (λ x m. of x (there m)) fe.1 ff.1
+        where
+          -- (e l P) は、f が e より大きければ f l P' から出る
+          up : (e f P P' : Worm Λ)
+              → Big e
+              → Big f
+              → Lt e f
+              → WDer lt P' P
+              → WDer lt (f ++ (l ∷ P')) (l ∷ (e ++ (l ∷ P)))
+          up e f P P' be bf p d =
+              climb (f ++ (l ∷ P')) f P [ e ] bf (each Big be λ x m. elim m [ ])
+                (each (λ x. Lt x f) p λ x m. elim m [ ]) (prefix f (l ∷ P'))
+                (Cut (drop f P' bf) (Nec d))
+
+          go : (c : Three)
+              → Right e f c
+              → (Same e f → Right (pile (e ++ (l ∷ P)) es) (pile (f ++ (l ∷ P')) fs) (lex q es fs))
+              → Right (pile (e ++ (l ∷ P)) es) (pile (f ++ (l ∷ P')) fs) (andthen c (lex q es fs))
+          go low p rec =
+              front (f ++ (l ∷ P')) f (e ++ (l ∷ P)) e es fs (of f here) oe (λ x m. of x (there m))
+                fe.0 p (prefix f (l ∷ P')) (up e f P P' (oe e here) (of f here) p s.0)
+          go mid c rec = rec c
+          go high p rec =
+              front (e ++ (l ∷ P)) e (f ++ (l ∷ P')) f fs es (oe e here) of (λ x m. oe x (there m))
+                ff.0 p (prefix e (l ∷ P)) (up f e P' P (of f here) (oe e here) p s.1)
+
+      -- 列(右の成分から)をつないだ worm の大小は、辞書式の大小
+      lex-right : (e f : Worm Λ) (es fs : List (Worm Λ))
+          → ((x : Worm Λ) → x ∈ e ∷ es → Big x)
+          → ((x : Worm Λ) → x ∈ f ∷ fs → Big x)
+          → Falls (e ∷ es)
+          → Falls (f ∷ fs)
+          → Right (pile e es) (pile f fs) (lex q (e ∷ es) (f ∷ fs))
+      lex-right e f es fs oe of fe ff = go (q e f) (right e f)
+        where
+          go : (c : Three) → Right e f c → Right (pile e es) (pile f fs) (andthen c (lex q es fs))
+          go low p =
+              front f f e e es fs (of f here) oe (λ x m. of x (there m)) fe.0 p (refl⊢ f)
+                (at-level (oe e here) (of f here) p)
+          go mid c = after e f es fs c (λ x m. oe x (there m)) (λ x m. of x (there m)) fe.1 ff.1
+          go high p =
+              front e e f f fs es (oe e here) of (λ x m. oe x (there m)) ff.0 p (refl⊢ e)
+                (at-level (of f here) (oe e here) p)
+
+    pub both-sides : {e f P Q : Worm Λ}
+        → Big e
+        → Big f
+        → Same e f
+        → Same P Q
+        → Same (e ++ (l ∷ P)) (f ++ (l ∷ Q))
+    both-sides {e} {f} {P} {Q} oe of c s =
+        (gather e oe (Cut (prefix f (l ∷ Q)) c.0) (Cut (drop f Q of) (Nec s.0)),
+          gather f of (Cut (prefix e (l ∷ P)) c.1) (Cut (drop e P oe) (Nec s.1)))
+
+    -- ------------------------------------------------------ 列と worm
+
+    pile-snoc :
+        (P : Worm Λ) (es : List (Worm Λ)) (h : Worm Λ) → pile P (es ++ [ h ]) ≡ h ++ (l ∷ pile P es)
+    pile-snoc P [] h = refl
+    pile-snoc P (e ∷ es) h = pile-snoc (e ++ (l ∷ P)) es h
+
+    glue-pile : (s : Segs (Worm Λ))
+        → (e : Worm Λ) × (es : List (Worm Λ)) × (revs s ≡ e ∷ es) × (glue l s ≡ pile e es)
+    glue-pile (last h) = (h, [], refl, refl)
+    glue-pile (h ▹ s) =
+        let r = glue-pile s in
+        (r.0, r.1 ++ [ h ], ap (λ z. z ++ [ h ]) r.2,
+          ap (λ z. h ++ (l ∷ z)) r.3 ∙ sym (pile-snoc r.0 r.1 h))
+
+    -- つないだ worm は、列だけで決まる
+    abbrev pub piled : List (Worm Λ) → Worm Λ
+    piled [] = []
+    piled (e ∷ es) = pile e es
+
+    pub glue-piled : (s : Segs (Worm Λ)) → glue l s ≡ piled (revs s)
+    glue-piled s = let r = glue-pile s in r.3 ∙ ap piled (sym r.2)
+
+    -- 左から右へ、どれも前の成分以上
+    abbrev pub Rises : Segs (Worm Λ) → Type 0
+    Rises (last e) = Unit {0}
+    Rises (e ▹ s) = ((x : Worm Λ) → x ∈ revs s → LtEq e x) × Rises s
+
+    falls-snoc : (es : List (Worm Λ)) (h : Worm Λ)
+        → ((x : Worm Λ) → x ∈ es → LtEq h x)
+        → Falls es
+        → Falls (es ++ [ h ])
+    falls-snoc [] h a f = (λ x m. elim m [ ], tt)
+    falls-snoc (e ∷ es) h a f = (λ x m. elim (in-split es m) [ inl k ↦ f.0 x k | inr k ↦ only x k ],
+        falls-snoc es h (λ x m. a x (there m)) f.1)
+      where
+        only : (x : Worm Λ) → x ∈ [ h ] → LtEq x e
+        only _ here = a e here
+        only x (there m) = elim m [ ]
+
+    falls : (s : Segs (Worm Λ)) → Rises s → Falls (revs s)
+    falls (last e) r = (λ x m. elim m [ ], tt)
+    falls (e ▹ s) r = falls-snoc (revs s) e r.0 (falls s r.1)
+
+    abbrev pub AllBig : Segs (Worm Λ) → Type 0
+    AllBig s = (x : Worm Λ) → x ∈ revs s → Over lt l x
+
+    mod _ (q : Worm Λ → Worm Λ → Three) (right : (w v : Worm Λ) → Right w v (q w v)) where
+      -- Lemma 5.6:成分が小さくならない列をつないだ worm の大小
+      pub segs-right : (s t : Segs (Worm Λ))
+          → AllBig s
+          → AllBig t
+          → Rises s
+          → Rises t
+          → Right (glue l s) (glue l t) (lex q (revs s) (revs t))
+      segs-right s t bs bt rs rt =
+          let a = glue-pile s in
+          let b = glue-pile t in
+          subst (λ z. Right z (glue l t) (lex q (revs s) (revs t))) (sym a.3)
+            (subst (λ z. Right (pile a.0 a.1) z (lex q (revs s) (revs t))) (sym b.3)
+              (subst (λ z. Right (pile a.0 a.1) (pile b.0 b.1) (lex q z (revs t))) (sym a.2)
+                (subst (λ z. Right (pile a.0 a.1) (pile b.0 b.1) (lex q (a.0 ∷ a.1) z)) (sym b.2)
+                  (lex-right q right a.0 b.0 a.1 b.1 (λ x m. bs x (subst (λ z. x ∈ z) (sym a.2) m))
+                    (λ x m. bt x (subst (λ z. x ∈ z) (sym b.2) m)) (subst Falls a.2 (falls s rs))
+                    (subst Falls b.2 (falls t rt))))))
+
+      above : (e m : Worm Λ) (c : Three) → Right e m c → (c ≡ low) ⊎ LtEq m e
+      above e m low p = inl refl
+      above e m mid p = inr (inr (same-sym p))
+      above e m high p = inr (inl p)
+
+      -- 残る成分はどれも m 以上で、右へ行くほど小さくならない
+      scan-above : (m : Worm Λ) (s : Segs (Worm Λ)) (x : Worm Λ) → x ∈ revs (scan q m s) → LtEq m x
+      scan-above m (last e) = go (q e m) (right e m)
+        where
+          go : (c : Three)
+              → Right e m c
+              → (x : Worm Λ) → x ∈ revs (choose c (last m) (m ▹ last e))
+              → LtEq m x
+          go low p = each (LtEq m) (inr (same-refl m)) λ x k. elim k [ ]
+          go mid p =
+              each (LtEq m) (inr (same-sym p)) (each (LtEq m) (inr (same-refl m)) λ x k. elim k [ ])
+          go high p = each (LtEq m) (inl p) (each (LtEq m) (inr (same-refl m)) λ x k. elim k [ ])
+      scan-above m (e ▹ s) = go (q e m) (right e m) (scan-above m s) (scan-above e s)
+        where
+          put-m :
+              LtEq m e
+              → ((x : Worm Λ) → x ∈ revs (scan q e s) → LtEq e x)
+              → (x : Worm Λ) → x ∈ revs (scan q e s) ++ [ m ]
+              → LtEq m x
+          put-m h b x k = elim (in-split (revs (scan q e s)) k) [
+            | inl i ↦ le-trans' h (b x i)
+            | inr i ↦ each (LtEq m) (inr (same-refl m)) (λ x k. elim k [ ]) x i
+          ]
+
+          go : (c : Three)
+              → Right e m c
+              → ((x : Worm Λ) → x ∈ revs (scan q m s) → LtEq m x)
+              → ((x : Worm Λ) → x ∈ revs (scan q e s) → LtEq e x)
+              → (x : Worm Λ) → x ∈ revs (choose c (scan q m s) (m ▹ scan q e s))
+              → LtEq m x
+          go low p a b = a
+          go mid p a b = put-m (inr (same-sym p)) b
+          go high p a b = put-m (inl p) b
+
+      scan-rises : (m : Worm Λ) (s : Segs (Worm Λ)) → Rises (scan q m s)
+      scan-rises m (last e) = go (q e m) (right e m)
+        where
+          go : (c : Three) → Right e m c → Rises (choose c (last m) (m ▹ last e))
+          go low p = tt
+          go mid p = (each (LtEq m) (inr (same-sym p)) λ x k. elim k [ ], tt)
+          go high p = (each (LtEq m) (inl p) λ x k. elim k [ ], tt)
+      scan-rises m (e ▹ s) = go (q e m) (right e m) (scan-rises m s) (scan-rises e s)
+        where
+          go : (c : Three)
+              → Right e m c
+              → Rises (scan q m s)
+              → Rises (scan q e s)
+              → Rises (choose c (scan q m s) (m ▹ scan q e s))
+          go low p a b = a
+          go mid p a b = (λ x k. le-trans' (inr (same-sym p)) (scan-above e s x k), b)
+          go high p a b = (λ x k. le-trans' (inl p) (scan-above e s x k), b)
+
+      pub heads-rises : (s : Segs (Worm Λ)) → Rises (heads q s)
+      heads-rises (last e) = tt
+      heads-rises (e ▹ s) = scan-rises e s
+
+      -- 左の成分より小さい成分は吸収される
+      absorb-1 : (m e : Worm Λ) → Big m → Big e → Lt e m → Same m (m ++ (l ∷ e))
+      absorb-1 m e bm be p = (prefix m (l ∷ e), gather m bm (refl⊢ m) (at-level be bm p))
+
+      absorb-2 : (m e P : Worm Λ)
+          → Big m
+          → Big e
+          → Lt e m
+          → Same (m ++ (l ∷ P)) (m ++ (l ∷ (e ++ (l ∷ P))))
+      absorb-2 m e P bm be p =
+          (gather m bm (prefix m (l ∷ (e ++ (l ∷ P))))
+              (Cut (drop m (e ++ (l ∷ P)) bm) (Cut (Nec (drop e P be)) A2)),
+            gather m bm (prefix m (l ∷ P)) (
+              climb (m ++ (l ∷ P)) m P [ e ] bm (each Big be λ x m. elim m [ ])
+                (each (λ x. Lt x m) p λ x m. elim m [ ]) (prefix m (l ∷ P)) (drop m P bm)))
+
+      pub under : (m : Worm Λ) {P P' : Worm Λ} → Same P P' → Same (m ++ (l ∷ P)) (m ++ (l ∷ P'))
+      under m s = (congr m (Nec s.0), congr m (Nec s.1))
+
+      scan-same : (m : Worm Λ) (s : Segs (Worm Λ))
+          → Big m
+          → AllBig s
+          → Same (glue l (scan q m s)) (m ++ (l ∷ glue l s))
+      scan-same m (last e) bm bs = go (q e m) (right e m)
+        where
+          go : (c : Three)
+              → Right e m c
+              → Same (glue l (choose c (last m) (m ▹ last e))) (m ++ (l ∷ e))
+          go low p = absorb-1 m e bm (bs e here) p
+          go mid p = same-refl (m ++ (l ∷ e))
+          go high p = same-refl (m ++ (l ∷ e))
+      scan-same m (e ▹ s) bm bs =
+          go (q e m) (right e m) (scan-same m s bm λ x k. bs x (in-left [ e ] k))
+            (scan-same e s be λ x k. bs x (in-left [ e ] k))
+        where
+          be : Big e
+          be = bs e (in-right (revs s) here)
+
+          go : (c : Three)
+              → Right e m c
+              → Same (glue l (scan q m s)) (m ++ (l ∷ glue l s))
+              → Same (glue l (scan q e s)) (e ++ (l ∷ glue l s))
+              → Same
+                  (glue l (choose c (scan q m s) (m ▹ scan q e s)))
+                  (m ++ (l ∷ (e ++ (l ∷ glue l s))))
+          go low p a b = same-trans a (absorb-2 m e (glue l s) bm be p)
+          go mid p a b = under m b
+          go high p a b = under m b
+
+      -- 捨てた成分は吸収される
+      pub heads-same : (s : Segs (Worm Λ)) → AllBig s → Same (glue l (heads q s)) (glue l s)
+      heads-same (last e) bs = same-refl e
+      heads-same (e ▹ s) bs =
+          scan-same e s (bs e (in-right (revs s) here)) λ x k. bs x (in-left [ e ] k)

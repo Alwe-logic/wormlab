@@ -8,4 +8,9 @@ pub mod Decide
 pub mod Decb
 pub mod Size
 pub mod Bound
+pub mod Heads
+pub mod Bnf
+pub mod Rel
+pub mod Natural
+pub mod Rank
 pub mod Theorems
