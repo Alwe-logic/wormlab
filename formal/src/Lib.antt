@@ -2,6 +2,7 @@
 pub mod Cert
 pub mod Bits
 pub mod Order
+pub mod Lin
 pub mod Rc
 pub mod Bwc
 pub mod Wc

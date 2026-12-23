@@ -1,0 +1,201 @@
+-- RC の導出の大きさ(仕様)。計算量のノートの §2 と同じ数え方で、導出は木。
+--   size a   :式の記号の数(⊤・変数・∧・⟨n⟩ の出現の数)
+--   steps π  :π の節の数
+--   symbols π:π に現れるシーケントの記号の数の合計
+-- ほかに、組み立ての道具:歩数の上界 n と、現れる式の大きさの上界 M を持ち運ぶ導出 Sz
+from std.Nat use
+    add-le-add, add_comm, le-add_left, le-add_right, le_refl, le_step, le_trans, suc, suc-le-suc,
+    suc-mul, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use subst, sym, ◌∙◌
+from wormlab.Rc.Derivation use Cut, Der, Four, Id, J, Mono, Nec, Top, ∧E1, ∧E2, ∧I
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+
+abbrev pub size : {Λ : Type 0} → Spf Λ → ℕ
+size ⊤ = 1
+size (atom p) = 1
+size (a ⋏ b) = suc (size a + size b)
+size (⟨ k ⟩ a) = suc (size a)
+
+abbrev pub steps : {Λ : Type 0} {lt : Λ → Λ → Type 0} {a b : Spf Λ} → Der lt a b → ℕ
+steps Id = 1
+steps Top = 1
+steps ∧E1 = 1
+steps ∧E2 = 1
+steps (∧I d e) = suc (steps d + steps e)
+steps (Cut d e) = suc (steps d + steps e)
+steps (Nec d) = suc (steps d)
+steps Four = 1
+steps (Mono p) = 1
+steps (J p) = 1
+
+abbrev pub symbols : {Λ : Type 0} {lt : Λ → Λ → Type 0} {a b : Spf Λ} → Der lt a b → ℕ
+symbols {a} {b} Id = size a + size b
+symbols {a} {b} Top = size a + size b
+symbols {a} {b} ∧E1 = size a + size b
+symbols {a} {b} ∧E2 = size a + size b
+symbols {a} {b} (∧I d e) = (size a + size b) + (symbols d + symbols e)
+symbols {a} {b} (Cut d e) = (size a + size b) + (symbols d + symbols e)
+symbols {a} {b} (Nec d) = (size a + size b) + symbols d
+symbols {a} {b} Four = size a + size b
+symbols {a} {b} (Mono p) = size a + size b
+symbols {a} {b} (J p) = size a + size b
+
+-- 現れる式の大きさがすべて M 以下
+abbrev Row : {Λ : Type 0} → ℕ → Spf Λ → Spf Λ → Type 0
+Row M a b = (size a ≤ M) × (size b ≤ M)
+
+abbrev pub Fit : {Λ : Type 0} {lt : Λ → Λ → Type 0} (M : ℕ) {a b : Spf Λ} → Der lt a b → Type 0
+Fit M {a} {b} Id = Row M a b
+Fit M {a} {b} Top = Row M a b
+Fit M {a} {b} ∧E1 = Row M a b
+Fit M {a} {b} ∧E2 = Row M a b
+Fit M {a} {b} (∧I d e) = Row M a b × (Fit M d × Fit M e)
+Fit M {a} {b} (Cut d e) = Row M a b × (Fit M d × Fit M e)
+Fit M {a} {b} (Nec d) = Row M a b × Fit M d
+Fit M {a} {b} Four = Row M a b
+Fit M {a} {b} (Mono p) = Row M a b
+Fit M {a} {b} (J p) = Row M a b
+
+ends :
+    {Λ : Type 0} {lt : Λ → Λ → Type 0} {M : ℕ} {a b : Spf Λ} (d : Der lt a b) → Fit M d → Row M a b
+ends Id f = f
+ends Top f = f
+ends ∧E1 f = f
+ends ∧E2 f = f
+ends (∧I d e) f = f.0
+ends (Cut d e) f = f.0
+ends (Nec d) f = f.0
+ends Four f = f
+ends (Mono p) f = f
+ends (J p) f = f
+
+pub fit-mono : {Λ : Type 0} {lt : Λ → Λ → Type 0} {M N : ℕ} {a b : Spf Λ}
+    → M ≤ N
+    → (d : Der lt a b) → Fit M d
+    → Fit N d
+fit-mono p Id f = (le_trans f.0 p, le_trans f.1 p)
+fit-mono p Top f = (le_trans f.0 p, le_trans f.1 p)
+fit-mono p ∧E1 f = (le_trans f.0 p, le_trans f.1 p)
+fit-mono p ∧E2 f = (le_trans f.0 p, le_trans f.1 p)
+fit-mono p (∧I d e) f =
+    ((le_trans f.0.0 p, le_trans f.0.1 p), (fit-mono p d f.1.0, fit-mono p e f.1.1))
+fit-mono p (Cut d e) f =
+    ((le_trans f.0.0 p, le_trans f.0.1 p), (fit-mono p d f.1.0, fit-mono p e f.1.1))
+fit-mono p (Nec d) f = ((le_trans f.0.0 p, le_trans f.0.1 p), fit-mono p d f.1)
+fit-mono p Four f = (le_trans f.0 p, le_trans f.1 p)
+fit-mono p (Mono q) f = (le_trans f.0 p, le_trans f.1 p)
+fit-mono p (J q) f = (le_trans f.0 p, le_trans f.1 p)
+
+-- ---------------------------------------------------------------- 記号の数 ≤ 歩数 × 2M
+
+leaf : (M : ℕ) {Λ : Type 0} (a b : Spf Λ) → Row M a b → size a + size b ≤ 1 * (M + M)
+leaf M a b p = subst (λ t. size a + size b ≤ t) (sym (std.Nat.one-mul (M + M))) (add-le-add p.0 p.1)
+
+node : (B w s k : ℕ) → w ≤ B → s ≤ k * B → w + s ≤ suc k * B
+node B w s k p q = subst (λ t. w + s ≤ t) (add_comm B (k * B) ∙ sym (suc-mul k B)) (add-le-add p q)
+
+two : (B j k s t : ℕ) → s ≤ j * B → t ≤ k * B → s + t ≤ (j + k) * B
+two B j k s t p q = subst (λ u. s + t ≤ u) (sym (std.Nat.add-mul j k B)) (add-le-add p q)
+
+pub symbols-bound : {Λ : Type 0} {lt : Λ → Λ → Type 0} {M : ℕ} {a b : Spf Λ} (d : Der lt a b)
+    → Fit M d
+    → symbols d ≤ steps d * (M + M)
+symbols-bound {M} {a} {b} Id f = leaf M a b f
+symbols-bound {M} {a} {b} Top f = leaf M a b f
+symbols-bound {M} {a} {b} ∧E1 f = leaf M a b f
+symbols-bound {M} {a} {b} ∧E2 f = leaf M a b f
+symbols-bound {M} {a} {b} (∧I d e) f =
+    node (M + M) (size a + size b) _ (steps d + steps e) (add-le-add f.0.0 f.0.1)
+      (two (M + M) (steps d) (steps e) _ _ (symbols-bound d f.1.0) (symbols-bound e f.1.1))
+symbols-bound {M} {a} {b} (Cut d e) f =
+    node (M + M) (size a + size b) _ (steps d + steps e) (add-le-add f.0.0 f.0.1)
+      (two (M + M) (steps d) (steps e) _ _ (symbols-bound d f.1.0) (symbols-bound e f.1.1))
+symbols-bound {M} {a} {b} (Nec d) f =
+    node (M + M) (size a + size b) _ (steps d) (add-le-add f.0.0 f.0.1) (symbols-bound d f.1)
+symbols-bound {M} {a} {b} Four f = leaf M a b f
+symbols-bound {M} {a} {b} (Mono p) f = leaf M a b f
+symbols-bound {M} {a} {b} (J p) f = leaf M a b f
+
+-- ---------------------------------------------------------------- 組み立ての道具
+
+-- n 歩以下で、大きさ M 以下の式だけを使う導出
+pub record Sz {Λ : Type 0} (lt : Λ → Λ → Type 0) (M n : ℕ) (a b : Spf Λ) : Type 0 where
+  pub tree : Der lt a b
+  pub count : steps tree ≤ n
+  pub fits : Fit M tree
+
+pub down : {m n : ℕ} → suc m ≤ n → m ≤ n
+down p = le_trans (le_step (le_refl _)) p
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} {M : ℕ} where
+  pub lhs : {n : ℕ} {a b : Spf Λ} → Sz lt M n a b → size a ≤ M
+  lhs d = (ends d.tree d.fits).0
+
+  pub rhs : {n : ℕ} {a b : Spf Λ} → Sz lt M n a b → size b ≤ M
+  rhs d = (ends d.tree d.fits).1
+
+  pub more : {m n : ℕ} {a b : Spf Λ} → m ≤ n → Sz lt M m a b → Sz lt M n a b
+  more p d = record { tree = d.tree; count = le_trans d.count p; fits = d.fits }
+
+  pub id! : {a : Spf Λ} → size a ≤ M → Sz lt M 1 a a
+  id! p = record { tree = Id; count = le_refl 1; fits = (p, p) }
+
+  pub top! : {a : Spf Λ} → size a ≤ M → 1 ≤ M → Sz lt M 1 a ⊤
+  top! p q = record { tree = Top; count = le_refl 1; fits = (p, q) }
+
+  pub fst! : {a b : Spf Λ} → size (a ⋏ b) ≤ M → Sz lt M 1 (a ⋏ b) a
+  fst! {a} {b} p = record {
+    tree = ∧E1;
+    count = le_refl 1;
+    fits = (p, le_trans (le-add_right (size a) (size b)) (down p));
+  }
+
+  pub snd! : {a b : Spf Λ} → size (a ⋏ b) ≤ M → Sz lt M 1 (a ⋏ b) b
+  snd! {a} {b} p = record {
+    tree = ∧E2;
+    count = le_refl 1;
+    fits = (p, le_trans (le-add_left (size b) (size a)) (down p));
+  }
+
+  pub pair! : {m n : ℕ} {a b c : Spf Λ}
+      → size (b ⋏ c) ≤ M
+      → Sz lt M m a b
+      → Sz lt M n a c
+      → Sz lt M (suc (m + n)) a (b ⋏ c)
+  pair! p d e = record {
+    tree = ∧I d.tree e.tree;
+    count = suc-le-suc (add-le-add d.count e.count);
+    fits = ((lhs d, p), (d.fits, e.fits));
+  }
+
+  pub cut! : {m n : ℕ} {a b c : Spf Λ} → Sz lt M m a b → Sz lt M n b c → Sz lt M (suc (m + n)) a c
+  cut! d e = record {
+    tree = Cut d.tree e.tree;
+    count = suc-le-suc (add-le-add d.count e.count);
+    fits = ((lhs d, rhs e), (d.fits, e.fits));
+  }
+
+  pub nec! : {n : ℕ} {k : Λ} {a b : Spf Λ}
+      → suc (size a) ≤ M
+      → suc (size b) ≤ M
+      → Sz lt M n a b
+      → Sz lt M (suc n) (⟨ k ⟩ a) (⟨ k ⟩ b)
+  nec! p q d = record { tree = Nec d.tree; count = suc-le-suc d.count; fits = ((p, q), d.fits) }
+
+  pub four! : {k : Λ} {a : Spf Λ} → suc (suc (size a)) ≤ M → Sz lt M 1 (⟨ k ⟩ ⟨ k ⟩ a) (⟨ k ⟩ a)
+  four! p = record { tree = Four; count = le_refl 1; fits = (p, down p) }
+
+  pub mono! : {m k : Λ} {a : Spf Λ} → lt m k → suc (size a) ≤ M → Sz lt M 1 (⟨ k ⟩ a) (⟨ m ⟩ a)
+  mono! h p = record { tree = Mono h; count = le_refl 1; fits = (p, p) }
+
+  pub j! : {m k : Λ} {a b : Spf Λ}
+      → lt m k
+      → size (⟨ k ⟩ a ⋏ ⟨ m ⟩ b) ≤ M
+      → Sz lt M 1 (⟨ k ⟩ a ⋏ ⟨ m ⟩ b) (⟨ k ⟩ (a ⋏ ⟨ m ⟩ b))
+  j! {a} {b} h p = record {
+    tree = J h;
+    count = le_refl 1;
+    fits = (p,
+        le_trans
+          (std.Nat.le_of_eq (sym (std.Path.ap suc (std.Nat.suc-add (size a) (suc (size b)))))) p);
+  }

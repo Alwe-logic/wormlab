@@ -20,7 +20,7 @@ cargo run --release -q -p wormlab-core --example decide_antt -- gen/src "$((2 * 
 "$ANTT/target/release/antt" check src 2>&1 | grep "checked together"
 # 主定理が使う公理（none のはず）。遅いカーネルで検査される
 for t in Rc.Kripke.sound Rc.Check.sound Rc.Model.unprovable Rc.Complete.decide Rc.Complete.complete-finite Rc.Decide.holds-correct \
-  Rc.Irrefl.irreflexive Wc.Check.sound Wc.Theorems.trichotomy Wc.Theorems.wc-iff-rc Wc.Theorems.decide-worm Wc.Theorems.decb-correct Wc.Bound.short-proof Wc.Bound.cubic-steps \
+  Rc.Irrefl.irreflexive Rc.Bound.short-proof Rc.Bound.cubic-steps Wc.Check.sound Wc.Theorems.trichotomy Wc.Theorems.wc-iff-rc Wc.Theorems.decide-worm Wc.Theorems.decb-correct Wc.Bound.short-proof Wc.Bound.cubic-steps \
   Wc.Decide.head-body-lt Wc.Decide.head-body-le Bwc.Check.sound \
   Bc.Final.A1-only Bc.Final.A1-fixed Bc.Final.A1-coinduction Bc.Final.A1-induction Bc.Final.A2 Bc.Final.A2-signature Bc.Final.A3 Bc.Final.A3-stage \
   Bc.Final.A4 Bc.Final.A4-all Bc.Final.B-irreflexive Bc.Final.B-trichotomy Bc.Final.B-incomparable Bc.Final.B-order Bc.Final.B-equivalence \
