@@ -1,0 +1,176 @@
+-- 比較(Rel)と標準形(Bnf)の手続きは、文字の比較の答えだけで決まる:文字を f で写しても、答えは変わらない。
+-- 括弧語では、文字の比較が「類の順序」の比較になっていることだけが分かるので、これで類の worm の定理に移す。
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Nat use suc, zero, ℕ, ◌+◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Wc.Bnf use bnf, mapS, smallest
+from wormlab.Wc.Heads use
+    Segs, Three, choose, cons-seg, cut, glue, heads, high, last, low, mid, put, scan, ◌▹◌
+from wormlab.Wc.Rel use compare-words, cut-off, head-body, rel, three
+from wormlab.Wc.Size use len
+
+pub map-app : {X Y : Type 0} (f : X → Y) (w u : List X) → map f (w ++ u) ≡ map f w ++ map f u
+map-app f [] u = refl
+map-app f (x ∷ w) u = ap (λ z. f x ∷ z) (map-app f w u)
+
+pub map-len : {X Y : Type 0} (f : X → Y) (w : List X) → len (map f w) ≡ len w
+map-len f [] = refl
+map-len f (x ∷ w) = ap suc (map-len f w)
+
+mod _ {X Y : Type 0} (f : X → Y) (c : X → X → Three) (c' : Y → Y → Three)
+    (e : (x y : X) → c x y ≡ c' (f x) (f y)) where
+  smallest-nat : (x : X) (w : List X) → f (smallest c x w) ≡ smallest c' (f x) (map f w)
+  smallest-nat x [] = refl
+  smallest-nat x (y ∷ w) =
+      smallest-nat (choose (c y x) y x) w
+      ∙ ap (λ z. smallest c' z (map f w)) (pick (c y x) ∙ ap (λ z. choose z (f y) (f x)) (e y x))
+    where
+      pick : (a : Three) → f (choose a y x) ≡ choose a (f y) (f x)
+      pick low = refl
+      pick mid = refl
+      pick high = refl
+
+  -- ---------------------------------------------------------- 比較
+
+  hb-nat : (l : X) (w : List X)
+      → (map f (head-body c l w).0 ≡ (head-body c' (f l) (map f w)).0)
+        × (map f (head-body c l w).1 ≡ (head-body c' (f l) (map f w)).1)
+  hb-nat l [] = (refl, refl)
+  hb-nat l (x ∷ w) = go (c l x) (c' (f l) (f x)) (e l x) (hb-nat l w)
+    where
+      same : (a : Three)
+          → (map f (head-body c l w).0 ≡ (head-body c' (f l) (map f w)).0)
+            × (map f (head-body c l w).1 ≡ (head-body c' (f l) (map f w)).1)
+          → (map f (cut-off a x w (head-body c l w)).0
+              ≡ (cut-off a (f x) (map f w) (head-body c' (f l) (map f w))).0)
+            × (map f (cut-off a x w (head-body c l w)).1
+                ≡ (cut-off a (f x) (map f w) (head-body c' (f l) (map f w))).1)
+      same low r = (ap (λ z. f x ∷ z) r.0, r.1)
+      same mid r = (refl, refl)
+      same high r = (ap (λ z. f x ∷ z) r.0, r.1)
+
+      go : (a b : Three)
+          → a ≡ b
+          → (map f (head-body c l w).0 ≡ (head-body c' (f l) (map f w)).0)
+            × (map f (head-body c l w).1 ≡ (head-body c' (f l) (map f w)).1)
+          → (map f (cut-off a x w (head-body c l w)).0
+              ≡ (cut-off b (f x) (map f w) (head-body c' (f l) (map f w))).0)
+            × (map f (cut-off a x w (head-body c l w)).1
+                ≡ (cut-off b (f x) (map f w) (head-body c' (f l) (map f w))).1)
+      go a b p r =
+          subst
+            (λ b.
+              (map f (cut-off a x w (head-body c l w)).0
+                ≡ (cut-off b (f x) (map f w) (head-body c' (f l) (map f w))).0)
+              × (map f (cut-off a x w (head-body c l w)).1
+                  ≡ (cut-off b (f x) (map f w) (head-body c' (f l) (map f w))).1))
+            p (same a r)
+
+  pub rel-nat : (n : ℕ) (s : Bool) (w u : List X) → rel c n s w u ≡ rel c' n s (map f w) (map f u)
+  rel-nat n true w [] = refl
+  rel-nat n false [] [] = refl
+  rel-nat n false (x ∷ w) [] = refl
+  rel-nat n true [] (y ∷ u) = refl
+  rel-nat n false [] (y ∷ u) = refl
+  rel-nat zero s (x ∷ w) (y ∷ u) = refl
+  rel-nat (suc n) s (x ∷ w) (y ∷ u) =
+      let l = smallest c x (w ++ (y ∷ u)) in
+      let l' = smallest c' (f x) (map f w ++ (f y ∷ map f u)) in
+      let el : f l ≡ l' =
+        smallest-nat x (w ++ (y ∷ u)) ∙ ap (smallest c' (f x)) (map-app f w (y ∷ u)) in
+      let hw = hb-nat l (x ∷ w) in
+      let hu = hb-nat l (y ∷ u) in
+      let W = f x ∷ map f w in
+      let U = f y ∷ map f u in
+      ap₂ (λ p q. p || q)
+        (rel-nat n false (x ∷ w) (head-body c l (y ∷ u)).1
+          ∙ ap (rel c' n false W) (hu.1 ∙ ap (λ z. (head-body c' z U).1) el))
+        (ap₂ (λ p q. p && q)
+          (rel-nat n true (head-body c l (x ∷ w)).1 (y ∷ u)
+            ∙ ap (λ z. rel c' n true z U) (hw.1 ∙ ap (λ z. (head-body c' z W).1) el))
+          (rel-nat n s (head-body c l (x ∷ w)).0 (head-body c l (y ∷ u)).0
+            ∙ ap₂ (rel c' n s) (hw.0 ∙ ap (λ z. (head-body c' z W).0) el)
+                (hu.0 ∙ ap (λ z. (head-body c' z U).0) el)))
+
+  pub compare-nat : (w u : List X) → compare-words c w u ≡ compare-words c' (map f w) (map f u)
+  compare-nat w u =
+      ap₂ three
+        (rel-nat (len w + len u) true w u
+          ∙ ap (λ n. rel c' n true (map f w) (map f u))
+              (sym (ap₂ (λ a b. a + b) (map-len f w) (map-len f u))))
+        (rel-nat (len u + len w) true u w
+          ∙ ap (λ n. rel c' n true (map f u) (map f w))
+              (sym (ap₂ (λ a b. a + b) (map-len f u) (map-len f w))))
+
+  -- ---------------------------------------------------------- 標準形
+
+  cut-nat : (l : X) (w : List X) → mapS (map f) (cut c l w) ≡ cut c' (f l) (map f w)
+  cut-nat l [] = refl
+  cut-nat l (x ∷ w) = same (c l x) (cut c l w) ∙ ap₂ (λ a s. put a (f x) s) (e l x) (cut-nat l w)
+    where
+      push : (s : Segs (List X)) → mapS (map f) (cons-seg x s) ≡ cons-seg (f x) (mapS (map f) s)
+      push (last h) = refl
+      push (h ▹ s) = refl
+
+      same :
+          (a : Three) (s : Segs (List X)) → mapS (map f) (put a x s) ≡ put a (f x) (mapS (map f) s)
+      same low s = push s
+      same mid s = refl
+      same high s = push s
+
+glue-nat : {X Y : Type 0} (f : X → Y) (l : X) (s : Segs (List X))
+    → map f (glue l s) ≡ glue (f l) (mapS (map f) s)
+glue-nat f l (last h) = refl
+glue-nat f l (h ▹ s) = map-app f h (l ∷ glue l s) ∙ ap (λ z. map f h ++ (f l ∷ z)) (glue-nat f l s)
+
+mod _ {E F : Type 0} (g : E → F) (q : E → E → Three) (q' : F → F → Three)
+    (e : (x y : E) → q x y ≡ q' (g x) (g y)) where
+  pub scan-nat : (m : E) (s : Segs E) → mapS g (scan q m s) ≡ scan q' (g m) (mapS g s)
+  scan-nat m (last x) = pick (q x m) ∙ ap (λ a. choose a (last (g m)) (g m ▹ last (g x))) (e x m)
+    where
+      pick : (a : Three)
+          → mapS g (choose a (last m) (m ▹ last x)) ≡ choose a (last (g m)) (g m ▹ last (g x))
+      pick low = refl
+      pick mid = refl
+      pick high = refl
+  scan-nat m (x ▹ s) =
+      pick (q x m) (scan-nat m s) (scan-nat x s)
+      ∙ ap (λ a. choose a (scan q' (g m) (mapS g s)) (g m ▹ scan q' (g x) (mapS g s))) (e x m)
+    where
+      pick : (a : Three)
+          → mapS g (scan q m s) ≡ scan q' (g m) (mapS g s)
+          → mapS g (scan q x s) ≡ scan q' (g x) (mapS g s)
+          → mapS g (choose a (scan q m s) (m ▹ scan q x s))
+            ≡ choose a (scan q' (g m) (mapS g s)) (g m ▹ scan q' (g x) (mapS g s))
+      pick low i j = i
+      pick mid i j = ap (λ z. g m ▹ z) j
+      pick high i j = ap (λ z. g m ▹ z) j
+
+  pub heads-nat : (s : Segs E) → mapS g (heads q s) ≡ heads q' (mapS g s)
+  heads-nat (last x) = refl
+  heads-nat (x ▹ s) = scan-nat x s
+
+mod _ {X Y : Type 0} (f : X → Y) (c : X → X → Three) (c' : Y → Y → Three)
+    (e : (x y : X) → c x y ≡ c' (f x) (f y)) (q : List X → List X → Three)
+    (q' : List Y → List Y → Three) (eq : (w u : List X) → q w u ≡ q' (map f w) (map f u)) where
+  pub bnf-nat : (n : ℕ) (w : List X) → map f (bnf c q n w) ≡ bnf c' q' n (map f w)
+  bnf-nat zero w = refl
+  bnf-nat (suc n) [] = refl
+  bnf-nat (suc n) (x ∷ w) =
+      let l = smallest c x w in
+      glue-nat f l (heads q (mapS (bnf c q n) (cut c l (x ∷ w))))
+      ∙ (ap (glue (f l)) (
+            heads-nat (map f) q q' eq (mapS (bnf c q n) (cut c l (x ∷ w)))
+            ∙ ap (heads q') (
+                each-nat (λ h. bnf-nat n h) (cut c l (x ∷ w))
+                ∙ ap (mapS (bnf c' q' n)) (cut-nat f c c' e l (x ∷ w))))
+          ∙ ap (λ z. glue z (heads q' (mapS (bnf c' q' n) (cut c' z (f x ∷ map f w)))))
+              (smallest-nat f c c' e x w))
+    where
+      each-nat :
+          ((h : List X) → map f (bnf c q n h) ≡ bnf c' q' n (map f h))
+          → (s : Segs (List X))
+          → mapS (map f) (mapS (bnf c q n) s) ≡ mapS (bnf c' q' n) (mapS (map f) s)
+      each-nat r (last h) = ap last (r h)
+      each-nat r (h ▹ s) = ap₂ (λ a b. a ▹ b) (r h) (each-nat r s)

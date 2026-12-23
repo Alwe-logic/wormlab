@@ -1,0 +1,419 @@
+-- worm の標準形(Beklemishev 標準形)の手続き。wormlab の bracket.rs の BracketOrder::bnf と同じもの:
+--   最小の文字で切り、各成分を標準形に直し、左の成分のどれかより小さい成分を捨てて、つなぎ直す。
+-- 示すこと:元の worm と同値(bnf-same)、同値な worm の標準形は同じ文字列(bnf-unique)。
+from std.List use List, [], ◌∷◌
+from std.Logic use Empty, inl, inr, ◌⊎◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Order use IsLinear
+from wormlab.Wc.Basic use Above, Le, Over, each, in-left, in-right, in-split, le-le, lt-le, ⊤⊬
+from wormlab.Wc.Compare use Short, cons, nil, short-suc
+from wormlab.Wc.Heads use
+    AllBig, Means, Right, Rises, Same, Segs, Three, andthen, both-sides, choose, cons-seg, cut,
+    glue, glue-piled, heads, heads-all, heads-rises, heads-same, high, last, lex, low, lt-irrefl,
+    mid, piled, put, revs, same-lt, same-refl, same-sym, same-trans, segs-right, ◌▹◌
+from wormlab.Wc.Syntax use Worm, here, there, ◌∈◌
+
+-- ------------------------------------------------------------ 手続き(c は文字の比較、q は語の比較)
+
+abbrev pub smallest : {X : Type 0} → (X → X → Three) → X → List X → X
+smallest c x [] = x
+smallest c x (y ∷ w) = smallest c (choose (c y x) y x) w
+
+abbrev pub mapS : {E F : Type 0} → (E → F) → Segs E → Segs F
+mapS f (last e) = last (f e)
+mapS f (e ▹ s) = f e ▹ mapS f s
+
+-- 長さが n 以下の語に使う
+abbrev pub bnf : {X : Type 0} → (X → X → Three) → (List X → List X → Three) → ℕ → List X → List X
+bnf c q zero w = []
+bnf c q (suc n) [] = []
+bnf c q (suc n) (x ∷ w) =
+    glue (smallest c x w) (heads q (mapS (bnf c q n) (cut c (smallest c x w) (x ∷ w))))
+
+-- 文字と成分がどこから来るか。比較の正しさは要らない
+mod _ {X : Type 0} (c : X → X → Three) where
+  pub smallest-in : (x : X) (w : List X) → smallest c x w ∈ x ∷ w
+  smallest-in x [] = here
+  smallest-in x (y ∷ w) = go (c y x) (smallest-in (choose (c y x) y x) w)
+    where
+      go : (a : Three) {z : X} → z ∈ choose a y x ∷ w → z ∈ x ∷ y ∷ w
+      go low m = there m
+      go mid here = here
+      go mid (there m) = there (there m)
+      go high here = here
+      go high (there m) = there (there m)
+
+  cons-seg-all : (P Q : List X → Type 0) (x : X) (s : Segs (List X))
+      → ((h : List X) → h ∈ revs s → P h)
+      → ((h : List X) → P h → Q h)
+      → ((h : List X) → P h → Q (x ∷ h))
+      → (h : List X) → h ∈ revs (cons-seg x s)
+      → Q h
+  cons-seg-all P Q x (last e) p a b h m = each Q (b e (p e here)) (λ h m. elim m [ ]) h m
+  cons-seg-all P Q x (e ▹ s) p a b h m = elim (in-split (revs s) m) [
+    | inl i ↦ a h (p h (in-left [ e ] i))
+    | inr i ↦ each Q (b e (p e (in-right (revs s) here))) (λ h k. elim k [ ]) h i
+  ]
+
+  bar-all : (Q : List X → Type 0) (s : Segs (List X))
+      → ((h : List X) → h ∈ revs s → Q h)
+      → Q []
+      → (h : List X) → h ∈ revs ([] ▹ s)
+      → Q h
+  bar-all Q s p e h m = elim (in-split (revs s) m) [
+    | inl i ↦ p h i
+    | inr i ↦ each Q e (λ h k. elim k [ ]) h i
+  ]
+
+  -- 成分の文字は元の文字で、l より大きい
+  pub cut-in : (l : X) (w h : List X) → h ∈ revs (cut c l w) → (y : X) → y ∈ h → y ∈ w
+  cut-in l [] = each (λ h. (y : X) → y ∈ h → y ∈ []) (λ y m. m) λ h k. elim k [ ]
+  cut-in l (x ∷ w) = go (cut-in l w) (c l x)
+    where
+      longer :
+          ((h : List X) → h ∈ revs (cut c l w) → (y : X) → y ∈ h → y ∈ w)
+          → (h : List X) → h ∈ revs (cons-seg x (cut c l w))
+          → (y : X) → y ∈ h
+          → y ∈ x ∷ w
+      longer rec =
+          cons-seg-all (λ h. (y : X) → y ∈ h → y ∈ w) (λ h. (y : X) → y ∈ h → y ∈ x ∷ w) x
+            (cut c l w) rec (λ h p y m. there (p y m))
+            λ h p. each (λ y. y ∈ x ∷ w) here λ y m. there (p y m)
+
+      go :
+          ((h : List X) → h ∈ revs (cut c l w) → (y : X) → y ∈ h → y ∈ w)
+          → (a : Three) (h : List X) → h ∈ revs (put a x (cut c l w))
+          → (y : X) → y ∈ h
+          → y ∈ x ∷ w
+      go rec low = longer rec
+      go rec mid =
+          bar-all (λ h. (y : X) → y ∈ h → y ∈ x ∷ w) (cut c l w) (λ h k y m. there (rec h k y m))
+            λ y m. elim m [ ]
+      go rec high = longer rec
+
+  mapS-all : (P Q : List X → Type 0) (f : List X → List X) (s : Segs (List X))
+      → ((h : List X) → P h → Q (f h))
+      → ((h : List X) → h ∈ revs s → P h)
+      → (h : List X) → h ∈ revs (mapS f s)
+      → Q h
+  mapS-all P Q f (last e) g p h m = each Q (g e (p e here)) (λ h k. elim k [ ]) h m
+  mapS-all P Q f (e ▹ s) g p h m = elim (in-split (revs (mapS f s)) m) [
+    | inl i ↦ mapS-all P Q f s g (λ h k. p h (in-left [ e ] k)) h i
+    | inr i ↦ each Q (g e (p e (in-right (revs s) here))) (λ h k. elim k [ ]) h i
+  ]
+
+  -- つないだ worm の文字は、l か、成分の文字
+  pub glue-in : (l : X) (P : X → Type 0) (s : Segs (List X))
+      → P l
+      → ((h : List X) → h ∈ revs s → (y : X) → y ∈ h → P y)
+      → (y : X) → y ∈ glue l s
+      → P y
+  glue-in l P (last e) pl p y m = p e here y m
+  glue-in l P (e ▹ s) pl p y m = elim (in-split e m) [
+    | inl i ↦ p e (in-right (revs s) here) y i
+    | inr i ↦ each P pl (glue-in l P s pl λ h k. p h (in-left [ e ] k)) y i
+  ]
+
+  mod _ (q : List X → List X → Three) where
+    -- 文字は増えない
+    pub bnf-in : (n : ℕ) (w : List X) (y : X) → y ∈ bnf c q n w → y ∈ w
+    bnf-in zero w y m = elim m [ ]
+    bnf-in (suc n) [] y m = m
+    bnf-in (suc n) (x ∷ w) y m =
+        let l = smallest c x w in
+        glue-in l (λ y. y ∈ x ∷ w) (heads q (mapS (bnf c q n) (cut c l (x ∷ w)))) (smallest-in x w)
+          (heads-all q (λ h. (y : X) → y ∈ h → y ∈ x ∷ w) (mapS (bnf c q n) (cut c l (x ∷ w)))
+            (mapS-all (λ h. (y : X) → y ∈ h → y ∈ x ∷ w) (λ h. (y : X) → y ∈ h → y ∈ x ∷ w)
+              (bnf c q n) (cut c l (x ∷ w)) (λ h p y m. p y (bnf-in n h y m)) (cut-in l (x ∷ w))))
+          y m
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (c : Λ → Λ → Three)
+    (cr : (x y : Λ) → Means (lt x y) (x ≡ y) (lt y x) (c x y)) where
+  -- ---------------------------------------------------------- 最小の文字
+
+  pub smallest-above : (x : Λ) (w : Worm Λ) → Above lt (smallest c x w) (x ∷ w)
+  smallest-above x [] = each (Le lt x) (inr refl) λ z m. elim m [ ]
+  smallest-above x (y ∷ w) = go (c y x) (cr y x) (smallest-above (choose (c y x) y x) w)
+    where
+      go : (a : Three)
+          → Means (lt y x) (y ≡ x) (lt x y) a
+          → {l : Λ} → Above lt l (choose a y x ∷ w)
+          → Above lt l (x ∷ y ∷ w)
+      go low p {l} h = each (Le lt l) (le-le L (h y here) (inl p)) h
+      go mid p {l} h =
+          each (Le lt l) (h x here)
+            (each (Le lt l) (le-le L (h x here) (inr (sym p))) λ z m. h z (there m))
+      go high p {l} h =
+          each (Le lt l) (h x here)
+            (each (Le lt l) (le-le L (h x here) (inl p)) λ z m. h z (there m))
+
+  -- ---------------------------------------------------------- 切った成分
+
+  pub cut-big : (l : Λ) (w : Worm Λ) → Above lt l w → AllBig L l (cut c l w)
+  cut-big l [] a = each (Over lt l) (λ y m. elim m [ ]) λ h k. elim k [ ]
+  cut-big l (x ∷ w) a = go (cut-big l w λ y m. a y (there m)) (c l x) (cr l x)
+    where
+      go :
+          AllBig L l (cut c l w)
+          → (a : Three) → Means (lt l x) (l ≡ x) (lt x l) a
+          → AllBig L l (put a x (cut c l w))
+      go rec low p =
+          cons-seg-all c (Over lt l) (Over lt l) x (cut c l w) rec (λ h o. o) λ h o. each (lt l) p o
+      go rec mid p = bar-all c (Over lt l) (cut c l w) rec λ y m. elim m [ ]
+      go rec high p = elim (a x here) [
+        | inl q ↦ absurd (L.irrefl l (L.trans l x l q p))
+        | inr e ↦ absurd (L.irrefl l (subst (λ z. lt z l) (sym e) p))
+      ]
+
+  cut-short :
+      (l : Λ) (n : ℕ) (w : Worm Λ) → Short n w → (h : Worm Λ) → h ∈ revs (cut c l w) → Short n h
+  cut-short l n [] s = each (Short n) nil λ h k. elim k [ ]
+  cut-short l zero (x ∷ w) s = elim s [ ]
+  cut-short l (suc n) (x ∷ w) (cons s) = go (cut-short l n w s) (c l x)
+    where
+      go :
+          ((h : Worm Λ) → h ∈ revs (cut c l w) → Short n h)
+          → (a : Three) (h : Worm Λ) → h ∈ revs (put a x (cut c l w))
+          → Short (suc n) h
+      go rec low =
+          cons-seg-all c (Short n) (Short (suc n)) x (cut c l w) rec (λ h. short-suc) λ h. cons
+      go rec mid = bar-all c (Short (suc n)) (cut c l w) (λ h k. short-suc (rec h k)) nil
+      go rec high =
+          cons-seg-all c (Short n) (Short (suc n)) x (cut c l w) rec (λ h. short-suc) λ h. cons
+
+  -- l が現れれば、どの成分も短い
+  pub cut-shorter : (l : Λ) (n : ℕ) (w : Worm Λ)
+      → Short (suc n) w
+      → l ∈ w
+      → (h : Worm Λ) → h ∈ revs (cut c l w)
+      → Short n h
+  cut-shorter l n [] s m = elim m [ ]
+  cut-shorter l n (x ∷ w) (cons s) m =
+      go (λ n s m. cut-shorter l n w s m) (c l x) (cr l x) n s (rest m)
+    where
+      rest : {l' : Λ} → l' ∈ x ∷ w → (l' ≡ x) ⊎ (l' ∈ w)
+      rest here = inl refl
+      rest (there m) = inr m
+
+      longer :
+          ((n : ℕ) → Short (suc n) w → l ∈ w → (h : Worm Λ) → h ∈ revs (cut c l w) → Short n h)
+          → (n : ℕ) → Short n w
+          → l ∈ w
+          → (h : Worm Λ) → h ∈ revs (cons-seg x (cut c l w))
+          → Short n h
+      longer rec zero s m = absurd (none s m)
+        where
+          none : {v : Worm Λ} → Short zero v → ¬ (l ∈ v)
+          none nil m = elim m [ ]
+      longer rec (suc n) s m =
+          cons-seg-all c (Short n) (Short (suc n)) x (cut c l w) (rec n s m) (λ h. short-suc)
+            λ h. cons
+
+      go :
+          ((n : ℕ) → Short (suc n) w → l ∈ w → (h : Worm Λ) → h ∈ revs (cut c l w) → Short n h)
+          → (a : Three) → Means (lt l x) (l ≡ x) (lt x l) a
+          → (n : ℕ) → Short n w
+          → (l ≡ x) ⊎ (l ∈ w)
+          → (h : Worm Λ) → h ∈ revs (put a x (cut c l w))
+          → Short n h
+      go rec low p n s (inl e) = absurd (L.irrefl l (subst (λ z. lt l z) (sym e) p))
+      go rec low p n s (inr m) = longer rec n s m
+      go rec mid p n s m = bar-all c (Short n) (cut c l w) (cut-short l n w s) nil
+      go rec high p n s (inl e) = absurd (L.irrefl l (subst (λ z. lt z l) (sym e) p))
+      go rec high p n s (inr m) = longer rec n s m
+
+  glue-cons : (l x : Λ) (s : Segs (Worm Λ)) → glue l (cons-seg x s) ≡ x ∷ glue l s
+  glue-cons l x (last h) = refl
+  glue-cons l x (h ▹ s) = refl
+
+  pub glue-cut : (l : Λ) (w : Worm Λ) → glue l (cut c l w) ≡ w
+  glue-cut l [] = refl
+  glue-cut l (x ∷ w) = go (glue-cut l w) (c l x) (cr l x)
+    where
+      go :
+          glue l (cut c l w) ≡ w
+          → (a : Three) → Means (lt l x) (l ≡ x) (lt x l) a
+          → glue l (put a x (cut c l w)) ≡ x ∷ w
+      go rec low p = glue-cons l x (cut c l w) ∙ ap (λ z. x ∷ z) rec
+      go rec mid p = ap₂ (λ y z. y ∷ z) p rec
+      go rec high p = glue-cons l x (cut c l w) ∙ ap (λ z. x ∷ z) rec
+
+  -- ---------------------------------------------------------- 標準形
+
+  abbrev Low? : Three → Type 0
+  Low? low = Unit {0}
+  Low? mid = Empty {0}
+  Low? high = Unit {0}
+
+  low≢mid : ¬ (low ≡ mid)
+  low≢mid e = elim (subst Low? e tt) [ ]
+
+  high≢mid : ¬ (high ≡ mid)
+  high≢mid e = elim (subst Low? e tt) [ ]
+
+  Over-of : {l : Λ} {h h' : Worm Λ} → ((y : Λ) → y ∈ h' → y ∈ h) → Over lt l h → Over lt l h'
+  Over-of i o y m = o y (i y m)
+
+  mod _ (q : Worm Λ → Worm Λ → Three) (qr : (w v : Worm Λ) → Right L w v (q w v)) where
+    abbrev nf : ℕ → Worm Λ → Worm Λ
+    nf = bnf c q
+
+    glue-map : (l : Λ) (n : ℕ) (s : Segs (Worm Λ))
+        → AllBig L l s
+        → ((h : Worm Λ) → h ∈ revs s → Same L (nf n h) h)
+        → Same L (glue l (mapS (nf n) s)) (glue l s)
+    glue-map l n (last e) o p = p e here
+    glue-map l n (e ▹ s) o p =
+        let i = in-right (revs s) here in
+        both-sides L l (Over-of (bnf-in c q n e) (o e i)) (o e i) (p e i)
+          (glue-map l n s (λ h k. o h (in-left [ e ] k)) λ h k. p h (in-left [ e ] k))
+
+    -- 標準形に直した成分の列
+    abbrev parts : ℕ → Λ → Worm Λ → Segs (Worm Λ)
+    parts n l w = mapS (nf n) (cut c l w)
+
+    parts-big : (n : ℕ) (l : Λ) (w : Worm Λ) → Above lt l w → AllBig L l (parts n l w)
+    parts-big n l w a =
+        mapS-all c (Over lt l) (Over lt l) (nf n) (cut c l w) (λ h. Over-of (bnf-in c q n h))
+          (cut-big l w a)
+
+    empty : (n : ℕ) → nf n [] ≡ []
+    empty zero = refl
+    empty (suc n) = refl
+
+    -- 元の worm と同値
+    pub bnf-same : (n : ℕ) (w : Worm Λ) → Short n w → Same L (nf n w) w
+    bnf-same n [] s = subst (λ z. Same L z []) (sym (empty n)) (same-refl L [])
+    bnf-same zero (x ∷ w) s = elim s [ ]
+    bnf-same (suc n) (x ∷ w) s =
+        let l = smallest c x w in
+        let a = smallest-above x w in
+        subst (λ z. Same L (nf (suc n) (x ∷ w)) z) (glue-cut l (x ∷ w))
+          (same-trans L (heads-same L l q qr (parts n l (x ∷ w)) (parts-big n l (x ∷ w) a)) (
+            glue-map l n (cut c l (x ∷ w)) (cut-big l (x ∷ w) a)
+              λ h k. bnf-same n h (cut-shorter l n (x ∷ w) s (smallest-in c x w) h k)))
+
+    -- 同じ worm(同値)なら、右からの列は成分ごとに同じ
+    agree : (es fs : List (Worm Λ))
+        → lex q es fs ≡ mid
+        → ((e f : Worm Λ) → e ∈ es → f ∈ fs → Same L e f → e ≡ f)
+        → es ≡ fs
+    agree [] [] e h = refl
+    agree [] (f ∷ fs) e h = absurd (low≢mid e)
+    agree (e ∷ es) [] p h = absurd (high≢mid p)
+    agree (e ∷ es) (f ∷ fs) p h =
+        go (λ p. agree es fs p λ x y i j. h x y (there i) (there j)) (q e f) (qr e f) p
+      where
+        go :
+            (lex q es fs ≡ mid → es ≡ fs)
+            → (a : Three) → Right L e f a
+            → andthen a (lex q es fs) ≡ mid
+            → e ∷ es ≡ f ∷ fs
+        go rec low r p = absurd (low≢mid p)
+        go rec mid r p = ap₂ (λ x y. x ∷ y) (h e f here here r) (rec p)
+        go rec high r p = absurd (high≢mid p)
+
+    mid-of : (a : Three) {w v : Worm Λ} → Right L w v a → Same L w v → a ≡ mid
+    mid-of low {w} {v} p e = absurd (lt-irrefl L v (same-lt L (same-sym L e) p))
+    mid-of mid p e = refl
+    mid-of high {w} {v} p e = absurd (lt-irrefl L w (same-lt L e p))
+
+    -- 標準形 N を l で切った成分の列。どの成分も、長さ n 以下の語の標準形
+    record Side (N : Worm Λ) (n : ℕ) (l : Λ) : Type 0 where
+      S : Segs (Worm Λ)
+      big : AllBig L l S
+      rises : Rises L l S
+      whole : glue l S ≡ N
+      from : (e : Worm Λ) → e ∈ revs S → (h : Worm Λ) × (Short n h × (e ≡ nf n h))
+
+    side-main : (n : ℕ) (x : Λ) (w : Worm Λ)
+        → Short (suc n) (x ∷ w)
+        → Side (nf (suc n) (x ∷ w)) n (smallest c x w)
+    side-main n x w s =
+        let l = smallest c x w in
+        let ps = parts n l (x ∷ w) in
+        record {
+          S = heads q ps;
+          big = heads-all q (Over lt l) ps (parts-big n l (x ∷ w) (smallest-above x w));
+          rises = heads-rises L l q qr ps;
+          whole = refl;
+          from =
+              heads-all q (λ e. (h : Worm Λ) × (Short n h × (e ≡ nf n h))) ps
+                (mapS-all c (Short n) (λ e. (h : Worm Λ) × (Short n h × (e ≡ nf n h))) (nf n)
+                  (cut c l (x ∷ w)) (λ h k. (h, (k, refl)))
+                  (cut-shorter l n (x ∷ w) s (smallest-in c x w)));
+        }
+
+    side-last : (n : ℕ) (w : Worm Λ) (l : Λ) → Short n w → Over lt l w → Side (nf n w) n l
+    side-last n w l s o = record {
+      S = last (nf n w);
+      big = each (Over lt l) (Over-of (bnf-in c q n w) o) λ h k. elim k [ ];
+      rises = tt;
+      whole = refl;
+      from = each (λ e. (h : Worm Λ) × (Short n h × (e ≡ nf n h))) (w, (s, refl)) λ h k. elim k [ ];
+    }
+
+    meet : (N M : Worm Λ) (n m : ℕ) (l : Λ)
+        → Side N n l
+        → Side M m l
+        → Same L N M
+        → ((h g : Worm Λ) → Short n h → Short m g → Same L h g → nf n h ≡ nf m g)
+        → N ≡ M
+    meet N M n m l a b s rec =
+        let e : lex q (revs a.S) (revs b.S) ≡ mid =
+          mid-of (lex q (revs a.S) (revs b.S))
+            (segs-right L l q qr a.S b.S a.big b.big a.rises b.rises)
+            (subst (λ z. Same L z (glue l b.S)) (sym a.whole)
+              (subst (λ z. Same L N z) (sym b.whole) s)) in
+        let same-list : revs a.S ≡ revs b.S = agree (revs a.S) (revs b.S) e λ x y i j z.
+          let p = a.from x i in
+          let r = b.from y j in
+          p.1.1
+          ∙ (rec p.0 r.0 p.1.0 r.1.0 (
+                same-trans L (same-sym L (bnf-same n p.0 p.1.0)) (
+                  same-trans L
+                    (subst (λ u. Same L u (nf m r.0)) p.1.1 (subst (λ u. Same L x u) r.1.1 z))
+                    (bnf-same m r.0 r.1.0)))
+              ∙ sym r.1.1) in
+        sym a.whole
+        ∙ (glue-piled L l a.S ∙ (ap (piled L l) same-list ∙ (sym (glue-piled L l b.S) ∙ b.whole)))
+
+    -- 同値な worm の標準形は、文字列として等しい
+    pub bnf-unique : (n m : ℕ) (w v : Worm Λ) → Short n w → Short m v → Same L w v → nf n w ≡ nf m v
+    bnf-unique n m [] [] sw sv s = empty n ∙ sym (empty m)
+    bnf-unique n m [] (y ∷ v) sw sv s = absurd (⊤⊬ s.1)
+    bnf-unique n m (x ∷ w) [] sw sv s = absurd (⊤⊬ s.0)
+    bnf-unique zero m (x ∷ w) (y ∷ v) sw sv s = elim sw [ ]
+    bnf-unique (suc n) zero (x ∷ w) (y ∷ v) sw sv s = elim sv [ ]
+    bnf-unique (suc n) (suc m) (x ∷ w) (y ∷ v) sw sv s =
+        go (L.tri (smallest c x w) (smallest c y v)) (λ h g i j t. bnf-unique n m h g i j t)
+          (λ h g i j t. bnf-unique n (suc m) h g i j t) λ h g i j t. bnf-unique (suc n) m h g i j t
+      where
+        both : Same L (nf (suc n) (x ∷ w)) (nf (suc m) (y ∷ v))
+        both =
+            same-trans L (bnf-same (suc n) (x ∷ w) sw)
+              (same-trans L s (same-sym L (bnf-same (suc m) (y ∷ v) sv)))
+
+        go :
+            lt (smallest c x w) (smallest c y v)
+              ⊎ ((smallest c x w ≡ smallest c y v) ⊎ lt (smallest c y v) (smallest c x w))
+            → ((h g : Worm Λ) → Short n h → Short m g → Same L h g → nf n h ≡ nf m g)
+            → ((h g : Worm Λ) → Short n h → Short (suc m) g → Same L h g → nf n h ≡ nf (suc m) g)
+            → ((h g : Worm Λ) → Short (suc n) h → Short m g → Same L h g → nf (suc n) h ≡ nf m g)
+            → nf (suc n) (x ∷ w) ≡ nf (suc m) (y ∷ v)
+        go (inl p) r1 r2 r3 =
+            meet (nf (suc n) (x ∷ w)) (nf (suc m) (y ∷ v)) n (suc m) (smallest c x w)
+              (side-main n x w sw)
+              (side-last (suc m) (y ∷ v) (smallest c x w) sv
+                λ z k. lt-le L p (smallest-above y v z k))
+              both r2
+        go (inr (inl e)) r1 r2 r3 =
+            meet (nf (suc n) (x ∷ w)) (nf (suc m) (y ∷ v)) n m (smallest c y v)
+              (subst (Side (nf (suc n) (x ∷ w)) n) e (side-main n x w sw)) (side-main m y v sv) both
+              r1
+        go (inr (inr p)) r1 r2 r3 =
+            meet (nf (suc n) (x ∷ w)) (nf (suc m) (y ∷ v)) (suc n) m (smallest c y v)
+              (side-last (suc n) (x ∷ w) (smallest c y v) sw
+                λ z k. lt-le L p (smallest-above x w z k))
+              (side-main m y v sv) both r3
