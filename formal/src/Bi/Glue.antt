@@ -224,7 +224,7 @@ mod _ (F : Frame Mod) (c : IsBase F) where
   pair (inl z) y h = h
   pair (inr (x, w, e)) y h = c.ii1 (two zero) (two zero) x w y refl e h
 
-  nb-self : (u : Pt) → Nb u (top u)
+  pub nb-self : (u : Pt) → Nb u (top u)
   nb-self (inl z) = c.i3 z
   nb-self (inr p) = inr (c.i3 p.0)
 

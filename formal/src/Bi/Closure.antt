@@ -1,0 +1,159 @@
+-- 辺の集合 E を、RC_BIω のフレームの条件 I・II・III([PL, Def 2.12])で閉じた関係。
+-- 有限の点の上では判定できる(cl?):規則を 1 段ずつ当て、増えなくなるまでくり返す。
+-- 添字は無限にあるが、E に現れる添字より大きい有限の添字の R¹ は R¹_ω と同じで、R² は空なので、有限個だけ見ればよい。
+from std.Nat use suc, zero, ◌<◌
+from std.Path use refl, subst, sym, ◌≡◌
+from wormlab.Bi.Kripke use IsBase
+from wormlab.Bi.Syntax use Below, Mod, Push, Rank, dia, down, fin, nabla, one, rk, two, ω
+from wormlab.Rc.Kripke use Frame
+
+-- ------------------------------------------------------------ 閉包
+
+-- 条件 I:m の辺は k の辺
+abbrev pub U : Mod → Mod → Type 0
+U (dia (one r)) (dia (one s)) = Below s r
+U (dia (two n)) (dia (two m)) = m < n
+U (dia (two n)) (dia (one s)) = s ≡ fin (suc n)
+U (dia (one r)) (dia (two n)) = ⊥
+U (dia (one r)) nabla = Unit {0}
+U (dia (two n)) nabla = ⊥
+U (dia a) down = ⊥
+U down (dia a) = ⊥
+U down down = ⊥
+U down nabla = Unit {0}
+U nabla k = ⊥
+
+-- 条件 II:m の辺に続く k の辺は、つなぐと l の辺
+abbrev pub Ch : Mod → Mod → Mod → Type 0
+Ch (dia a) (dia b) (dia d) = (rk a ≡ rk b) × (b ≡ d)
+Ch (dia a) (dia b) down = ⊥
+Ch (dia a) (dia b) nabla = ⊥
+Ch (dia (one r)) nabla l = l ≡ dia (one (fin zero))
+Ch (dia (two n)) nabla l = ⊥
+Ch (dia a) down l = ⊥
+Ch nabla (dia (one r)) l = l ≡ dia (one (fin zero))
+Ch nabla (dia (two n)) l = ⊥
+Ch nabla nabla l = l ≡ nabla
+Ch nabla down l = ⊥
+Ch down nabla l = l ≡ down
+Ch down (dia a) l = ⊥
+Ch down down l = ⊥
+
+-- 条件 III:同じ点から出る m の辺と k の辺の行き先の間に、l の辺
+abbrev pub Cr : Mod → Mod → Mod → Type 0
+Cr (dia a) (dia b) (dia d) = Push (rk b) (rk a) × (b ≡ d)
+Cr (dia (two n)) (dia b) down = Unit {0}
+Cr (dia (one r)) (dia b) down = ⊥
+Cr (dia a) (dia b) nabla = ⊥
+Cr (dia a) down l = ⊥
+Cr (dia a) nabla l = ⊥
+Cr down k l = ⊥
+Cr nabla k l = ⊥
+
+pub data Cl {W : Type 0} (E : Mod → W → W → Type 0) : Mod → W → W → Type 0 where
+  ed : {m : Mod} {x y : W} → E m x y → Cl E m x y
+  rf : {x : W} → Cl E nabla x x
+  un : {m k : Mod} {x y : W} → U m k → Cl E m x y → Cl E k x y
+  ch : {m k l : Mod} {x y z : W} → Ch m k l → Cl E m x y → Cl E k y z → Cl E l x z
+  cr : {m k l : Mod} {x y z : W} → Cr m k l → Cl E m x y → Cl E k x z → Cl E l y z
+
+mod _ {W : Type 0} (E : Mod → W → W → Type 0) where
+  abbrev pub closed : Frame Mod
+  closed = record { World = W; Rel = Cl E }
+
+  -- 条件 IV.1・IV.2 があれば IsBase
+  pub closed-base :
+      ((x y : W) → Cl E down x y → (z : W) × Cl E (dia (one ω)) x z)
+      → ((r : Rank) (x y z : W)
+          → Cl E down x y
+          → Cl E (dia (one r)) y z
+          → (d : W) × Cl E (dia (one ω)) x d × Cl E down d z)
+      → IsBase closed
+  closed-base v1 v2 = record {
+    i1a = λ r s x y p h. un {m = dia (one r)} {k = dia (one s)} p h;
+    i1b = λ m n x y p h. un {m = dia (two n)} {k = dia (two m)} p h;
+    i2 = λ n x y h. un {m = dia (two n)} {k = dia (one (fin (suc n)))} refl h;
+    i3 = λ x. rf;
+    i4 = λ r x y h. un {m = dia (one r)} {k = nabla} tt h;
+    i5 = λ x y h. un {m = down} {k = nabla} tt h;
+    ii1 = λ a b x y z p h g. ch {m = dia a} {k = dia b} {l = dia b} (p, refl) h g;
+    ii2 = λ x y z h g. ch {m = nabla} {k = nabla} refl h g;
+    ii3 = λ r x y z h g. ch {m = nabla} {k = dia (one r)} refl h g;
+    ii4 = λ r x y z h g. ch {m = dia (one r)} {k = nabla} refl h g;
+    ii5 = λ x y z h g. ch {m = down} {k = nabla} refl h g;
+    iii1 = λ a b x y z p h g. cr {m = dia a} {k = dia b} {l = dia b} (p, refl) h g;
+    iii2 = λ n b x y z h g. cr {m = dia (two n)} {k = dia b} {l = down} tt h g;
+    iv1 = v1;
+    iv2 = v2;
+  }
+
+  -- 閉包は、条件をみたすどのフレームへも写る
+  pub into : (G : Frame Mod)
+      → IsBase G
+      → (h : W → G.World) → ((m : Mod) (x y : W) → E m x y → G.Rel m (h x) (h y))
+      → (m : Mod) (x y : W) → Cl E m x y
+      → G.Rel m (h x) (h y)
+  into G c h e _ _ _ (ed i) = e _ _ _ i
+  into G c h e _ x _ rf = c.i3 (h x)
+  into G c h e _ x y (un {m} {k} u i) = go m k u (into G c h e m x y i)
+    where
+      go : (m k : Mod) → U m k → G.Rel m (h x) (h y) → G.Rel k (h x) (h y)
+      go (dia (one r)) (dia (one s)) u i = c.i1a r s (h x) (h y) u i
+      go (dia (two n)) (dia (two m)) u i = c.i1b m n (h x) (h y) u i
+      go (dia (two n)) (dia (one s)) u i =
+          subst (λ s. G.Rel (dia (one s)) (h x) (h y)) (sym u) (c.i2 n (h x) (h y) i)
+      go (dia (one r)) (dia (two n)) u i = absurd u
+      go (dia (one r)) nabla u i = c.i4 r (h x) (h y) i
+      go (dia (two n)) nabla u i = absurd u
+      go (dia a) down u i = absurd u
+      go down (dia a) u i = absurd u
+      go down down u i = absurd u
+      go down nabla u i = c.i5 (h x) (h y) i
+      go nabla k u i = absurd u
+  into G c h e _ x z (ch {m} {k} {l} {y} u i j) =
+      go m k l u (into G c h e m x y i) (into G c h e k y z j)
+    where
+      go :
+          (m k l : Mod) → Ch m k l → G.Rel m (h x) (h y) → G.Rel k (h y) (h z) → G.Rel l (h x) (h z)
+      go (dia a) (dia b) (dia d) u i j =
+          subst (λ d. G.Rel (dia d) (h x) (h z)) u.1 (c.ii1 a b (h x) (h y) (h z) u.0 i j)
+      go (dia a) (dia b) down u i j = absurd u
+      go (dia a) (dia b) nabla u i j = absurd u
+      go (dia (one r)) nabla l u i j =
+          subst (λ l. G.Rel l (h x) (h z)) (sym u) (c.ii4 r (h x) (h y) (h z) i j)
+      go (dia (two n)) nabla l u i j = absurd u
+      go (dia a) down l u i j = absurd u
+      go nabla (dia (one r)) l u i j =
+          subst (λ l. G.Rel l (h x) (h z)) (sym u) (c.ii3 r (h x) (h y) (h z) i j)
+      go nabla (dia (two n)) l u i j = absurd u
+      go nabla nabla l u i j =
+          subst (λ l. G.Rel l (h x) (h z)) (sym u) (c.ii2 (h x) (h y) (h z) i j)
+      go nabla down l u i j = absurd u
+      go down nabla l u i j = subst (λ l. G.Rel l (h x) (h z)) (sym u) (c.ii5 (h x) (h y) (h z) i j)
+      go down (dia a) l u i j = absurd u
+      go down down l u i j = absurd u
+  into G c h e _ y z (cr {m} {k} {l} {x} u i j) =
+      go m k l u (into G c h e m x y i) (into G c h e k x z j)
+    where
+      go :
+          (m k l : Mod) → Cr m k l → G.Rel m (h x) (h y) → G.Rel k (h x) (h z) → G.Rel l (h y) (h z)
+      go (dia a) (dia b) (dia d) u i j =
+          subst (λ d. G.Rel (dia d) (h y) (h z)) u.1 (c.iii1 a b (h x) (h y) (h z) u.0 i j)
+      go (dia (two n)) (dia b) down u i j = c.iii2 n b (h x) (h y) (h z) i j
+      go (dia (one r)) (dia b) down u i j = absurd u
+      go (dia a) (dia b) nabla u i j = absurd u
+      go (dia a) down l u i j = absurd u
+      go (dia a) nabla l u i j = absurd u
+      go down k l u i j = absurd u
+      go nabla k l u i j = absurd u
+
+-- 辺ごとに写れば、閉包も写る
+pub cl-map : {W W' : Type 0} (E : Mod → W → W → Type 0) (E' : Mod → W' → W' → Type 0) (h : W → W')
+    → ((m : Mod) (x y : W) → E m x y → Cl E' m (h x) (h y))
+    → {m : Mod} {x y : W} → Cl E m x y
+    → Cl E' m (h x) (h y)
+cl-map E E' h e (ed i) = e _ _ _ i
+cl-map E E' h e rf = rf
+cl-map E E' h e (un u i) = un u (cl-map E E' h e i)
+cl-map E E' h e (ch u i j) = ch u (cl-map E E' h e i) (cl-map E E' h e j)
+cl-map E E' h e (cr u i j) = cr u (cl-map E E' h e i) (cl-map E E' h e j)
