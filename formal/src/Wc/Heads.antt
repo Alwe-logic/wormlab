@@ -1,6 +1,6 @@
 -- 計算量のノートの §5.3:worm W を最小の文字 λ で h₀ λ h₁ λ … λ h_m と切り、左の成分のどれかより小さい成分を捨てた列 nf_λ(W)。
---   sharpen:W はその列をつないだ worm と同値(捨てた成分は吸収される)
---   lex-below / lex-same:worm の大小は、nf_λ の列を右の成分から辞書式に比べた大小(Lemma 5.6、[FD] の head/body の再帰は使わない)
+--   heads-same:W はその列をつないだ worm と同値(捨てた成分は吸収される)
+--   segs-right:worm の大小は、nf_λ の列を右の成分から辞書式に比べた大小(Lemma 5.4、[FD] の head/body の再帰は使わない)
 -- 列は左から右の順に Segs で持つ。w ◁ v は「ある k で v ⊢ k w」。
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -387,7 +387,7 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
     AllBig s = (x : Worm Λ) → x ∈ revs s → Over lt l x
 
     mod _ (q : Worm Λ → Worm Λ → Three) (right : (w v : Worm Λ) → Right w v (q w v)) where
-      -- Lemma 5.6:成分が小さくならない列をつないだ worm の大小
+      -- Lemma 5.4:成分が小さくならない列をつないだ worm の大小
       pub segs-right : (s t : Segs (Worm Λ))
           → AllBig s
           → AllBig t

@@ -18,7 +18,7 @@ wormlab の答えに証拠（導出か反例モデル）を付けて、[AnTT](ht
 | `Wc.Theorems.wc-iff-rc` | worm について WC と RC は同じ | [dABJ, Thm 6.2] |
 | `Wc.Theorems.decb-correct` | 計算できる判定 `decb` は正しい（文字は自然数） | wc.rs の `decide` に当たる |
 | `Wc.Bound.short-proof`・`cubic-steps` | a ⊢ b が成り立てば、N = \|a\| + \|b\| として、節が max(1, \|b\|)·(5N + 8)·(N + 1) 以下（≤ 8(N + 1)³）の木の WC 導出がある。現れる worm の長さは N 以下、記号の数は 16(N + 1)⁴ 以下 | 計算量のノートの定理 C（導出の大きさ）。wc.rs の `prove` の再帰 |
-| `Wc.Heads.segs-right`・`heads-same` | 最小の文字で切った成分の列（左の成分より小さい成分は捨てる）を、右の成分から辞書式に比べると worm の大小になる | 計算量のノートの Lemma 5.6 |
+| `Wc.Heads.segs-right`・`heads-same` | 最小の文字で切った成分の列（左の成分より小さい成分は捨てる）を、右の成分から辞書式に比べると worm の大小になる | 計算量のノートの Lemma 5.4 |
 | `Wc.Bnf.bnf-same`・`bnf-unique` | worm の標準形の手続き：元の worm と同値で、同値な worm の標準形は同じ文字列 | bracket.rs の `bnf` |
 | `Wc.Rel.rel-right` | head/body の再帰による比較の手続きは正しい | bracket.rs の `worm_rel`、[FD, Thm 3.17] |
 | `Wc.Rank.ranking-right` | worm の有限族に、大小の順の番号を付ける手続きは正しい | 計算量のノートの Prop 5.5（時間は形式化していない） |
