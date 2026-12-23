@@ -1,0 +1,111 @@
+-- BC の導出を木として(副条件の導出も使うたびに)数えた大きさと、正規形の導出(仕様)。
+-- 正規形:主部の副条件が、結論のシグネチャ(と ⊤)の語の比較だけで、副条件の導出も再帰的に正規形のもの。
+-- 論文の Thm 3.6 (ii) を副条件にくり返し使うと、導出できるシーケントには正規形の導出がある(normal-exists)。
+from std.Bool use Bool, false, true
+from std.List use List
+from std.Logic use inl, inr
+from std.Nat use suc, zero, ℕ, ◌+◌
+from wormlab.Bc.Derivation use BC, Main, TBC
+from wormlab.Bc.Equivalence use to-rc
+from wormlab.Bc.Lambda use order
+from wormlab.Bc.Syntactic use Mods, On, from-rc-main, mods, mods-occ
+from wormlab.Bc.Syntax use cmp, right, word
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Bwc.Theorems use
+    Deep, deep, deep-in, deep-left, deep-right, in-letters, nil, occ-letters
+from wormlab.Rc.Syntax use Spf
+from wormlab.Wc.Basic use in-split
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+-- 木の節の数。副条件の導出の節も数える
+abbrev pub tsize : {φ ψ : Spf 𝔅} → BC φ ψ → ℕ
+tsize BC.Id = 1
+tsize BC.Top = 1
+tsize BC.∧E1 = 1
+tsize BC.∧E2 = 1
+tsize (BC.∧I d e) = suc (tsize d + tsize e)
+tsize (BC.Cut d e) = suc (tsize d + tsize e)
+tsize (BC.Mon i d s) = suc (tsize d + tsize s)
+tsize (BC.Trans i d s) = suc (tsize d + tsize s)
+tsize (BC.J s) = suc (tsize s)
+
+-- 主部の副条件が l の語の比較で、副条件の導出も(自分の結論のシグネチャについて)正規形
+abbrev pub NormalIn : List 𝔅 → {φ ψ : Spf 𝔅} → BC φ ψ → Type 0
+NormalIn l BC.Id = Unit {0}
+NormalIn l BC.Top = Unit {0}
+NormalIn l BC.∧E1 = Unit {0}
+NormalIn l BC.∧E2 = Unit {0}
+NormalIn l (BC.∧I d e) = NormalIn l d × NormalIn l e
+NormalIn l (BC.Cut d e) = NormalIn l d × NormalIn l e
+NormalIn l (BC.Mon {a} {b} i d s) =
+    ((a ∈ l) × (b ∈ l)) × (NormalIn l d × NormalIn (Mods order (word a) (word (right b i))) s)
+NormalIn l (BC.Trans {a} {b} i d s) =
+    ((a ∈ l) × (b ∈ l)) × (NormalIn l d × NormalIn (Mods order (word a) (word (right b i))) s)
+NormalIn l (BC.J {a} {b} s) =
+    ((a ∈ l) × (b ∈ l)) × NormalIn (Mods order (word a) (word (right b true))) s
+
+abbrev pub Normal : {φ ψ : Spf 𝔅} → BC φ ψ → Type 0
+Normal {φ} {ψ} d = NormalIn (Mods order φ ψ) d
+
+-- 正規形の導出がある
+abbrev Has : Spf 𝔅 → Spf 𝔅 → Type 0
+Has φ ψ = (d : BC φ ψ) × Normal d
+
+plug : (l : List 𝔅)
+    → ((a b : 𝔅) (i : Bool) → a ∈ l → b ∈ l → TBC (cmp a b i) → Has (word a) (word (right b i)))
+    → {φ ψ : Spf 𝔅} → Main (On l) φ ψ
+    → (d : BC φ ψ) × NormalIn l d
+plug l h Main.Id = (BC.Id, tt)
+plug l h Main.Top = (BC.Top, tt)
+plug l h Main.∧E1 = (BC.∧E1, tt)
+plug l h Main.∧E2 = (BC.∧E2, tt)
+plug l h (Main.∧I d e) = let p = plug l h d in let q = plug l h e in (BC.∧I p.0 q.0, (p.1, q.1))
+plug l h (Main.Cut d e) = let p = plug l h d in let q = plug l h e in (BC.Cut p.0 q.0, (p.1, q.1))
+plug l h (Main.Mon {a} {b} i d s) =
+    let p = plug l h d in
+    let q = h a b i s.1 s.2 s.0 in (BC.Mon i p.0 q.0, ((s.1, s.2), (p.1, q.1)))
+plug l h (Main.Trans {a} {b} i d s) =
+    let p = plug l h d in
+    let q = h a b i s.1 s.2 s.0 in (BC.Trans i p.0 q.0, ((s.1, s.2), (p.1, q.1)))
+plug l h (Main.J {a} {b} s) = let q = h a b true s.1 s.2 s.0 in (BC.J q.0, ((s.1, s.2), q.1))
+
+deep-right-word :
+    (n : ℕ) (b : 𝔅) (i : Bool) → Deep (suc n) b → (x : 𝔅) → x ∈ mods (word (right b i)) → Deep n x
+deep-right-word n b false d x m = deep-in d (in-letters b (occ-letters b (mods-occ (word b) m)))
+deep-right-word n b true d _ here = nil
+deep-right-word n b true d x (there m) =
+    deep-in d (in-letters b (occ-letters b (mods-occ (word b) m)))
+
+deep-l : (n : ℕ) (a b : 𝔅) (i : Bool)
+    → Deep (suc n) a
+    → Deep (suc n) b
+    → (x : 𝔅) → x ∈ Mods order (word a) (word (right b i))
+    → Deep n x
+deep-l n a b i da db _ here = nil
+deep-l n a b i da db x (there m) = elim (in-split (mods (word a)) m) [
+  | inl k ↦ deep-in da (in-letters a (occ-letters a (mods-occ (word a) k)))
+  | inr k ↦ deep-right-word n b i db x k
+]
+
+normal-word : (n : ℕ) (a b : 𝔅) (i : Bool)
+    → Deep n a
+    → Deep n b
+    → TBC (cmp a b i)
+    → Has (word a) (word (right b i))
+normal-word zero 𝔅.⊤ 𝔅.⊤ false da db d = (BC.Id, tt)
+normal-word zero 𝔅.⊤ 𝔅.⊤ true da db d = absurd (wormlab.Bc.Final.B-irreflexive 𝔅.⊤ d)
+normal-word zero (𝔅.⟨◌⟩◌ x a) b i da db d = elim da [ ]
+normal-word zero 𝔅.⊤ (𝔅.⟨◌⟩◌ y b) i da db d = elim db [ ]
+normal-word (suc n) a b i da db d =
+    plug (Mods order (word a) (word (right b i)))
+      (λ x y j mx my e.
+        normal-word n x y j (deep-l n a b i da db x mx) (deep-l n a b i da db y my) e)
+      (from-rc-main order (word a) (word (right b i)) (to-rc order (word a) (word (right b i)) d))
+
+pub normal-exists : (φ ψ : Spf 𝔅) → BC φ ψ → (d : BC φ ψ) × Normal d
+normal-exists φ ψ d =
+    plug (Mods order φ ψ)
+      (λ x y j mx my e.
+        normal-word ((deep x).0 + (deep y).0) x y j (deep-right (deep y).0 (deep x).1)
+          (deep-left (deep x).0 (deep y).1) e)
+      (from-rc-main order φ ψ (to-rc order φ ψ d))

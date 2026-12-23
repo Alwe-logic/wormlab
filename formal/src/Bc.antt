@@ -11,6 +11,9 @@ pub mod Closure
 pub mod TreeClosure
 pub mod Size
 pub mod Shared
+pub mod TreeSize
+pub mod TreeLower
+pub mod TreeUpper
 pub mod Autonomous
 pub mod FiniteWords
 pub mod Quotient
