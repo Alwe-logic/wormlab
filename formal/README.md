@@ -13,6 +13,8 @@ wormlab の答えに証拠（導出か反例モデル）を付けて、[AnTT](ht
 | `Rc.Irrefl.irreflexive` | worm a について a ⊬ ⟨n⟩a | [FD, Lemma 3.8] |
 | `Rc.Bound.short-proof`・`cubic-steps` | φ ⊢ ψ が成り立てば、n = \|φ\| + \|ψ\| として 56n³ 歩以下の木の RC 導出がある。現れる式の大きさは 2n 以下、記号の数は 224n⁴ 以下 | 計算量のノートの定理 B（導出の大きさ）。ノートの上界 O(n⁵) 歩・O(n⁸) 記号より小さい |
 | `Rc.Horn.program-correct`・`program-size`・`two-premises` | φ ⊢ ψ は、命題 Horn 節の列の最小モデルに (根, ψ) が入ることと同じ。節は 3\|φ\|\|ψ\| 個以下、前提はどれも 2 個以下 | 計算量のノートの定理 A（節の列を作る時間と、最小モデルを線形時間で計算できることは形式化していない） |
+| `Rc.PathClosure.closure-explicit`・`closure-decides` | φ の標準木の閉包（辺・推移性・単調性・J の最小の関係）の明示式。φ ⊢ ψ ⟺ 閉包の根で ψ が真 | 計算量のノートの Prop 3.8・Fact 2.1 |
+| `Rc.Hitting.hitting` | 様相が最小の 1 つだけのシーケントで、「どの A_i も、ある B_j と交わらない」を表せる | 計算量のノートの Prop 3.7 の中の同値（予想と計算時間は形式化していない） |
 | `Wc.Theorems.trichotomy` | a <_μ b、a ≡ b、b <_μ a のどれか（導出つき） | [FD, Lemma 3.14]、[dABJ, Lemma 5.3] |
 | `Wc.Decide.head-body-lt`・`-le` | head/body による順序の再帰的な特徴づけ | [FD, Thm 3.17] |
 | `Wc.Theorems.wc-iff-rc` | worm について WC と RC は同じ | [dABJ, Thm 6.2] |
@@ -22,6 +24,7 @@ wormlab の答えに証拠（導出か反例モデル）を付けて、[AnTT](ht
 | `Wc.Bnf.bnf-same`・`bnf-unique` | worm の標準形の手続き：元の worm と同値で、同値な worm の標準形は同じ文字列 | bracket.rs の `bnf` |
 | `Wc.Rel.rel-right` | head/body の再帰による比較の手続きは正しい | bracket.rs の `worm_rel`、[FD, Thm 3.17] |
 | `Wc.Rank.ranking-right` | worm の有限族に、大小の順の番号を付ける手続きは正しい | 計算量のノートの Prop 5.5（時間は形式化していない） |
+| `Wc.Minima.reduce`・`decide-by-ranks-right` | A ⊢ B は、B を左から右への最小値で切った成分と A の先頭部分の比較に分かれる。番号の比較だけで A ⊢ B を決める手続きは正しい | 計算量のノートの Lemma 5.3・定理 C の判定（時間は形式化していない） |
 | `Bwc.Basic.D1`〜`D9` | BWC の基本性質 | bwc.md §2 |
 | `Rc.Transport.transport` | RC の保存性（式に現れる番号の大小だけで決まる） | 論文 Prop 6.5 |
 
@@ -118,7 +121,7 @@ Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Fi
 - `src/Rc/Horn.antt`：Horn 節 `Clause`・最小モデル `Least`・節の列 `program`
 - `src/Bc/Size.antt`：BC の導出の歩数・記号の数と、副条件の導出を共有する導出 `Shared`（`Bc.Shared` の文に出てくる）
 - `src/Bc/TreeSize.antt`：BC の導出を木として数えた大きさ `tsize`、正規形 `Normal`
-- `src/Wc/Heads.antt`・`src/Wc/Bnf.antt`・`src/Wc/Rel.antt`・`src/Wc/Rank.antt`・`src/Bc/Compare.antt`・`src/Bc/Rank.antt` の「手続き」の節：比較・正規形・順位付けの手続き
+- `src/Wc/Heads.antt`・`src/Wc/Bnf.antt`・`src/Wc/Rel.antt`・`src/Wc/Rank.antt`・`src/Wc/Minima.antt`・`src/Bc/Compare.antt`・`src/Bc/Rank.antt` の「手続き」の節：比較・正規形・順位付けの手続き
 - `src/Wc/Size.antt`：導出の歩数 `steps`・記号の数 `symbols`・長さの上限 `Fit`（`Wc.Bound` の文に出てくる）
 - `src/Order.antt`：順序の仮定 `IsLinear`
 - `src/Bwc/Syntax.antt`・`src/Bwc/Derivation.antt`：括弧語と BWC の規則
