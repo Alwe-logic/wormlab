@@ -13,3 +13,5 @@ pub mod Transport
 pub mod Size
 pub mod Bound
 pub mod Horn
+pub mod Hitting
+pub mod PathClosure

@@ -1,0 +1,209 @@
+-- 計算量のノートの Proposition 3.7 の中心:様相が最小の 0 だけのシーケントで、集合の族の問題を書ける。
+--   どの A_i も U に含まれるとき  ⋀_j ⟨0⟩⋀(U∖B_j) ⊢ ⋀_i ⟨0⟩⋀A_i  ⟺  どの A_i も、ある B_j と交わらない
+-- Hitting Set 予想と計算時間については形式化していない。
+from std.List use List, [], map, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Nat use ℕ, ℕ_discrete
+from std.Path use refl, subst, sym, ◌≡◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Derivation use Cut, Der, Nec, Top, ∧E1, ∧E2, ∧I
+from wormlab.Rc.Kripke use Forces, Frame, IsRC, Valuation, sound
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+-- 変数の集合の連言と、⟨k⟩ を付けたものの連言
+abbrev pub conj : {Λ : Type 0} → List ℕ → Spf Λ
+conj [] = ⊤
+conj (p ∷ X) = atom p ⋏ conj X
+
+abbrev pub dias : {Λ : Type 0} → Λ → List (List ℕ) → Spf Λ
+dias k [] = ⊤
+dias k (X ∷ l) = ⟨ k ⟩ conj X ⋏ dias k l
+
+abbrev pub Sub : List ℕ → List ℕ → Type 0
+Sub X Y = (p : ℕ) → p ∈ X → p ∈ Y
+
+abbrev pub Disjoint : List ℕ → List ℕ → Type 0
+Disjoint X Y = (p : ℕ) → p ∈ X → ¬ (p ∈ Y)
+
+mem-split : {p q : ℕ} {B : List ℕ} → p ∈ q ∷ B → (p ≡ q) ⊎ (p ∈ B)
+mem-split here = inl refl
+mem-split (there m) = inr m
+
+mem-first : {p q : ℕ} {B : List ℕ} → p ≡ q → p ∈ q ∷ B
+mem-first {q} {B} e = subst (λ z. z ∈ q ∷ B) (sym e) here
+
+-- p ∈ B の判定と、U ∖ B
+pub mem? : (p : ℕ) (B : List ℕ) → Dec (p ∈ B)
+mem? p [] = no λ m. elim m [ ]
+mem? p (q ∷ B) = go (ℕ_discrete p q) (mem? p B)
+  where
+    go : Dec (p ≡ q) → Dec (p ∈ B) → Dec (p ∈ q ∷ B)
+    go (yes e) _ = yes (mem-first e)
+    go (no n) (yes m) = yes (there m)
+    go (no n) (no k) = no λ m. elim (mem-split m) [ inl e ↦ n e | inr m ↦ k m ]
+
+abbrev pub keep : {A : Type 0} → Dec A → ℕ → List ℕ → List ℕ
+keep (yes m) p l = l
+keep (no n) p l = p ∷ l
+
+abbrev pub minus : List ℕ → List ℕ → List ℕ
+minus [] B = []
+minus (p ∷ U) B = keep (mem? p B) p (minus U B)
+
+minus-in : (U B : List ℕ) (p : ℕ) → p ∈ minus U B → ¬ (p ∈ B)
+minus-in [] B p m = elim m [ ]
+minus-in (q ∷ U) B p m = go (mem? q B) m (minus-in U B p)
+  where
+    go : (d : Dec (q ∈ B)) → p ∈ keep d q (minus U B) → (p ∈ minus U B → ¬ (p ∈ B)) → ¬ (p ∈ B)
+    go (yes k) m r = r m
+    go (no n) m r = elim (mem-split m) [ inl e ↦ subst (λ z. ¬ (z ∈ B)) (sym e) n | inr i ↦ r i ]
+
+minus-put : (U B : List ℕ) (p : ℕ) → p ∈ U → ¬ (p ∈ B) → p ∈ minus U B
+minus-put [] B p m n = elim m [ ]
+minus-put (q ∷ U) B p m n = go (mem? q B) m n λ k. minus-put U B p k n
+  where
+    go : (d : Dec (q ∈ B))
+        → p ∈ q ∷ U
+        → ¬ (p ∈ B)
+        → (p ∈ U → p ∈ minus U B)
+        → p ∈ keep d q (minus U B)
+    go (yes k) m n r = elim (mem-split m) [
+      | inl e ↦ absurd (n (subst (λ z. z ∈ B) (sym e) k))
+      | inr i ↦ r i
+    ]
+    go (no _) m n r = elim (mem-split m) [ inl e ↦ mem-first e | inr i ↦ there (r i) ]
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (k : Λ)
+    (least : (m : Λ) → ¬ (lt m k)) where
+  -- ---------------------------------------------------------- 導出
+
+  pick : (X : List ℕ) (p : ℕ) → p ∈ X → Der lt (conj X) (atom p)
+  pick [] p m = elim m [ ]
+  pick (_ ∷ X) p here = ∧E1
+  pick (q ∷ X) p (there m) = Cut ∧E2 (pick X p m)
+
+  weaken : (X Y : List ℕ) → Sub Y X → Der lt (conj X) (conj Y)
+  weaken X [] h = Top
+  weaken X (p ∷ Y) h = ∧I (pick X p (h p here)) (weaken X Y λ q m. h q (there m))
+
+  pick-dia : (Cs : List (List ℕ)) (C : List ℕ) → C ∈ Cs → Der lt (dias k Cs) (⟨ k ⟩ conj C)
+  pick-dia [] C m = elim m [ ]
+  pick-dia (_ ∷ Cs) C here = ∧E1
+  pick-dia (D ∷ Cs) C (there m) = Cut ∧E2 (pick-dia Cs C m)
+
+  make : (Cs As : List (List ℕ))
+      → ((A : List ℕ) → A ∈ As → (C : List ℕ) × (C ∈ Cs × Sub A C))
+      → Der lt (dias k Cs) (dias k As)
+  make Cs [] h = Top
+  make Cs (A ∷ As) h =
+      let c = h A here in
+      ∧I (Cut (pick-dia Cs c.0 c.1.0) (Nec (weaken c.0 A c.1.1))) (make Cs As λ B m. h B (there m))
+
+  -- ---------------------------------------------------------- 根と、C ごとに 1 つの子のモデル
+
+  data Point : Type 0 where
+    root : Point
+    leaf : List ℕ → Point
+
+  mod _ (Cs : List (List ℕ)) where
+    Rel : Λ → Point → Point → Type 0
+    Rel m root (leaf C) = (m ≡ k) × (C ∈ Cs)
+    Rel m root root = ⊥
+    Rel m (leaf D) y = ⊥
+
+    abbrev star : Frame Λ
+    star = record { World = Point; Rel = Rel }
+
+    star-rc : IsRC lt star
+    unfolding Rel
+    star-rc = record {
+      trans = λ m x y z p q. tr m x y z p q;
+      mono = λ m n x y h p. mo m n x y h p;
+      j = λ m n x y z h p q. jj m n x y z h p q;
+    }
+      where
+        tr : (m : Λ) (x y z : Point) → Rel m x y → Rel m y z → Rel m x z
+        tr m root (leaf C) z p q = absurd q
+        tr m root root z p q = absurd p
+        tr m (leaf D) y z p q = absurd p
+
+        mo : (m n : Λ) (x y : Point) → lt m n → Rel n x y → Rel m x y
+        mo m n root (leaf C) h p = absurd (least m (subst (λ n. lt m n) p.0 h))
+        mo m n root root h p = p
+        mo m n (leaf D) y h p = p
+
+        jj : (m n : Λ) (x y z : Point) → lt m n → Rel n x y → Rel m x z → Rel m y z
+        jj m n root (leaf C) z h p q = absurd (least m (subst (λ n. lt m n) p.0 h))
+        jj m n root root z h p q = absurd p
+        jj m n (leaf D) y z h p q = absurd p
+
+    abbrev val : Valuation star
+    val root p = ⊥
+    val (leaf C) p = p ∈ C
+
+    conj-true : (C X : List ℕ) → Sub X C → Forces star val (leaf C) (conj X)
+    conj-true C [] h = tt
+    conj-true C (p ∷ X) h = (h p here, conj-true C X λ q m. h q (there m))
+
+    conj-from : (C X : List ℕ) → Forces star val (leaf C) (conj X) → Sub X C
+    conj-from C [] s p m = elim m [ ]
+    conj-from C (_ ∷ X) s p here = s.0
+    conj-from C (q ∷ X) s p (there m) = conj-from C X s.1 p m
+
+    root-true :
+        (Ds : List (List ℕ)) → ((D : List ℕ) → D ∈ Ds → D ∈ Cs) → Forces star val root (dias k Ds)
+    unfolding Rel
+    root-true [] h = tt
+    root-true (D ∷ Ds) h =
+        ((leaf D, (refl, h D here), conj-true D D λ p m. m), root-true Ds λ C m. h C (there m))
+
+    root-from : (As : List (List ℕ))
+        → Forces star val root (dias k As)
+        → (A : List ℕ) → A ∈ As
+        → (C : List ℕ) × (C ∈ Cs × Sub A C)
+    unfolding Rel
+    root-from [] s A m = elim m [ ]
+    root-from (_ ∷ As) s A here = go s.0
+      where
+        go : Forces star val root (⟨ k ⟩ conj A) → (C : List ℕ) × (C ∈ Cs × Sub A C)
+        go (leaf C, r, t) = (C, (r.1, conj-from C A t))
+        go (root, r, t) = absurd r
+    root-from (B ∷ As) s A (there m) = root-from As s.1 A m
+
+  -- ⋀_C ⟨k⟩⋀C ⊢ ⋀_A ⟨k⟩⋀A ⟺ どの A も、ある C に含まれる
+  pub dias-iff : (Cs As : List (List ℕ))
+      → Der lt (dias k Cs) (dias k As) ↔ ((A : List ℕ) → A ∈ As → (C : List ℕ) × (C ∈ Cs × Sub A C))
+  dias-iff Cs As =
+      (λ d.
+          root-from Cs As (sound (star Cs) (star-rc Cs) d (val Cs) root (root-true Cs Cs λ D m. m)),
+        make Cs As)
+
+  comps : List ℕ → List (List ℕ) → List (List ℕ)
+  comps U Bs = map (minus U) Bs
+
+  comp-in : (U : List ℕ) (Bs : List (List ℕ)) (B : List ℕ) → B ∈ Bs → minus U B ∈ map (minus U) Bs
+  comp-in U [] B m = elim m [ ]
+  comp-in U (_ ∷ Bs) B here = here
+  comp-in U (C ∷ Bs) B (there m) = there (comp-in U Bs B m)
+
+  comp-from : (U : List ℕ) (Bs : List (List ℕ)) (C : List ℕ)
+      → C ∈ map (minus U) Bs
+      → (B : List ℕ) × (B ∈ Bs × (C ≡ minus U B))
+  comp-from U [] C m = elim m [ ]
+  comp-from U (B ∷ Bs) _ here = (B, (here, refl))
+  comp-from U (B ∷ Bs) C (there m) = let r = comp-from U Bs C m in (r.0, (there r.1.0, r.1.1))
+
+  -- Proposition 3.7 の中の同値
+  pub hitting : (U : List ℕ) (As Bs : List (List ℕ))
+      → ((A : List ℕ) → A ∈ As → Sub A U)
+      → Der lt (dias k (map (minus U) Bs)) (dias k As)
+        ↔ ((A : List ℕ) → A ∈ As → (B : List ℕ) × (B ∈ Bs × Disjoint A B))
+  hitting U As Bs h =
+      (λ d A m.
+          let c = (dias-iff (map (minus U) Bs) As).0 d A m in
+          let b = comp-from U Bs c.0 c.1.0 in
+          (b.0, (b.1.0, λ p q. minus-in U b.0 p (subst (λ C. p ∈ C) b.1.1 (c.1.1 p q)))),
+        λ g. (dias-iff (map (minus U) Bs) As).1 λ A m.
+          let b = g A m in
+          (minus U b.0, (comp-in U Bs b.0 b.1.0, λ p q. minus-put U b.0 p (h A m p q) (b.1.1 p q))))
