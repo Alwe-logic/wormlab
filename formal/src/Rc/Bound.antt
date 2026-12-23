@@ -27,7 +27,7 @@ pub data Fac {Λ : Type 0} (θ : Spf Λ) : Spf Λ → Type 0 where
   left : {a b : Spf Λ} → Fac θ a → Fac θ (a ⋏ b)
   right : {a b : Spf Λ} → Fac θ b → Fac θ (a ⋏ b)
 
-pos : {Λ : Type 0} (a : Spf Λ) → 1 ≤ size a
+pub pos : {Λ : Type 0} (a : Spf Λ) → 1 ≤ size a
 pos ⊤ = le_refl 1
 pos (atom p) = le_refl 1
 pos (a ⋏ b) = suc-le-suc zero-le
@@ -42,12 +42,12 @@ fac-size (right {a} {b} p) = le_step (le_trans (fac-size p) (le-add_left (size b
 abbrev pub World : Type 0 → Type 0
 World Λ = List (Λ × Spf Λ)
 
-abbrev len : {A : Type 0} → List A → ℕ
+abbrev pub len : {A : Type 0} → List A → ℕ
 len [] = zero
 len (a ∷ x) = suc (len x)
 
 -- a は x の祖先(か x 自身)で、間の辺の番号はすべて P
-data Ext {Λ : Type 0} (P : Λ → Type 0) : World Λ → World Λ → Type 0 where
+pub data Ext {Λ : Type 0} (P : Λ → Type 0) : World Λ → World Λ → Type 0 where
   stop : {x : World Λ} → Ext P x x
   step : {a x : World Λ} {k : Λ} {c : Spf Λ} → P k → Ext P a x → Ext P a ((k, c) ∷ x)
 
@@ -72,7 +72,7 @@ ext-split (step p e) stop = inl (step p e)
 ext-split (step p e) (step q f) = ext-split e f
 
 -- 真の祖先
-abbrev Ext1 : {Λ : Type 0} → (Λ → Type 0) → World Λ → World Λ → Type 0
+abbrev pub Ext1 : {Λ : Type 0} → (Λ → Type 0) → World Λ → World Λ → Type 0
 Ext1 P a [] = ⊥
 Ext1 P a (e ∷ x) = P e.0 × Ext P a x
 
@@ -94,22 +94,22 @@ ext1-ext : {Λ : Type 0} {P : Λ → Type 0} {a : World Λ} (x : World Λ) → E
 ext1-ext [] f = absurd f
 ext1-ext (u ∷ x) f = step f.0 f.1
 
-times-mono : (k : ℕ) {m m' : ℕ} → m ≤ m' → k * m ≤ k * m'
+pub times-mono : (k : ℕ) {m m' : ℕ} → m ≤ m' → k * m ≤ k * m'
 times-mono k zero-le = zero-le
 times-mono k (suc-le-suc p) = add-le-add (times-mono k p) (le_refl k)
 
 mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (φ : Spf Λ) where
   -- 点での式と、本当に φ の木の点であること
-  abbrev at : World Λ → Spf Λ
+  abbrev pub at : World Λ → Spf Λ
   at [] = φ
   at (e ∷ x) = e.1
 
-  abbrev Good : World Λ → Type 0
+  abbrev pub Good : World Λ → Type 0
   Good [] = Unit {0}
   Good (e ∷ x) = Fac (⟨ e.0 ⟩ e.1) (at x) × Good x
 
   -- 深さ + その点の式の大きさ ≤ |φ|
-  room-at : (x : World Λ) → Good x → len x + size (at x) ≤ size φ
+  pub room-at : (x : World Λ) → Good x → len x + size (at x) ≤ size φ
   room-at [] g = std.Nat.le_of_eq (std.Nat.zero-add (size φ))
   room-at (e ∷ x) g = given (room-at x g.1) (
       given (fac-size g.0) (
@@ -121,10 +121,10 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (φ : Spf Λ) where
 
   -- 閉包の具体的な形(ノートの Prop 3.8)をそのまま関係にしたフレーム
   mod _ (L : IsLinear lt) where
-    abbrev Wit : Λ → World Λ → World Λ → Type 0
+    abbrev pub Wit : Λ → World Λ → World Λ → Type 0
     Wit m x y = (a : World Λ) × Ext (lt m) a x × Ext1 (Le lt m) a y
 
-    abbrev frame : Frame Λ
+    abbrev pub frame : Frame Λ
     frame = record { World = World Λ; Rel = λ m x y. Good y × Wit m x y }
 
     le-lt : (l m k : Λ) → lt l m → Le lt m k → lt l k
@@ -144,7 +144,7 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (φ : Spf Λ) where
       | inr e ↦ (q.0, ext-comp e (ext-map (λ l r. le-lt m k l h r) (ext1-ext y p.2)), q.2)
     ]
 
-    frame-rc : IsRC lt frame
+    pub frame-rc : IsRC lt frame
     frame-rc = record {
       trans = λ m x y z p q. (q.0, wit-trans m x y z p.1 q.1);
       mono = λ m k x y h p. (p.0, (p.1.0, ext-map (λ l r. L.trans m k l h r) p.1.1,
@@ -152,10 +152,10 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (φ : Spf Λ) where
       j = λ m k x y z h p q. (q.0, wit-j m k x y z h p.1 q.1);
     }
 
-    abbrev val : Valuation frame
+    abbrev pub val : Valuation frame
     val x p = Fac (atom p) (at x)
 
-    forces-at : (a : Spf Λ) (x : World Λ)
+    pub forces-at : (a : Spf Λ) (x : World Λ)
         → Good x
         → ((θ : Spf Λ) → Fac θ a → Fac θ (at x))
         → Forces frame val x a
@@ -610,3 +610,8 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
           (lin (size φ ∷ [ size ψ ]) (v 0 ⊕ 2 ⊛ v 1 ⊕ cn 1 ⊕ v 0) (2 ⊛ (v 0 ⊕ v 1) ⊕ cn 1) refl) in
       let f = fit-mono wide r.0 r.2 in
       (r.0, c, le_trans (symbols-bound r.0 f) (fourth (steps r.0) (size φ + size ψ) c), f)
+
+  -- 根で ψ が真なら導出がある
+  pub from-forces : (φ ψ : Spf Λ) → Forces (frame φ L) (val φ L) [] ψ → Der lt φ ψ
+  from-forces φ ψ s =
+      (eval φ (size φ + 2 * size ψ + 1) L (2 * size ψ) (le_refl _) ψ (le_refl _) [] tt s).tree
