@@ -1,0 +1,705 @@
+-- RC_BIω・RC_BI の判定手続き([PL, Thm 3.19] に当たる)。
+-- 左辺 A の有限モデル(Bi.Tree の骨組みに、Bi.Glue で IV.3 の証人を足したもの)の根で B が真かどうかを計算する。
+--   A ⊢ B ⟹ 根で B が真:モデルが条件をすべてみたすので、健全性から
+--   根で B が真 ⟹ A ⊢ B:有限モデルが、正準モデル(Bi.Canonical)の A の点へ準同型で写るから
+-- 論文は変数のない式だけを扱うが、ここでは、⟨2⟩ の中身のいちばん外側に変数がない式 A なら変数があってもよい(Fit)。
+-- B には条件がない。
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use Empty, inl, inr, ◌↔◌, ◌⊎◌
+from std.Nat use le-add_left, le-add_right, le_refl, le_trans, suc, zero, ℕ, ℕ_discrete, ◌+◌, ◌≤◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bi.Canonical use M, St, VM, isBI, loop
+from wormlab.Bi.Closure use Cl, cl-map, closed, ed, into
+from wormlab.Bi.Complete use Fit, in-true, true-in
+from wormlab.Bi.Conservative use conservative
+from wormlab.Bi.Derivation use BI, BIω, Id
+from wormlab.Bi.Glue use Dn, Hit, Nb, bot, glue, glue-isBI, glue-val, nb-self, top
+from wormlab.Bi.Kripke use IsBI, grow, sound
+from wormlab.Bi.Saturate use Small, Some, and?, any?, cl?, map?, mod?, none?, or?, unit?
+from wormlab.Bi.Syntax use Dia, Mod, ModF, dia, down, embed, fin, nabla, one, two, ω
+from wormlab.Bi.Tree use
+    AndEdge, DiaEdge, DownEdge, Edge, Img, IsTwo, NabEdge, O, Pt, Sub, Val, W, base, deep, inl-inj,
+    inl≢inr, inr-inj, lift, mid-pt, none≢, some-inj, zero-pt
+from wormlab.Rc.Kripke use Forces, Frame, Valuation
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Wc.Basic use in-left, in-right
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+-- ------------------------------------------------------------ 点は有限
+
+opt? : {X : Type 0} → ((x y : X) → Dec (x ≡ y)) → (x y : Option X) → Dec (x ≡ y)
+opt? d none none = yes refl
+opt? d none (some y) = no none≢
+opt? d (some x) none = no λ e. none≢ (sym e)
+opt? d (some x) (some y) = map? (ap some) (λ e. some-inj e) (d x y)
+
+sum? : {X Y : Type 0}
+    → ((x y : X) → Dec (x ≡ y))
+    → ((x y : Y) → Dec (x ≡ y))
+    → (x y : X ⊎ Y) → Dec (x ≡ y)
+sum? d e (inl x) (inl y) = map? (ap inl) (λ e. inl-inj e) (d x y)
+sum? d e (inr x) (inr y) = map? (ap inr) (λ e. inr-inj e) (e x y)
+sum? d e (inl x) (inr y) = no λ e. inl≢inr e
+sum? d e (inr x) (inl y) = no λ e. inl≢inr (sym e)
+
+sub? : (A : Spf Mod) (x y : Sub A) → Dec (x ≡ y)
+sub? ⊤ = λ x y. elim x [ ]
+sub? (atom p) = λ x y. elim x [ ]
+sub? (A ⋏ B) = sum? (sub? A) (sub? B)
+sub? (⟨ dia a ⟩ A) = opt? (sub? A)
+sub? (⟨ nabla ⟩ A) = opt? (sub? A)
+sub? (⟨ down ⟩ A) = sum? (opt? (sub? A)) (opt? (opt? (sub? A)))
+
+pt? : (A : Spf Mod) (x y : Pt A) → Dec (x ≡ y)
+pt? A = opt? (sub? A)
+
+in-map : {X Y : Type 0} (f : X → Y) (l : List X) (x : X) → x ∈ l → f x ∈ map f l
+in-map f [] x m = elim m [ ]
+in-map f (_ ∷ l) x here = here
+in-map f (y ∷ l) x (there m) = there (in-map f l x m)
+
+opts : {X : Type 0} → List X → List (Option X)
+opts l = none ∷ map some l
+
+in-opts : {X : Type 0} (l : List X) → ((x : X) → x ∈ l) → (x : Option X) → x ∈ opts l
+unfolding opts
+in-opts l h none = here
+in-opts l h (some x) = there (in-map some l x (h x))
+
+subs : (A : Spf Mod) → List (Sub A)
+subs ⊤ = []
+subs (atom p) = []
+subs (A ⋏ B) = map inl (subs A) ++ map inr (subs B)
+subs (⟨ dia a ⟩ A) = opts (subs A)
+subs (⟨ nabla ⟩ A) = opts (subs A)
+subs (⟨ down ⟩ A) = map inl (opts (subs A)) ++ map inr (opts (opts (subs A)))
+
+in-sum : {X Y : Type 0} (l : List X) (k : List Y)
+    → ((x : X) → x ∈ l)
+    → ((y : Y) → y ∈ k)
+    → (z : X ⊎ Y) → z ∈ map inl l ++ map inr k
+in-sum l k h g (inl x) = in-left (map inr k) (in-map inl l x (h x))
+in-sum l k h g (inr y) = in-right (map inl l) (in-map inr k y (g y))
+
+in-subs : (A : Spf Mod) (x : Sub A) → x ∈ subs A
+unfolding subs
+in-subs ⊤ = λ x. elim x [ ]
+in-subs (atom p) = λ x. elim x [ ]
+in-subs (A ⋏ B) = in-sum (subs A) (subs B) (in-subs A) (in-subs B)
+in-subs (⟨ dia a ⟩ A) = in-opts (subs A) (in-subs A)
+in-subs (⟨ nabla ⟩ A) = in-opts (subs A) (in-subs A)
+in-subs (⟨ down ⟩ A) =
+    in-sum (opts (subs A)) (opts (opts (subs A))) (in-opts (subs A) (in-subs A))
+      (in-opts (opts (subs A)) (in-opts (subs A) (in-subs A)))
+
+pts : (A : Spf Mod) → List (Pt A)
+pts A = opts (subs A)
+
+in-pts : (A : Spf Mod) (x : Pt A) → x ∈ pts A
+unfolding pts
+in-pts A = in-opts (subs A) (in-subs A)
+
+-- ------------------------------------------------------------ 添字は有界
+
+small-mono : {N N' : ℕ} (m : Mod) → N ≤ N' → Small N m → Small N' m
+small-mono (dia (one (fin n))) h s = le_trans s h
+small-mono (dia (one ω)) h s = tt
+small-mono (dia (two n)) h s = le_trans s h
+small-mono down h s = tt
+small-mono nabla h s = tt
+
+dia-bound : Dia → ℕ
+dia-bound (one (fin n)) = n
+dia-bound (one ω) = zero
+dia-bound (two n) = suc n
+
+dia-small : (a : Dia) → Small (dia-bound a) (dia a)
+unfolding dia-bound
+dia-small (one (fin n)) = le_refl n
+dia-small (one ω) = tt
+dia-small (two n) = le_refl (suc n)
+
+bound : Spf Mod → ℕ
+bound ⊤ = zero
+bound (atom p) = zero
+bound (A ⋏ B) = bound A + bound B
+bound (⟨ dia a ⟩ A) = dia-bound a + bound A
+bound (⟨ nabla ⟩ A) = bound A
+bound (⟨ down ⟩ A) = bound A
+
+small-edge : (A : Spf Mod) (m : Mod) (x y : Pt A) → Edge A m x y → Small (bound A) m
+unfolding bound
+small-edge ⊤ m x y e = elim e [ ]
+small-edge (atom p) m x y e = elim e [ ]
+small-edge (A ⋏ B) m x y (AndEdge.in-l g) =
+    small-mono m (le-add_right (bound A) (bound B)) (small-edge A m g.src g.tgt g.edge)
+small-edge (A ⋏ B) m x y (AndEdge.in-r g) =
+    small-mono m (le-add_left (bound B) (bound A)) (small-edge B m g.src g.tgt g.edge)
+small-edge (⟨ dia a ⟩ A) m x y (DiaEdge.to em ex ey) =
+    subst (Small (dia-bound a + bound A)) (sym em)
+      (small-mono (dia a) (le-add_right (dia-bound a) (bound A)) (dia-small a))
+small-edge (⟨ dia a ⟩ A) m x y (DiaEdge.self t em ex ey) =
+    subst (Small (dia-bound a + bound A)) (sym em) tt
+small-edge (⟨ dia a ⟩ A) m x y (DiaEdge.old g) =
+    small-mono m (le-add_left (bound A) (dia-bound a)) (small-edge A m g.src g.tgt g.edge)
+small-edge (⟨ nabla ⟩ A) m x y (NabEdge.to em ex ey) = subst (Small (bound A)) (sym em) tt
+small-edge (⟨ nabla ⟩ A) m x y (NabEdge.old g) = small-edge A m g.src g.tgt g.edge
+small-edge (⟨ down ⟩ A) m x y (DownEdge.to em ex ey) = subst (Small (bound A)) (sym em) tt
+small-edge (⟨ down ⟩ A) m x y (DownEdge.zer em ex ey) = subst (Small (bound A)) (sym em) tt
+small-edge (⟨ down ⟩ A) m x y (DownEdge.half b h em ex ey) = subst (Small (bound A)) (sym em) tt
+small-edge (⟨ down ⟩ A) m x y (DownEdge.fall b h em ex ey) = subst (Small (bound A)) (sym em) tt
+small-edge (⟨ down ⟩ A) m x y (DownEdge.old g) = small-edge A m g.src g.tgt g.edge
+
+-- ------------------------------------------------------------ 辺は判定できる
+
+img? : {X Y : Type 0} (h : X → Y) (R : Mod → X → X → Type 0) (l : List X)
+    → ((x : X) → x ∈ l)
+    → ((x y : Y) → Dec (x ≡ y))
+    → ((m : Mod) (x y : X) → Dec (R m x y))
+    → (m : Mod) (x y : Y) → Dec (Img h R m x y)
+img? {X} h R l all d r m x y =
+    map?
+      (λ s. record {
+        src = s.0;
+        tgt = s.1.1.0;
+        at-src = s.1.1.1.1.0;
+        at-tgt = s.1.1.1.1.1.0;
+        edge = s.1.1.1.1.1.1;
+      })
+      (λ g. (g.src, (all g.src, (g.tgt, (all g.tgt, (g.at-src, (g.at-tgt, g.edge)))))))
+      (any? l (λ a. Some l λ b. (x ≡ h a) × ((y ≡ h b) × R m a b))
+        λ a.
+          any? l (λ b. (x ≡ h a) × ((y ≡ h b) × R m a b))
+            λ b. and? (d x (h a)) (and? (d y (h b)) (r m a b)))
+
+is-two? : (a : Dia) → Dec (IsTwo a)
+is-two? (one r) = no λ e. elim e [ ]
+is-two? (two n) = yes tt
+
+three? : {A B C : Type 0} → Dec A → Dec B → Dec C → Dec (A × (B × C))
+three? a b c = and? a (and? b c)
+
+edge? : (A : Spf Mod) (m : Mod) (x y : Pt A) → Dec (Edge A m x y)
+edge? ⊤ m x y = no λ e. elim e [ ]
+edge? (atom p) m x y = no λ e. elim e [ ]
+edge? (A ⋏ B) m x y =
+    map? (λ s. elim s [ inl g ↦ AndEdge.in-l g | inr g ↦ AndEdge.in-r g ])
+      (λ e. elim e [ AndEdge.in-l g ↦ inl g | AndEdge.in-r g ↦ inr g ])
+      (or? (img? (lift inl) (Edge A) (pts A) (in-pts A) (pt? (A ⋏ B)) (edge? A) m x y)
+        (img? (lift inr) (Edge B) (pts B) (in-pts B) (pt? (A ⋏ B)) (edge? B) m x y))
+edge? (⟨ dia a ⟩ A) m x y =
+    let d = pt? (⟨ dia a ⟩ A) in
+    map?
+      (λ s. elim s [
+        | inl p ↦ DiaEdge.to p.0 p.1.0 p.1.1
+        | inr (inl p) ↦ DiaEdge.self p.0 p.1.0 p.1.1.0 p.1.1.1
+        | inr (inr g) ↦ DiaEdge.old g
+      ])
+      (λ e. elim e [
+        | DiaEdge.to em ex ey ↦ inl (em, (ex, ey))
+        | DiaEdge.self t em ex ey ↦ inr (inl (t, (em, (ex, ey))))
+        | DiaEdge.old g ↦ inr (inr g)
+      ])
+      (or? (three? (mod? m (dia a)) (d x none) (d y (some none))) (
+        or? (and? (is-two? a) (three? (mod? m W) (d x (some none)) (d y (some none))))
+          (img? some (Edge A) (pts A) (in-pts A) d (edge? A) m x y)))
+edge? (⟨ nabla ⟩ A) m x y =
+    let d = pt? (⟨ nabla ⟩ A) in
+    map? (λ s. elim s [ inl p ↦ NabEdge.to p.0 p.1.0 p.1.1 | inr g ↦ NabEdge.old g ])
+      (λ e. elim e [ NabEdge.to em ex ey ↦ inl (em, (ex, ey)) | NabEdge.old g ↦ inr g ])
+      (or? (three? (mod? m nabla) (d x none) (d y (some none)))
+        (img? some (Edge A) (pts A) (in-pts A) d (edge? A) m x y))
+edge? (⟨ down ⟩ A) m x y =
+    let d = pt? (⟨ down ⟩ A) in
+    let act = cl? (pt? A) (pts A) (in-pts A) (Edge A) (edge? A) (bound A) (small-edge A) O none in
+    map?
+      (λ s. elim s [
+        | inl p ↦ DownEdge.to p.0 p.1.0 p.1.1
+        | inr (inl p) ↦ DownEdge.zer p.0 p.1.0 p.1.1
+        | inr (inr (inl p)) ↦ DownEdge.half p.0 p.1.1.0 p.1.1.1.0 p.1.1.1.1.0 p.1.1.1.1.1
+        | inr (inr (inr (inl p))) ↦ DownEdge.fall p.0 p.1.1.0 p.1.1.1.0 p.1.1.1.1.0 p.1.1.1.1.1
+        | inr (inr (inr (inr g))) ↦ DownEdge.old g
+      ])
+      (λ e. elim e [
+        | DownEdge.to em ex ey ↦ inl (em, (ex, ey))
+        | DownEdge.zer em ex ey ↦ inr (inl (em, (ex, ey)))
+        | DownEdge.half b h em ex ey ↦ inr (inr (inl (b, (in-pts A b, (h, (em, (ex, ey)))))))
+        | DownEdge.fall b h em ex ey ↦ inr (inr (inr (inl (b, (in-pts A b, (h, (em, (ex, ey))))))))
+        | DownEdge.old g ↦ inr (inr (inr (inr g)))
+      ])
+      (or? (three? (mod? m down) (d x none) (d y (deep A none))) (
+        or? (three? (mod? m W) (d x none) (d y (zero-pt A))) (
+          or?
+            (any? (pts A) (λ b. Cl (Edge A) O none b × ((m ≡ W) × ((x ≡ none) × (y ≡ mid-pt A b))))
+              λ b. and? (act b) (three? (mod? m W) (d x none) (d y (mid-pt A b))))
+            (or?
+              (any? (pts A)
+                (λ b. Cl (Edge A) O none b × ((m ≡ down) × ((x ≡ mid-pt A b) × (y ≡ deep A b))))
+                λ b. and? (act b) (three? (mod? m down) (d x (mid-pt A b)) (d y (deep A b))))
+              (img? (deep A) (Edge A) (pts A) (in-pts A) d (edge? A) m x y)))))
+
+-- 有限モデルの(閉包の)辺
+rel? : (A : Spf Mod) (m : Mod) (x y : Pt A) → Dec (Cl (Edge A) m x y)
+rel? A = cl? (pt? A) (pts A) (in-pts A) (Edge A) (edge? A) (bound A) (small-edge A)
+
+val? : (A : Spf Mod) (x : Pt A) (p : ℕ) → Dec (Val A x p)
+val? ⊤ x p = no λ e. elim e [ ]
+val? (atom q) x p = ℕ_discrete q p
+val? (A ⋏ B) none p = or? (val? A none p) (val? B none p)
+val? (A ⋏ B) (some (inl x)) p = val? A (some x) p
+val? (A ⋏ B) (some (inr x)) p = val? B (some x) p
+val? (⟨ dia a ⟩ A) none p = no λ e. elim e [ ]
+val? (⟨ dia a ⟩ A) (some x) p = val? A x p
+val? (⟨ nabla ⟩ A) none p = no λ e. elim e [ ]
+val? (⟨ nabla ⟩ A) (some x) p = val? A x p
+val? (⟨ down ⟩ A) none p = no λ e. elim e [ ]
+val? (⟨ down ⟩ A) (some (inl x)) p = val? A x p
+val? (⟨ down ⟩ A) (some (inr x)) p = no λ e. elim e [ ]
+
+-- ------------------------------------------------------------ 真偽は判定できる
+
+mod _ (A : Spf Mod) where
+  abbrev Base : Frame Mod
+  Base = closed (Edge A)
+
+  -- 有限モデル
+  abbrev pub Finite : Frame Mod
+  Finite = glue (closed (Edge A)) (base A)
+
+  abbrev pub FiniteVal : Valuation (glue (closed (Edge A)) (base A))
+  FiniteVal = glue-val (closed (Edge A)) (base A) (Val A)
+
+  abbrev tp : Finite.World → Pt A
+  tp = top (closed (Edge A)) (base A)
+
+  hit? : (a : Dia) (v : Finite.World) → Dec (Hit (closed (Edge A)) (base A) a v)
+  hit? a (inl z) = unit?
+  hit? (one (fin zero)) (inr p) = unit?
+  hit? (one (fin (suc n))) (inr p) = none?
+  hit? (one ω) (inr p) = none?
+  hit? (two n) (inr p) = none?
+
+  dn? : (u : Finite.World) (y : Pt A) → Dec (Dn (closed (Edge A)) (base A) u y)
+  dn? (inl x) y = rel? A down x y
+  dn? (inr p) y = or? (rel? A down p.1 y) (rel? A nabla p.0 y)
+
+  nb? : (u : Finite.World) (y : Pt A) → Dec (Nb (closed (Edge A)) (base A) u y)
+  nb? (inl x) y = rel? A nabla x y
+  nb? (inr p) y = or? (rel? A nabla p.1 y) (rel? A nabla p.0 y)
+
+  -- R∇ の「同じ点」の場合は、残りの場合に含まれる
+  nb-of : (u v : Finite.World) → Finite.Rel nabla u v → Nb (closed (Edge A)) (base A) u (tp v)
+  nb-of u v (inl h) = h
+  nb-of u v (inr e) =
+      subst (λ v. Nb (closed (Edge A)) (base A) u (tp v)) e (nb-self (closed (Edge A)) (base A) u)
+
+  finite? : (m : Mod) (u v : Finite.World) → Dec (Finite.Rel m u v)
+  finite? (dia a) u v = and? (hit? a v) (rel? A (dia a) (bot (closed (Edge A)) (base A) u) (tp v))
+  finite? down u v = dn? u (tp v)
+  finite? nabla u v = map? (λ h. inl h) (nb-of u v) (nb? u (tp v))
+
+  -- 足した点は、対 (x, y) だけで決まると思ってよい
+  abbrev Pair : Pt A → Pt A → Type 0
+  Pair x y = Cl (Edge A) (dia (two zero)) x y
+
+  abbrev add : (x y : Pt A) → Pair x y → Finite.World
+  add x y e = inr (x, y, e)
+
+  same-out : (x y : Pt A) (e e' : Pair x y) (m : Mod) (z : Finite.World)
+      → Finite.Rel m (add x y e) z
+      → Finite.Rel m (add x y e') z
+  same-out x y e e' (dia a) z h = h
+  same-out x y e e' down z h = h
+  same-out x y e e' nabla z h = inl (nb-of (add x y e) z h)
+
+  same-hit : (a : Dia) (x y : Pt A) (e e' : Pair x y)
+      → Hit (closed (Edge A)) (base A) a (add x y e)
+      → Hit (closed (Edge A)) (base A) a (add x y e')
+  same-hit (one (fin zero)) x y e e' h = tt
+  same-hit (one (fin (suc n))) x y e e' h = h
+  same-hit (one ω) x y e e' h = h
+  same-hit (two n) x y e e' h = h
+
+  same-in : (x y : Pt A) (e e' : Pair x y) (m : Mod) (u : Finite.World)
+      → Finite.Rel m u (add x y e)
+      → Finite.Rel m u (add x y e')
+  same-in x y e e' (dia a) u h = (same-hit a x y e e' h.0, h.1)
+  same-in x y e e' down u h = h
+  same-in x y e e' nabla u h = inl (nb-of u (add x y e) h)
+
+  -- 式の真偽
+  holds? : (B : Spf Mod) (u : Finite.World) → Dec (Forces Finite FiniteVal u B)
+  holds? ⊤ u = unit?
+  holds? (atom p) u = val? A (bot (closed (Edge A)) (base A) u) p
+  holds? (B ⋏ C) u = and? (holds? B u) (holds? C u)
+  holds? (⟨ m ⟩ B) u = map? back forth (
+      or?
+        (any? (pts A) (λ y. Finite.Rel m u (inl y) × Forces Finite FiniteVal (inl y) B)
+          λ y. and? (finite? m u (inl y)) (holds? B (inl y)))
+        (any? (pts A) (λ x. Some (pts A) (Good x))
+          λ x.
+            any? (pts A) (Good x)
+              λ y. good? x y (rel? A (dia (two zero)) x y) λ e. holds? B (add x y e)))
+    where
+      Good : Pt A → Pt A → Type 0
+      Good x y =
+          (e : Pair x y) × (Finite.Rel m u (add x y e) × Forces Finite FiniteVal (add x y e) B)
+
+      good? : (x y : Pt A)
+          → Dec (Pair x y)
+          → ((e : Pair x y) → Dec (Forces Finite FiniteVal (add x y e) B))
+          → Dec (Good x y)
+      good? x y (no n) h = no λ g. n g.0
+      good? x y (yes e) h =
+          map? (λ g. (e, g))
+            (λ g. (same-in x y g.0 e m u g.1.0,
+              grow Finite FiniteVal (add x y g.0) (add x y e) (same-out x y g.0 e) (λ p s. s) B
+                g.1.1))
+            (and? (finite? m u (add x y e)) (h e))
+
+      back :
+          Some (pts A) (λ y. Finite.Rel m u (inl y) × Forces Finite FiniteVal (inl y) B)
+            ⊎ Some (pts A) (λ x. Some (pts A) (Good x))
+          → Forces Finite FiniteVal u (⟨ m ⟩ B)
+      back (inl s) = (inl s.0, s.1.1.0, s.1.1.1)
+      back (inr s) = let g = s.1.1.1.1 in (add s.0 s.1.1.0 g.0, g.1.0, g.1.1)
+
+      forth :
+          Forces Finite FiniteVal u (⟨ m ⟩ B)
+          → Some (pts A) (λ y. Finite.Rel m u (inl y) × Forces Finite FiniteVal (inl y) B)
+            ⊎ Some (pts A) λ x. Some (pts A) (Good x)
+      forth (inl y, h, f) = inl (y, (in-pts A y, (h, f)))
+      forth (inr (x, y, e), h, f) = inr (x, (in-pts A x, (y, (in-pts A y, (e, (h, f))))))
+
+-- ------------------------------------------------------------ 準同型
+
+-- 真な式は、辺と付値を保つ写像で保たれる
+forces-map : (F G : Frame Mod) (V : Valuation F) (V' : Valuation G) (h : F.World → G.World)
+    → ((m : Mod) (x y : F.World) → F.Rel m x y → G.Rel m (h x) (h y))
+    → ((x : F.World) (p : ℕ) → V x p → V' (h x) p)
+    → (B : Spf Mod) (x : F.World) → Forces F V x B
+    → Forces G V' (h x) B
+forces-map F G V V' h e v ⊤ x s = tt
+forces-map F G V V' h e v (atom p) x s = v x p s
+forces-map F G V V' h e v (B ⋏ C) x s =
+    (forces-map F G V V' h e v B x s.0, forces-map F G V V' h e v C x s.1)
+forces-map F G V V' h e v (⟨ m ⟩ B) x s =
+    (h s.0, e m x s.0 s.1, forces-map F G V V' h e v B s.0 s.2)
+
+-- 根で A 自身が真
+val-l : (A B : Spf Mod) (x : Pt A) (p : ℕ) → Val A x p → Val (A ⋏ B) (lift inl x) p
+val-l A B none p s = inl s
+val-l A B (some x) p s = s
+
+val-r : (A B : Spf Mod) (x : Pt B) (p : ℕ) → Val B x p → Val (A ⋏ B) (lift inr x) p
+val-r A B none p s = inr s
+val-r A B (some x) p s = s
+
+self-true : (A : Spf Mod) → Forces (Base A) (Val A) none A
+self-true ⊤ = tt
+self-true (atom p) = refl
+self-true (A ⋏ B) =
+    (forces-map (Base A) (Base (A ⋏ B)) (Val A) (Val (A ⋏ B)) (lift inl)
+        (λ m x y. cl-map (Edge A) (Edge (A ⋏ B)) (lift inl) λ m x y e.
+          ed (AndEdge.in-l (record { src = x; tgt = y; at-src = refl; at-tgt = refl; edge = e })))
+        (val-l A B) A none (self-true A),
+      forces-map (Base B) (Base (A ⋏ B)) (Val B) (Val (A ⋏ B)) (lift inr)
+        (λ m x y. cl-map (Edge B) (Edge (A ⋏ B)) (lift inr) λ m x y e.
+          ed (AndEdge.in-r (record { src = x; tgt = y; at-src = refl; at-tgt = refl; edge = e })))
+        (val-r A B) B none (self-true B))
+self-true (⟨ dia a ⟩ A) = (some none, ed (DiaEdge.to refl refl refl),
+    forces-map (Base A) (Base (⟨ dia a ⟩ A)) (Val A) (Val (⟨ dia a ⟩ A)) some
+      (λ m x y. cl-map (Edge A) (Edge (⟨ dia a ⟩ A)) some λ m x y e.
+        ed (DiaEdge.old (record { src = x; tgt = y; at-src = refl; at-tgt = refl; edge = e })))
+      (λ x p s. s) A none (self-true A))
+self-true (⟨ nabla ⟩ A) = (some none, ed (NabEdge.to refl refl refl),
+    forces-map (Base A) (Base (⟨ nabla ⟩ A)) (Val A) (Val (⟨ nabla ⟩ A)) some
+      (λ m x y. cl-map (Edge A) (Edge (⟨ nabla ⟩ A)) some λ m x y e.
+        ed (NabEdge.old (record { src = x; tgt = y; at-src = refl; at-tgt = refl; edge = e })))
+      (λ x p s. s) A none (self-true A))
+self-true (⟨ down ⟩ A) = (deep A none, ed (DownEdge.to refl refl refl),
+    forces-map (Base A) (Base (⟨ down ⟩ A)) (Val A) (Val (⟨ down ⟩ A)) (deep A)
+      (λ m x y. cl-map (Edge A) (Edge (⟨ down ⟩ A)) (deep A) λ m x y e.
+        ed (DownEdge.old (record { src = x; tgt = y; at-src = refl; at-tgt = refl; edge = e })))
+      (λ x p s. s) A none (self-true A))
+
+finite-true : (A : Spf Mod) → Forces (Finite A) (FiniteVal A) (inl none) A
+finite-true A =
+    forces-map (Base A) (Finite A) (Val A) (FiniteVal A) inl keep (λ x p s. s) A none (self-true A)
+  where
+    keep : (m : Mod) (x y : Pt A) → Cl (Edge A) m x y → (Finite A).Rel m (inl x) (inl y)
+    keep (dia a) x y h = (tt, h)
+    keep down x y h = h
+    keep nabla x y h = inl h
+
+-- A が真の点 p をもつモデル G へ、骨組みから写す。⟨2⟩ の行き先にループがあることを使う
+mod _ (G : Frame Mod) (VG : Valuation G) (c : IsBI G VG)
+    (lp : (n : ℕ) (u v : G.World) → G.Rel (dia (two n)) u v → G.Rel (dia (one ω)) v v) where
+  abbrev ext : {X : Type 0} → G.World → (X → G.World) → Option X → G.World
+  ext p h none = p
+  ext p h (some x) = h x
+
+  record Map (A : Spf Mod) (p : G.World) : Type 0 where
+    h : Sub A → G.World
+    edges : (m : Mod) (x y : Pt A) → Edge A m x y → G.Rel m (ext p h x) (ext p h y)
+    vals : (x : Pt A) (q : ℕ) → Val A x q → VG (ext p h x) q
+
+  -- 辺が写れば、閉包も写る
+  whole : {A : Spf Mod} {p : G.World} (f : Map A p) (m : Mod) (x y : Pt A)
+      → Cl (Edge A) m x y
+      → G.Rel m (ext p f.h x) (ext p f.h y)
+  whole {A} {p} f = into (Edge A) G c.base (ext p f.h) f.edges
+
+  -- 両端が等しい点に替える
+  move :
+      (m m' : Mod) {x x' y y' : G.World} → m ≡ m' → x ≡ x' → y ≡ y' → G.Rel m' x' y' → G.Rel m x y
+  move m m' {x} {x'} {y} {y'} em ex ey r =
+      subst (λ m. G.Rel m x y) (sym em)
+        (subst (λ x. G.Rel m' x y) (sym ex) (subst (λ y. G.Rel m' x' y) (sym ey) r))
+
+  self-loop : (a : Dia) (x y : G.World) → IsTwo a → G.Rel (dia a) x y → G.Rel W y y
+  self-loop (one r) x y t e = elim t [ ]
+  self-loop (two n) x y t e = lp n x y e
+
+  mapping : (A : Spf Mod) (p : G.World) → Forces G VG p A → Map A p
+  mapping ⊤ p s = record {
+    h = λ x. elim x [ ];
+    edges = λ m x y e. elim e [ ];
+    vals = λ x q v. elim v [ ];
+  }
+  mapping (atom q) p s = record {
+    h = λ x. elim x [ ];
+    edges = λ m x y e. elim e [ ];
+    vals = λ x q' v. at-root x q' v;
+  }
+    where
+      at-root : (x : Option (Empty {0})) (q' : ℕ) → q ≡ q' → VG (ext p (λ x. elim x [ ]) x) q'
+      at-root none q' v = subst (VG p) v s
+      at-root (some x) q' v = elim x [ ]
+  mapping (A ⋏ B) p s = both (mapping A p s.0) (mapping B p s.1)
+    where
+      both : Map A p → Map B p → Map (A ⋏ B) p
+      both f g = record { h = h; edges = edges; vals = vals }
+        where
+          h : Sub A ⊎ Sub B → G.World
+          h (inl x) = f.h x
+          h (inr y) = g.h y
+
+          on-l : (x : Pt A) → ext p h (lift inl x) ≡ ext p f.h x
+          on-l none = refl
+          on-l (some x) = refl
+
+          on-r : (x : Pt B) → ext p h (lift inr x) ≡ ext p g.h x
+          on-r none = refl
+          on-r (some x) = refl
+
+          edges :
+              (m : Mod) (x y : Pt (A ⋏ B)) → Edge (A ⋏ B) m x y → G.Rel m (ext p h x) (ext p h y)
+          edges m x y (AndEdge.in-l e) =
+              move m m refl (ap (ext p h) e.at-src ∙ on-l e.src)
+                (ap (ext p h) e.at-tgt ∙ on-l e.tgt) (f.edges m e.src e.tgt e.edge)
+          edges m x y (AndEdge.in-r e) =
+              move m m refl (ap (ext p h) e.at-src ∙ on-r e.src)
+                (ap (ext p h) e.at-tgt ∙ on-r e.tgt) (g.edges m e.src e.tgt e.edge)
+
+          vals : (x : Pt (A ⋏ B)) (q : ℕ) → Val (A ⋏ B) x q → VG (ext p h x) q
+          vals none q (inl v) = f.vals none q v
+          vals none q (inr v) = g.vals none q v
+          vals (some (inl x)) q v = f.vals (some x) q v
+          vals (some (inr x)) q v = g.vals (some x) q v
+  mapping (⟨ dia a ⟩ A) p s = kid (mapping A s.0 s.2)
+    where
+      kid : Map A s.0 → Map (⟨ dia a ⟩ A) p
+      kid f = record { h = ext s.0 f.h; edges = edges; vals = vals }
+        where
+          edges : (m : Mod) (x y : Pt (⟨ dia a ⟩ A))
+              → Edge (⟨ dia a ⟩ A) m x y
+              → G.Rel m (ext p (ext s.0 f.h) x) (ext p (ext s.0 f.h) y)
+          edges m x y (DiaEdge.to em ex ey) =
+              move m (dia a) em (ap (ext p (ext s.0 f.h)) ex) (ap (ext p (ext s.0 f.h)) ey) s.1
+          edges m x y (DiaEdge.self t em ex ey) =
+              move m W em (ap (ext p (ext s.0 f.h)) ex) (ap (ext p (ext s.0 f.h)) ey)
+                (self-loop a p s.0 t s.1)
+          edges m x y (DiaEdge.old e) =
+              move m m refl (ap (ext p (ext s.0 f.h)) e.at-src) (ap (ext p (ext s.0 f.h)) e.at-tgt)
+                (f.edges m e.src e.tgt e.edge)
+
+          vals :
+              (x : Pt (⟨ dia a ⟩ A)) (q : ℕ) → Val (⟨ dia a ⟩ A) x q → VG (ext p (ext s.0 f.h) x) q
+          vals none q v = elim v [ ]
+          vals (some x) q v = f.vals x q v
+  mapping (⟨ nabla ⟩ A) p s = kid (mapping A s.0 s.2)
+    where
+      kid : Map A s.0 → Map (⟨ nabla ⟩ A) p
+      kid f = record { h = ext s.0 f.h; edges = edges; vals = vals }
+        where
+          edges : (m : Mod) (x y : Pt (⟨ nabla ⟩ A))
+              → Edge (⟨ nabla ⟩ A) m x y
+              → G.Rel m (ext p (ext s.0 f.h) x) (ext p (ext s.0 f.h) y)
+          edges m x y (NabEdge.to em ex ey) =
+              move m nabla em (ap (ext p (ext s.0 f.h)) ex) (ap (ext p (ext s.0 f.h)) ey) s.1
+          edges m x y (NabEdge.old e) =
+              move m m refl (ap (ext p (ext s.0 f.h)) e.at-src) (ap (ext p (ext s.0 f.h)) e.at-tgt)
+                (f.edges m e.src e.tgt e.edge)
+
+          vals :
+              (x : Pt (⟨ nabla ⟩ A)) (q : ℕ) → Val (⟨ nabla ⟩ A) x q → VG (ext p (ext s.0 f.h) x) q
+          vals none q v = elim v [ ]
+          vals (some x) q v = f.vals x q v
+  mapping (⟨ down ⟩ A) p s = under (mapping A s.0 s.2)
+    where
+      under : Map A s.0 → Map (⟨ down ⟩ A) p
+      under f = record { h = h; edges = edges; vals = vals }
+        where
+          -- 中間点は、条件 IV.2 の証人へ写す
+          half : (b : Pt A) → Dec (Cl (Edge A) O none b) → G.World
+          half b (yes k) = (c.base.iv2 (fin zero) p s.0 (ext s.0 f.h b) s.1 (whole f O none b k)).0
+          half b (no n) = p
+
+          half-in : (b : Pt A) (d : Dec (Cl (Edge A) O none b))
+              → Cl (Edge A) O none b
+              → G.Rel W p (half b d)
+          half-in b (yes k) _ =
+              (c.base.iv2 (fin zero) p s.0 (ext s.0 f.h b) s.1 (whole f O none b k)).1
+          half-in b (no n) k = absurd (n k)
+
+          half-out : (b : Pt A) (d : Dec (Cl (Edge A) O none b))
+              → Cl (Edge A) O none b
+              → G.Rel down (half b d) (ext s.0 f.h b)
+          half-out b (yes k) _ =
+              (c.base.iv2 (fin zero) p s.0 (ext s.0 f.h b) s.1 (whole f O none b k)).2
+          half-out b (no n) k = absurd (n k)
+
+          h : Option (Sub A) ⊎ Option (Option (Sub A)) → G.World
+          h (inl x) = ext s.0 f.h x
+          h (inr none) = (c.base.iv1 p s.0 s.1).0
+          h (inr (some b)) = half b (rel? A O none b)
+
+          edges : (m : Mod) (x y : Pt (⟨ down ⟩ A))
+              → Edge (⟨ down ⟩ A) m x y
+              → G.Rel m (ext p h x) (ext p h y)
+          edges m x y (DownEdge.to em ex ey) =
+              move m down em (ap (ext p h) ex) (ap (ext p h) ey) s.1
+          edges m x y (DownEdge.zer em ex ey) =
+              move m W em (ap (ext p h) ex) (ap (ext p h) ey) (c.base.iv1 p s.0 s.1).1
+          edges m x y (DownEdge.half b k em ex ey) =
+              move m W em (ap (ext p h) ex) (ap (ext p h) ey) (half-in b (rel? A O none b) k)
+          edges m x y (DownEdge.fall b k em ex ey) =
+              move m down em (ap (ext p h) ex) (ap (ext p h) ey) (half-out b (rel? A O none b) k)
+          edges m x y (DownEdge.old e) =
+              move m m refl (ap (ext p h) e.at-src) (ap (ext p h) e.at-tgt)
+                (f.edges m e.src e.tgt e.edge)
+
+          vals : (x : Pt (⟨ down ⟩ A)) (q : ℕ) → Val (⟨ down ⟩ A) x q → VG (ext p h x) q
+          vals none q v = elim v [ ]
+          vals (some (inl x)) q v = f.vals x q v
+          vals (some (inr x)) q v = elim v [ ]
+
+  -- 足した点は、条件 IV.3 の証人へ写す
+  mod _ {A : Spf Mod} {p : G.World} (f : Map A p) where
+    H : Pt A → G.World
+    H = ext p f.h
+
+    wit : (x y : Pt A) (e : Cl (Edge A) (dia (two zero)) x y)
+        → (d : G.World) × G.Rel nabla (ext p f.h x) d
+          × G.Rel down d (ext p f.h x)
+          × ((m : Mod) (z : G.World) → G.Rel m (ext p f.h y) z → G.Rel m d z)
+          × ((q : ℕ) → VG (ext p f.h y) q → VG d q)
+    wit x y e = c.iv3 zero (ext p f.h x) (ext p f.h y) (whole f (dia (two zero)) x y e)
+
+    K : (Finite A).World → G.World
+    K (inl x) = ext p f.h x
+    K (inr (x, y, e)) = (wit x y e).0
+
+    -- 出る側:bot からの辺はどれも K からの辺
+    from-bot : (m : Mod) (u : (Finite A).World) (z : G.World)
+        → G.Rel m (ext p f.h (bot (closed (Edge A)) (base A) u)) z
+        → G.Rel m (K u) z
+    unfolding K
+    from-bot m (inl x) z r = r
+    from-bot m (inr (x, y, e)) z r = (wit x y e).3 m z r
+
+    -- 入る側:top への辺のあとに R∇
+    to-top :
+        (v : (Finite A).World) → G.Rel nabla (ext p f.h (top (closed (Edge A)) (base A) v)) (K v)
+    unfolding K
+    to-top (inl z) = c.base.i3 (ext p f.h z)
+    to-top (inr (x, y, e)) = (wit x y e).1
+
+    K-dn : (u : (Finite A).World) (z : Pt A)
+        → Dn (closed (Edge A)) (base A) u z
+        → G.Rel down (K u) (ext p f.h z)
+    unfolding K
+    K-dn (inl x) z r = whole f down x z r
+    K-dn (inr (x, y, e)) z (inl r) =
+        from-bot down (inr (x, y, e)) (ext p f.h z) (whole f down y z r)
+    K-dn (inr (x, y, e)) z (inr r) =
+        c.base.ii5 (wit x y e).0 (ext p f.h x) (ext p f.h z) (wit x y e).2 (whole f nabla x z r)
+
+    K-nb : (u : (Finite A).World) (z : Pt A)
+        → Nb (closed (Edge A)) (base A) u z
+        → G.Rel nabla (K u) (ext p f.h z)
+    unfolding K
+    K-nb (inl x) z r = whole f nabla x z r
+    K-nb (inr (x, y, e)) z (inl r) =
+        from-bot nabla (inr (x, y, e)) (ext p f.h z) (whole f nabla y z r)
+    K-nb (inr (x, y, e)) z (inr r) =
+        c.base.ii2 (wit x y e).0 (ext p f.h x) (ext p f.h z)
+          (c.base.i5 (wit x y e).0 (ext p f.h x) (wit x y e).2) (whole f nabla x z r)
+
+    K-dia : (a : Dia) (u v : (Finite A).World)
+        → Hit (closed (Edge A)) (base A) a v
+        → G.Rel (dia a) (K u) (ext p f.h (top (closed (Edge A)) (base A) v))
+        → G.Rel (dia a) (K u) (K v)
+    unfolding K
+    K-dia a u (inl z) h r = r
+    K-dia (one (fin zero)) u (inr (x, y, e)) h r =
+        c.base.ii4 (fin zero) (K u) (ext p f.h x) (wit x y e).0 r (wit x y e).1
+    K-dia (one (fin (suc n))) u (inr q) h r = absurd h
+    K-dia (one ω) u (inr q) h r = absurd h
+    K-dia (two n) u (inr q) h r = absurd h
+
+    K-edge : (m : Mod) (u v : (Finite A).World) → (Finite A).Rel m u v → G.Rel m (K u) (K v)
+    K-edge (dia a) u v r = K-dia a u v r.0 (
+        from-bot (dia a) u (ext p f.h (top (closed (Edge A)) (base A) v)) (
+          whole f (dia a) (bot (closed (Edge A)) (base A) u) (top (closed (Edge A)) (base A) v)
+            r.1))
+    K-edge down u v r =
+        c.base.ii5 (K u) (ext p f.h (top (closed (Edge A)) (base A) v)) (K v)
+          (K-dn u (top (closed (Edge A)) (base A) v) r) (to-top v)
+    K-edge nabla u v (inl r) =
+        c.base.ii2 (K u) (ext p f.h (top (closed (Edge A)) (base A) v)) (K v)
+          (K-nb u (top (closed (Edge A)) (base A) v) r) (to-top v)
+    K-edge nabla u v (inr q) = subst (λ v. G.Rel nabla (K u) (K v)) q (c.base.i3 (K u))
+
+    K-val : (u : (Finite A).World) (q : ℕ) → FiniteVal A u q → VG (K u) q
+    unfolding K
+    K-val (inl x) q v = f.vals x q v
+    K-val (inr (x, y, e)) q v = (wit x y e).4 q (f.vals y q v)
+
+    -- 有限モデルの根で真な式は、p でも真
+    follow : (B : Spf Mod) → Forces (Finite A) (FiniteVal A) (inl none) B → Forces G VG p B
+    unfolding K
+    follow B s = forces-map (Finite A) G (FiniteVal A) VG K K-edge K-val B (inl none) s
+
+-- ------------------------------------------------------------ 判定
+
+-- [PL, Thm 3.19] に当たる:A ⊢ B は、A の有限モデルの根で B が真なことと同じ
+pub finite-model :
+    (A B : Spf Mod) → Fit (Unit {0}) A → BIω A B ↔ Forces (Finite A) (FiniteVal A) (inl none) B
+finite-model A B g =
+    (λ d.
+        sound (Finite A) (FiniteVal A) (glue-isBI (closed (Edge A)) (base A) (Val A)) d (inl none)
+          (finite-true A),
+      λ s.
+        let L : Type 0 = Unit {0} in
+        let r : (M L).World = inl (St.root A) in
+        let f = mapping (M L) (VM L) (isBI L) (loop L tt) A r (in-true L A g (St.root A) Id) in
+        true-in L B r (follow (M L) (VM L) (isBI L) (loop L tt) f B s))
+
+pub decide-BIω : (A B : Spf Mod) → Fit (Unit {0}) A → Dec (BIω A B)
+decide-BIω A B g = let e = finite-model A B g in map? e.1 e.0 (holds? A B (inl none))
+
+pub decide-BI : (A B : Spf ModF) → Fit (Unit {0}) (embed A) → Dec (BI A B)
+decide-BI A B g = let e = conservative A B in map? e.1 e.0 (decide-BIω (embed A) (embed B) g)

@@ -1,0 +1,693 @@
+-- 有限の点の上で、閉包 Cl E(Bi.Closure)の辺があるかどうかを判定する。
+-- 規則を 1 段当てることを、増えなくなるまでくり返す。増えるたびに事実の数が増えるので、事実の総数の回数で止まる。
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use Empty, inl, inr, ◌⊎◌
+from std.Nat use
+    dec_le, le_refl, le_trans, suc, suc-le-suc, zero, zero-le, ℕ, ℕ_discrete, ◌+◌, ◌<◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌≡◌
+from wormlab.Bi.Closure use Ch, Cl, Cr, U, ch, cr, ed, rf, un
+from wormlab.Bi.Syntax use Below, Dia, Mod, Push, Rank, dia, down, fin, nabla, one, rk, two, ω
+from wormlab.Lin use cn, given, lin, v, ◌⊕◌
+from wormlab.Order use nat-irrefl, nat-tri
+from wormlab.Wc.Basic use in-left, in-right
+from wormlab.Wc.Size use len
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+-- ------------------------------------------------------------ 判定の道具
+
+pub and? : {A B : Type 0} → Dec A → Dec B → Dec (A × B)
+and? (yes a) (yes b) = yes (a, b)
+and? (no n) _ = no λ p. n p.0
+and? (yes a) (no n) = no λ p. n p.1
+
+pub or? : {A B : Type 0} → Dec A → Dec B → Dec (A ⊎ B)
+or? (yes a) _ = yes (inl a)
+or? (no n) (yes b) = yes (inr b)
+or? (no n) (no k) = no λ s. elim s [ inl a ↦ n a | inr b ↦ k b ]
+
+pub unit? : Dec (Unit {0})
+unit? = yes tt
+
+pub none? : Dec ⊥
+none? = no λ e. e
+
+pub map? : {A B : Type 0} → (A → B) → (B → A) → Dec A → Dec B
+map? f g (yes a) = yes (f a)
+map? f g (no n) = no λ b. n (g b)
+
+-- 列の中を探す
+abbrev pub Some : {A : Type 0} → List A → (A → Type 0) → Type 0
+Some {A} l Q = (x : A) × (x ∈ l × Q x)
+
+pub any? : {A : Type 0} (l : List A) (Q : A → Type 0) → ((x : A) → Dec (Q x)) → Dec (Some l Q)
+any? [] Q d = no λ s. elim s.1.0 [ ]
+any? (x ∷ l) Q d = go (d x) (any? l Q d)
+  where
+    from : ¬ (Q x) → ¬ (Some l Q) → ¬ (Some (x ∷ l) Q)
+    from n k (_, (here, q)) = n q
+    from n k (y, (there m, q)) = k (y, (m, q))
+
+    go : Dec (Q x) → Dec (Some l Q) → Dec (Some (x ∷ l) Q)
+    go (yes q) _ = yes (x, (here, q))
+    go (no n) (yes s) = yes (s.0, (there s.1.0, s.1.1))
+    go (no n) (no k) = no (from n k)
+
+abbrev IsSuc : ℕ → Type 0
+IsSuc zero = Empty {0}
+IsSuc (suc n) = Unit {0}
+
+snz : {n : ℕ} → ¬ (suc n ≡ zero)
+snz e = elim (subst IsSuc e tt) [ ]
+
+abbrev num : Rank → ℕ
+num (fin n) = suc n
+num ω = zero
+
+rank? : (r s : Rank) → Dec (r ≡ s)
+rank? (fin m) (fin n) = map? (ap fin) (λ e. std.Nat.suc_inj (ap num e)) (ℕ_discrete m n)
+rank? (fin m) ω = no λ e. snz (ap num e)
+rank? ω (fin n) = no λ e. snz (sym (ap num e))
+rank? ω ω = yes refl
+
+abbrev val : Dia → Rank
+val (one r) = r
+val (two n) = fin n
+
+abbrev is-one : Dia → ℕ
+is-one (one r) = zero
+is-one (two n) = suc zero
+
+dia? : (a b : Dia) → Dec (a ≡ b)
+dia? (one r) (one s) = map? (ap one) (λ e. ap val e) (rank? r s)
+dia? (one r) (two n) = no λ e. snz (sym (ap is-one e))
+dia? (two m) (one s) = no λ e. snz (ap is-one e)
+dia? (two m) (two n) =
+    map? (ap two) (λ e. std.Nat.suc_inj (ap (λ a. num (val a)) e)) (ℕ_discrete m n)
+
+abbrev kind : Mod → ℕ
+kind (dia a) = zero
+kind down = 1
+kind nabla = 2
+
+abbrev in-dia : Mod → Dia
+in-dia (dia a) = a
+in-dia down = one ω
+in-dia nabla = one ω
+
+pub mod? : (m k : Mod) → Dec (m ≡ k)
+mod? (dia a) (dia b) = map? (ap dia) (λ e. ap in-dia e) (dia? a b)
+mod? (dia a) down = no λ e. snz (sym (ap kind e))
+mod? (dia a) nabla = no λ e. snz (sym (ap kind e))
+mod? down (dia a) = no λ e. snz (ap kind e)
+mod? down down = yes refl
+mod? down nabla = no λ e. snz (sym (std.Nat.suc_inj (ap kind e)))
+mod? nabla (dia a) = no λ e. snz (ap kind e)
+mod? nabla down = no λ e. snz (std.Nat.suc_inj (ap kind e))
+mod? nabla nabla = yes refl
+
+below? : (r s : Rank) → Dec (Below r s)
+below? (fin m) (fin n) = dec_le (suc m) n
+below? (fin m) ω = unit?
+below? ω s = none?
+
+push? : (r s : Rank) → Dec (Push r s)
+push? (fin m) (fin n) = dec_le (suc m) n
+push? (fin m) ω = unit?
+push? ω (fin n) = none?
+push? ω ω = unit?
+
+u? : (m k : Mod) → Dec (U m k)
+u? (dia (one r)) (dia (one s)) = below? s r
+u? (dia (two n)) (dia (two m)) = dec_le (suc m) n
+u? (dia (two n)) (dia (one s)) = rank? s (fin (suc n))
+u? (dia (one r)) (dia (two n)) = none?
+u? (dia (one r)) nabla = unit?
+u? (dia (two n)) nabla = none?
+u? (dia a) down = none?
+u? down (dia a) = none?
+u? down down = none?
+u? down nabla = unit?
+u? nabla k = none?
+
+ch? : (m k l : Mod) → Dec (Ch m k l)
+ch? (dia a) (dia b) (dia d) = and? (rank? (rk a) (rk b)) (dia? b d)
+ch? (dia a) (dia b) down = none?
+ch? (dia a) (dia b) nabla = none?
+ch? (dia (one r)) nabla l = mod? l (dia (one (fin zero)))
+ch? (dia (two n)) nabla l = none?
+ch? (dia a) down l = none?
+ch? nabla (dia (one r)) l = mod? l (dia (one (fin zero)))
+ch? nabla (dia (two n)) l = none?
+ch? nabla nabla l = mod? l nabla
+ch? nabla down l = none?
+ch? down nabla l = mod? l down
+ch? down (dia a) l = none?
+ch? down down l = none?
+
+cr? : (m k l : Mod) → Dec (Cr m k l)
+cr? (dia a) (dia b) (dia d) = and? (push? (rk b) (rk a)) (dia? b d)
+cr? (dia (two n)) (dia b) down = unit?
+cr? (dia (one r)) (dia b) down = none?
+cr? (dia a) (dia b) nabla = none?
+cr? (dia a) down l = none?
+cr? (dia a) nabla l = none?
+cr? down k l = none?
+cr? nabla k l = none?
+
+-- ------------------------------------------------------------ 有限個のモダリティ
+
+-- 有限の添字は N 以下([PL] の番号では N + 1 以下)
+abbrev pub Small : ℕ → Mod → Type 0
+Small N (dia (one (fin n))) = n ≤ N
+Small N (dia (one ω)) = Unit {0}
+Small N (dia (two n)) = suc n ≤ N
+Small N down = Unit {0}
+Small N nabla = Unit {0}
+
+upto : ℕ → List Mod
+upto zero = [ dia (one (fin zero)) ]
+upto (suc N) = dia (one (fin (suc N))) ∷ dia (two N) ∷ upto N
+
+smalls : ℕ → List Mod
+smalls N = dia (one ω) ∷ down ∷ nabla ∷ upto N
+
+le-split : (n N : ℕ) → n ≤ suc N → (n ≡ suc N) ⊎ (n ≤ N)
+le-split n N h = elim (nat-tri n (suc N)) [
+  | inl p ↦ inr (drop p)
+  | inr (inl e) ↦ inl e
+  | inr (inr p) ↦ absurd (nat-irrefl n (le_trans (suc-le-suc h) p))
+]
+  where
+    drop : {a b : ℕ} → suc a ≤ suc b → a ≤ b
+    drop (suc-le-suc h) = h
+
+one-in : (n N : ℕ) → n ≤ N → dia (one (fin n)) ∈ upto N
+unfolding upto
+one-in zero zero h = here
+one-in (suc n) zero h = elim h [ ]
+one-in n (suc N) h = elim (le-split n N h) [
+  | inl e ↦ subst (λ k. dia (one (fin k)) ∈ upto (suc N)) (sym e) here
+  | inr p ↦ there (there (one-in n N p))
+]
+
+two-in : (n N : ℕ) → suc n ≤ N → dia (two n) ∈ upto N
+unfolding upto
+two-in n zero h = elim h [ ]
+two-in n (suc N) h = elim (le-split (suc n) N h) [
+  | inl e ↦ subst (λ k. dia (two k) ∈ upto (suc N)) (sym (std.Nat.suc_inj e)) (there here)
+  | inr p ↦ there (there (two-in n N p))
+]
+
+small-in : (N : ℕ) (m : Mod) → Small N m → m ∈ smalls N
+unfolding smalls
+small-in N (dia (one (fin n))) h = there (there (there (one-in n N h)))
+small-in N (dia (one ω)) h = here
+small-in N (dia (two n)) h = there (there (there (two-in n N h)))
+small-in N down h = there here
+small-in N nabla h = there (there here)
+
+-- N より大きい有限の添字は ω に直す
+data Cut (N : ℕ) : Rank → Rank → Type 0 where
+  stay : {n : ℕ} → n ≤ N → Cut N (fin n) (fin n)
+  big : {n : ℕ} → N < n → Cut N (fin n) ω
+  top : Cut N ω ω
+
+cut : (N : ℕ) (r : Rank) → (t : Rank) × Cut N r t
+cut N ω = (ω, top)
+cut N (fin n) = elim (dec_le n N) [ yes h ↦ (fin n, stay h) | no h ↦ (ω, big (other h)) ]
+  where
+    other : ¬ (n ≤ N) → N < n
+    other h = elim (nat-tri N n) [
+      | inl p ↦ p
+      | inr (inl e) ↦ absurd (h (subst (λ k. k ≤ N) e (le_refl N)))
+      | inr (inr p) ↦ absurd (h (std.Nat.le_of_lt p))
+    ]
+
+cut-push : {N : ℕ} {r s r' s' : Rank} → Cut N r r' → Cut N s s' → Push s r → Push s' r'
+cut-push (stay h) (stay k) p = p
+cut-push {N} (stay h) (big {n} k) p =
+    absurd (nat-irrefl N (le_trans (le_trans k (std.Nat.le_of_lt p)) h))
+cut-push (stay h) top p = p
+cut-push (big h) (stay k) p = tt
+cut-push (big h) (big k) p = tt
+cut-push (big h) top p = tt
+cut-push top (stay k) p = tt
+cut-push top (big k) p = tt
+cut-push top top p = tt
+
+cut-below :
+    {N : ℕ} {r s r' s' : Rank} → Cut N r r' → Cut N s s' → Below s r → Below s' r' ⊎ (r' ≡ s')
+cut-below (stay h) (stay k) p = inl p
+cut-below {N} (stay h) (big k) p =
+    absurd (nat-irrefl N (le_trans (le_trans k (std.Nat.le_of_lt p)) h))
+cut-below (stay h) top p = absurd p
+cut-below (big h) (stay k) p = inl tt
+cut-below (big h) (big k) p = inr refl
+cut-below (big h) top p = absurd p
+cut-below top (stay k) p = inl tt
+cut-below top (big k) p = inr refl
+cut-below top top p = absurd p
+
+cut-same : {N : ℕ} {r r' s' : Rank} → Cut N r r' → Cut N r s' → r' ≡ s'
+cut-same (stay h) (stay k) = refl
+cut-same {N} (stay h) (big k) = absurd (nat-irrefl N (le_trans k h))
+cut-same {N} (big h) (stay k) = absurd (nat-irrefl N (le_trans h k))
+cut-same (big h) (big k) = refl
+cut-same top top = refl
+
+-- ------------------------------------------------------------ 1 段の規則
+
+mod _ {W : Type 0} (w? : (x y : W) → Dec (x ≡ y)) (pts : List W) (every : (x : W) → x ∈ pts)
+    (E : Mod → W → W → Type 0) (e? : (m : Mod) (x y : W) → Dec (E m x y)) (N : ℕ)
+    (small : (m : Mod) (x y : W) → E m x y → Small N m) where
+  abbrev Holds : Type 0
+  Holds = Mod → W → W → Bool
+
+  abbrev On : Holds → Mod → W → W → Type 0
+  On S m x y = S m x y ≡ true
+
+  -- S から、規則 1 つで出る
+  abbrev Step : Holds → Mod → W → W → Type 0
+  Step S m x y =
+      E m x y
+      ⊎ (((m ≡ nabla) × (x ≡ y))
+          ⊎ (Some (smalls N) (λ k. U k m × On S k x y)
+              ⊎ (Some (smalls N)
+                    (λ k. Some (smalls N) λ l. Some pts λ z. Ch k l m × (On S k x z × On S l z y))
+                  ⊎ Some (smalls N) λ k.
+                    Some (smalls N) λ l. Some pts λ z. Cr k l m × (On S k z x × On S l z y))))
+
+  on? : (b : Bool) → Dec (b ≡ true)
+  on? true = yes refl
+  on? false = no false≢true
+
+  step? : (S : Holds) (m : Mod) (x y : W) → Dec (Step S m x y)
+  step? S m x y = or? (e? m x y) (
+      or? (and? (mod? m nabla) (w? x y)) (
+        or? (any? (smalls N) (λ k. U k m × On S k x y) λ k. and? (u? k m) (on? (S k x y))) (
+          or?
+            (any? (smalls N)
+              (λ k. Some (smalls N) λ l. Some pts λ z. Ch k l m × (On S k x z × On S l z y))
+              λ k.
+                any? (smalls N) (λ l. Some pts λ z. Ch k l m × (On S k x z × On S l z y))
+                  λ l.
+                    any? pts (λ z. Ch k l m × (On S k x z × On S l z y))
+                      λ z. and? (ch? k l m) (and? (on? (S k x z)) (on? (S l z y))))
+            (any? (smalls N)
+              (λ k. Some (smalls N) λ l. Some pts λ z. Cr k l m × (On S k z x × On S l z y))
+              λ k.
+                any? (smalls N) (λ l. Some pts λ z. Cr k l m × (On S k z x × On S l z y))
+                  λ l.
+                    any? pts (λ z. Cr k l m × (On S k z x × On S l z y))
+                      λ z. and? (cr? k l m) (and? (on? (S k z x)) (on? (S l z y)))))))
+
+  Sound : Holds → Type 0
+  Sound S = (m : Mod) (x y : W) → On S m x y → Cl E m x y
+
+  step-sound : (S : Holds) → Sound S → (m : Mod) (x y : W) → Step S m x y → Cl E m x y
+  unfolding Sound
+  step-sound S h m x y (inl e) = ed e
+  step-sound S h m x y (inr (inl p)) =
+      subst (λ k. Cl E k x y) (sym p.0) (subst (λ z. Cl E nabla x z) p.1 rf)
+  step-sound S h m x y (inr (inr (inl (k, (i, (u, a)))))) = un u (h k x y a)
+  step-sound S h m x y (inr (inr (inr (inl (k, (i, (l, (j, (z, (q, (u, (a, b)))))))))))) =
+      ch u (h k x z a) (h l z y b)
+  step-sound S h m x y (inr (inr (inr (inr (k, (i, (l, (j, (z, (q, (u, (a, b)))))))))))) =
+      cr u (h k z x a) (h l z y b)
+
+  -- 1 段すすめる
+  or-dec : {A : Type 0} → Bool → Dec A → Bool
+  or-dec true d = true
+  or-dec false (yes a) = true
+  or-dec false (no n) = false
+
+  next : Holds → Holds
+  next S m x y = or-dec (S m x y) (step? S m x y)
+
+  next-from : {A : Type 0} (b : Bool) (d : Dec A) → or-dec b d ≡ true → (b ≡ true) ⊎ A
+  unfolding or-dec
+  next-from true d h = inl refl
+  next-from false (yes a) h = inr a
+  next-from false (no n) h = absurd (false≢true h)
+
+  next-old : {A : Type 0} (b : Bool) (d : Dec A) → b ≡ true → or-dec b d ≡ true
+  unfolding or-dec
+  next-old true d h = refl
+  next-old false d h = absurd (false≢true h)
+
+  next-new : {A : Type 0} (b : Bool) (d : Dec A) → A → or-dec b d ≡ true
+  unfolding or-dec
+  next-new true d a = refl
+  next-new false (yes _) a = refl
+  next-new false (no n) a = absurd (n a)
+
+  -- ---------------------------------------------------------- 数える
+
+  abbrev Tri : Type 0
+  Tri = Mod × (W × W)
+
+  tag : {A B : Type 0} → A → List B → List (A × B)
+  tag a [] = []
+  tag a (b ∷ l) = (a, b) ∷ tag a l
+
+  tag-in : {A B : Type 0} (a : A) (l : List B) (b : B) → b ∈ l → (a, b) ∈ tag a l
+  unfolding tag
+  tag-in a (_ ∷ l) b here = here
+  tag-in a (c ∷ l) b (there m) = there (tag-in a l b m)
+  tag-in a [] b m = elim m [ ]
+
+  pairs : {A B : Type 0} → List A → List B → List (A × B)
+  pairs [] l = []
+  pairs (a ∷ k) l = tag a l ++ pairs k l
+
+  pairs-in :
+      {A B : Type 0} (k : List A) (l : List B) (a : A) (b : B) → a ∈ k → b ∈ l → (a, b) ∈ pairs k l
+  unfolding pairs
+  pairs-in [] l a b m n = elim m [ ]
+  pairs-in (_ ∷ k) l a b here n = in-left (pairs k l) (tag-in a l b n)
+  pairs-in (c ∷ k) l a b (there m) n = in-right (tag c l) (pairs-in k l a b m n)
+
+  facts : List Tri
+  facts = pairs (smalls N) (pairs pts pts)
+
+  facts-in : (m : Mod) (x y : W) → Small N m → (m, (x, y)) ∈ facts
+  unfolding facts
+  facts-in m x y h =
+      pairs-in (smalls N) (pairs pts pts) m (x, y) (small-in N m h)
+        (pairs-in pts pts x y (every x) (every y))
+
+  one-if : Bool → ℕ
+  one-if true = 1
+  one-if false = 0
+
+  count : Holds → List Tri → ℕ
+  count S [] = 0
+  count S (t ∷ l) = count S l + one-if (S t.0 t.1.0 t.1.1)
+
+  Grows : Holds → Holds → Type 0
+  Grows S S' = (m : Mod) (x y : W) → On S m x y → On S' m x y
+
+  one-le : (a b : Bool) → (a ≡ true → b ≡ true) → one-if a ≤ one-if b
+  unfolding one-if
+  one-le true true h = le_refl 1
+  one-le true false h = absurd (false≢true (h refl))
+  one-le false b h = zero-le
+
+  one-few : (a : Bool) → one-if a ≤ 1
+  unfolding one-if
+  one-few true = le_refl 1
+  one-few false = zero-le
+
+  count-le : (S S' : Holds) → Grows S S' → (l : List Tri) → count S l ≤ count S' l
+  unfolding count Grows
+  count-le S S' g [] = zero-le
+  count-le S S' g (t ∷ l) =
+      std.Nat.add-le-add (count-le S S' g l)
+        (one-le (S t.0 t.1.0 t.1.1) (S' t.0 t.1.0 t.1.1) (g t.0 t.1.0 t.1.1))
+
+  count-lt : (S S' : Holds)
+      → Grows S S'
+      → (l : List Tri) (t : Tri) → t ∈ l
+      → S t.0 t.1.0 t.1.1 ≡ false
+      → S' t.0 t.1.0 t.1.1 ≡ true
+      → suc (count S l) ≤ count S' l
+  unfolding count one-if Grows
+  count-lt S S' g [] t m p q = elim m [ ]
+  count-lt S S' g (_ ∷ l) t here p q =
+      subst (λ b. suc (count S l + one-if b) ≤ count S' l + one-if (S' t.0 t.1.0 t.1.1)) (sym p)
+        (subst (λ b. suc (count S l) ≤ count S' l + one-if b) (sym q)
+          (suc-le-suc (count-le S S' g l)))
+  count-lt S S' g (r ∷ l) t (there m) p q =
+      let a = count-lt S S' g l t m p q in
+      let b = one-le (S r.0 r.1.0 r.1.1) (S' r.0 r.1.0 r.1.1) (g r.0 r.1.0 r.1.1) in
+      given a (
+        given b (
+          lin
+            (count S l ∷ count S' l ∷ one-if (S r.0 r.1.0 r.1.1) ∷ [ one-if (S' r.0 r.1.0 r.1.1) ])
+            ((((v 0 ⊕ v 2) ⊕ cn 1) ⊕ v 1) ⊕ v 3) (((v 1 ⊕ v 3) ⊕ (v 0 ⊕ cn 1)) ⊕ v 2) refl))
+
+  count-few : (S : Holds) (l : List Tri) → count S l ≤ len l
+  unfolding count
+  count-few S [] = zero-le
+  count-few S (t ∷ l) = std.Nat.add-le-add (count-few S l) (one-few (S t.0 t.1.0 t.1.1))
+
+  -- ---------------------------------------------------------- くり返し
+
+  record Full : Type 0 where
+    S : Holds
+    sound : (m : Mod) (x y : W) → On S m x y → Cl E m x y
+    full : (m : Mod) (x y : W) → Small N m → Step S m x y → On S m x y
+
+  -- まだ書かれていない事実
+  New : Holds → Tri → Type 0
+  New S t = (S t.0 t.1.0 t.1.1 ≡ false) × Step S t.0 t.1.0 t.1.1
+
+  off? : (b : Bool) → Dec (b ≡ false)
+  off? true = no λ e. false≢true (sym e)
+  off? false = yes refl
+
+  new? : (S : Holds) (t : Tri) → Dec (New S t)
+  unfolding New
+  new? S t = and? (off? (S t.0 t.1.0 t.1.1)) (step? S t.0 t.1.0 t.1.1)
+
+  next-grows : (S : Holds) → Grows S (next S)
+  unfolding Grows next
+  next-grows S m x y h = next-old (S m x y) (step? S m x y) h
+
+  next-sound : (S : Holds) → Sound S → Sound (next S)
+  unfolding next Sound
+  next-sound S h m x y q = go (next-from (S m x y) (step? S m x y) q)
+    where
+      go : On S m x y ⊎ Step S m x y → Cl E m x y
+      go (inl a) = h m x y a
+      go (inr a) = step-sound S h m x y a
+
+  more : (S : Holds) → Some facts (New S) → suc (count S facts) ≤ count (next S) facts
+  unfolding New next
+  more S (t, (m, (p, a))) =
+      count-lt S (next S) (next-grows S) facts t m p
+        (next-new (S t.0 t.1.0 t.1.1) (step? S t.0 t.1.0 t.1.1) a)
+
+  done : (S : Holds) → Sound S → ¬ (Some facts (New S)) → Full
+  unfolding Sound New
+  done S h n = record { S = S; sound = h; full = λ m x y k a. go m x y k a (S m x y) refl }
+    where
+      go : (m : Mod) (x y : W) → Small N m → Step S m x y → (b : Bool) → S m x y ≡ b → b ≡ true
+      go m x y k a true e = refl
+      go m x y k a false e = absurd (n ((m, (x, y)), (facts-in m x y k, (e, a))))
+
+  loop : (n : ℕ) (S : Holds) → Sound S → len facts ≤ n + count S facts → Full
+  loop zero S h f = go (any? facts (New S) (new? S))
+    where
+      go : Dec (Some facts (New S)) → Full
+      go (no k) = done S h k
+      go (yes t) = absurd (
+          nat-irrefl (len facts) (
+            le_trans
+              (given f (
+                lin (len facts ∷ [ count S facts ]) ((v 0 ⊕ cn 1) ⊕ (cn 0 ⊕ v 1))
+                  ((v 1 ⊕ cn 1) ⊕ v 0) refl))
+              (le_trans (more S t) (count-few (next S) facts))))
+  loop (suc n) S h f = go (any? facts (New S) (new? S)) (loop n (next S) (next-sound S h))
+    where
+      go : Dec (Some facts (New S)) → (len facts ≤ n + count (next S) facts → Full) → Full
+      go (no k) r = done S h k
+      go (yes t) r = r (
+          given f (
+            given (more S t) (
+              lin (len facts ∷ n ∷ count S facts ∷ [ count (next S) facts ])
+                ((v 0 ⊕ ((v 1 ⊕ cn 1) ⊕ v 2)) ⊕ v 3) (((v 1 ⊕ v 3) ⊕ v 0) ⊕ (v 2 ⊕ cn 1)) refl)))
+
+  start : Full
+  unfolding Sound
+  start =
+      loop (len facts) (λ m x y. false) (λ m x y e. absurd (false≢true e))
+        (std.Nat.le-add_right (len facts) (count (λ m x y. false) facts))
+
+  -- ---------------------------------------------------------- 添字を N 以下に直す
+
+  -- m の代わりに k を見ればよい
+  data To : Mod → Mod → Type 0 where
+    t-one : {r t : Rank} → Cut N r t → To (dia (one r)) (dia (one t))
+    t-two : {n : ℕ} → suc n ≤ N → To (dia (two n)) (dia (two n))
+    t-down : To down down
+    t-nabla : To nabla nabla
+
+  to-small : {m k : Mod} → To m k → Small N k
+  to-small (t-one (stay h)) = h
+  to-small (t-one (big h)) = tt
+  to-small (t-one top) = tt
+  to-small (t-two h) = h
+  to-small t-down = tt
+  to-small t-nabla = tt
+
+  -- N 以下のものはそのまま
+  to-self : (m : Mod) → Small N m → To m m
+  to-self (dia (one (fin n))) h = t-one (stay h)
+  to-self (dia (one ω)) h = t-one top
+  to-self (dia (two n)) h = t-two h
+  to-self down h = t-down
+  to-self nabla h = t-nabla
+
+  to-same : {m k l : Mod} → To m k → To m l → k ≡ l
+  to-same (t-one a) (t-one b) = ap (λ r. dia (one r)) (cut-same a b)
+  to-same (t-two a) (t-two b) = refl
+  to-same t-down t-down = refl
+  to-same t-nabla t-nabla = refl
+
+  -- rank も同じように直る
+  to-rank : {a b : Dia} → To (dia a) (dia b) → Cut N (rk a) (rk b)
+  to-rank (t-one c) = c
+  to-rank (t-two h) = stay h
+
+  -- 規則は、直した添字の規則になる
+  u-to : (m k m' : Mod) → U m k → To m m' → (k' : Mod) × (To k k' × (U m' k' ⊎ (m' ≡ k')))
+  u-to (dia (one r)) (dia (one s)) _ u (t-one c) =
+      let e = cut N s in
+      (dia (one e.0), (t-one e.1,
+        elim (cut-below c e.1 u) [ inl p ↦ inl p | inr q ↦ inr (ap (λ t. dia (one t)) q) ]))
+  u-to (dia (two n)) (dia (two m)) _ u (t-two h) =
+      (dia (two m), (t-two (le_trans u (std.Nat.le_of_lt h)), inl u))
+  u-to (dia (two n)) (dia (one s)) _ u (t-two h) = (dia (one (fin (suc n))),
+      (subst (λ s. To (dia (one s)) (dia (one (fin (suc n))))) (sym u) (t-one (stay h)), inl refl))
+  u-to (dia (one r)) (dia (two n)) m' u t = absurd u
+  u-to (dia (one r)) nabla _ u (t-one c) = (nabla, (t-nabla, inl tt))
+  u-to (dia (two n)) nabla m' u t = absurd u
+  u-to (dia a) down m' u t = absurd u
+  u-to down (dia a) m' u t = absurd u
+  u-to down down m' u t = absurd u
+  u-to down nabla _ u t-down = (nabla, (t-nabla, inl tt))
+  u-to nabla k m' u t = absurd u
+
+  no-down : (b : Dia) → ¬ (To (dia b) down)
+  no-down b t = elim t [ ]
+
+  no-nabla : (b : Dia) → ¬ (To (dia b) nabla)
+  no-nabla b t = elim t [ ]
+
+  one-zero : To (dia (one (fin zero))) (dia (one (fin zero)))
+  one-zero = t-one (stay zero-le)
+
+  ch-to : (m k l m' k' : Mod) → Ch m k l → To m m' → To k k' → (l' : Mod) × (To l l' × Ch m' k' l')
+  ch-to (dia a) (dia b) (dia d) m' k' u s t = go m' k' s t
+    where
+      go :
+          (m' k' : Mod) → To (dia a) m' → To (dia b) k' → (l' : Mod) × (To (dia d) l' × Ch m' k' l')
+      go (dia a') (dia b') s t = (dia b', (subst (λ d. To (dia d) (dia b')) u.1 t,
+          (cut-same (to-rank s) (subst (λ r. Cut N r (rk b')) (sym u.0) (to-rank t)), refl)))
+      go (dia a') down s t = absurd (no-down b t)
+      go (dia a') nabla s t = absurd (no-nabla b t)
+      go down k' s t = absurd (no-down a s)
+      go nabla k' s t = absurd (no-nabla a s)
+  ch-to (dia a) (dia b) down m' k' u s t = absurd u
+  ch-to (dia a) (dia b) nabla m' k' u s t = absurd u
+  ch-to (dia (one r)) nabla l _ _ u (t-one c) t-nabla =
+      (dia (one (fin zero)), (subst (λ l. To l (dia (one (fin zero)))) (sym u) one-zero, refl))
+  ch-to (dia (two n)) nabla l m' k' u s t = absurd u
+  ch-to (dia a) down l m' k' u s t = absurd u
+  ch-to nabla (dia (one r)) l _ _ u t-nabla (t-one c) =
+      (dia (one (fin zero)), (subst (λ l. To l (dia (one (fin zero)))) (sym u) one-zero, refl))
+  ch-to nabla (dia (two n)) l m' k' u s t = absurd u
+  ch-to nabla nabla l _ _ u t-nabla t-nabla =
+      (nabla, (subst (λ l. To l nabla) (sym u) t-nabla, refl))
+  ch-to nabla down l m' k' u s t = absurd u
+  ch-to down nabla l _ _ u t-down t-nabla = (down, (subst (λ l. To l down) (sym u) t-down, refl))
+  ch-to down (dia a) l m' k' u s t = absurd u
+  ch-to down down l m' k' u s t = absurd u
+
+  cr-to : (m k l m' k' : Mod) → Cr m k l → To m m' → To k k' → (l' : Mod) × (To l l' × Cr m' k' l')
+  cr-to (dia a) (dia b) (dia d) m' k' u s t = go m' k' s t
+    where
+      go :
+          (m' k' : Mod) → To (dia a) m' → To (dia b) k' → (l' : Mod) × (To (dia d) l' × Cr m' k' l')
+      go (dia a') (dia b') s t = (dia b', (subst (λ d. To (dia d) (dia b')) u.1 t,
+          (cut-push (to-rank s) (to-rank t) u.0, refl)))
+      go (dia a') down s t = absurd (no-down b t)
+      go (dia a') nabla s t = absurd (no-nabla b t)
+      go down k' s t = absurd (no-down a s)
+      go nabla k' s t = absurd (no-nabla a s)
+  cr-to (dia (two n)) (dia b) down _ k' u (t-two h) t = go k' t
+    where
+      go : (k' : Mod) → To (dia b) k' → (l' : Mod) × (To down l' × Cr (dia (two n)) k' l')
+      go (dia b') t = (down, (t-down, tt))
+      go down t = absurd (no-down b t)
+      go nabla t = absurd (no-nabla b t)
+  cr-to (dia (one r)) (dia b) down m' k' u s t = absurd u
+  cr-to (dia a) (dia b) nabla m' k' u s t = absurd u
+  cr-to (dia a) down l m' k' u s t = absurd u
+  cr-to (dia a) nabla l m' k' u s t = absurd u
+  cr-to down k l m' k' u s t = absurd u
+  cr-to nabla k l m' k' u s t = absurd u
+
+  mod _ (R : Full) where
+    abbrev Seen : Mod → W → W → Type 0
+    Seen m x y = (k : Mod) × (To m k × On R.S k x y)
+
+    seen : (m : Mod) (x y : W) → Cl E m x y → Seen m x y
+    seen m x y (ed e) = (m, (to-self m (small m x y e), R.full m x y (small m x y e) (inl e)))
+    seen _ x _ rf = (nabla, (t-nabla, R.full nabla x x tt (inr (inl (refl, refl)))))
+    seen _ x y (un {m} {k} u i) =
+        let a = seen m x y i in
+        let b = u-to m k a.0 u a.1.0 in
+        (b.0, (b.1.0,
+          elim b.1.1 [
+            | inl p ↦
+                R.full b.0 x y (to-small b.1.0)
+                  (inr (inr (inl (a.0, (small-in N a.0 (to-small a.1.0), (p, a.1.1))))))
+            | inr e ↦ subst (λ k. On R.S k x y) e a.1.1
+          ]))
+    seen _ x z (ch {m} {k} {l} {y} u i j) =
+        let a = seen m x y i in
+        let b = seen k y z j in
+        let d = ch-to m k l a.0 b.0 u a.1.0 b.1.0 in
+        (d.0, (d.1.0,
+          R.full d.0 x z (to-small d.1.0) (
+            inr (inr (inr (
+              inl (a.0, (small-in N a.0 (to-small a.1.0), (b.0, (small-in N b.0 (to-small b.1.0),
+                (y, (every y, (d.1.1, (a.1.1, b.1.1))))))))))))))
+    seen _ y z (cr {m} {k} {l} {x} u i j) =
+        let a = seen m x y i in
+        let b = seen k x z j in
+        let d = cr-to m k l a.0 b.0 u a.1.0 b.1.0 in
+        (d.0, (d.1.0,
+          R.full d.0 y z (to-small d.1.0) (
+            inr (inr (inr (
+              inr (a.0, (small-in N a.0 (to-small a.1.0), (b.0, (small-in N b.0 (to-small b.1.0),
+                (x, (every x, (d.1.1, (a.1.1, b.1.1))))))))))))))
+
+    -- 直した先で見つかれば、元の辺もある
+    unseen : (m k : Mod) (x y : W) → To m k → On R.S k x y → Cl E m x y
+    unseen _ _ x y (t-one (stay {n} h)) s = R.sound (dia (one (fin n))) x y s
+    unseen _ _ x y (t-one (big {n} h)) s =
+        un {m = dia (one ω)} {k = dia (one (fin n))} tt (R.sound (dia (one ω)) x y s)
+    unseen _ _ x y (t-one top) s = R.sound (dia (one ω)) x y s
+    unseen _ _ x y (t-two {n} h) s = R.sound (dia (two n)) x y s
+    unseen _ _ x y t-down s = R.sound down x y s
+    unseen _ _ x y t-nabla s = R.sound nabla x y s
+
+    -- 直した先。大きい ⟨2⟩ だけは、直した先がない
+    target : (m : Mod) → ((k : Mod) × To m k) ⊎ ((x y : W) → ¬ (Seen m x y))
+    target (dia (one r)) = let e = cut N r in inl (dia (one e.0), t-one e.1)
+    target (dia (two n)) = elim (dec_le (suc n) N) [
+      | yes h ↦ inl (dia (two n), t-two h)
+      | no h ↦ inr λ x y s. h (low s.0 s.1.0)
+    ]
+      where
+        low : (k : Mod) → To (dia (two n)) k → suc n ≤ N
+        low _ (t-two h) = h
+    target down = inl (down, t-down)
+    target nabla = inl (nabla, t-nabla)
+
+    find : (m : Mod) (x y : W) → Dec (Cl E m x y)
+    find m x y = elim (target m) [
+      | inl t ↦
+          map? (λ s. unseen m t.0 x y t.1 s)
+            (λ i. let a = seen m x y i in subst (λ k. On R.S k x y) (to-same a.1.0 t.1) a.1.1)
+            (on? (R.S t.0 x y))
+      | inr n ↦ no λ i. n x y (seen m x y i)
+    ]
+
+  -- 有限の点の上の閉包は判定できる
+  pub cl? : (m : Mod) (x y : W) → Dec (Cl E m x y)
+  cl? = find start
