@@ -1,0 +1,98 @@
+-- 計算量のノートの Proposition 3.8:φ の標準木の閉包(辺・推移性・単調性・J の最小の関係)の明示式。
+--   x R_β y ⟺ x の祖先(か x)で y の真の祖先である点 a があって、a から x までの番号はすべて > β、a から y までの番号はすべて ≥ β
+-- 点は根からの道(Rc.Bound の World)で表す。系:Fact 2.1(閉包の根で ψ が真 ⟺ φ ⊢ ψ)。
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌↔◌
+from std.Path use refl
+from wormlab.Order use IsLinear
+from wormlab.Rc.Bound use
+    Ext, Ext1, Good, Wit, World, forces-at, frame, frame-rc, from-forces, step, stop, val
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Kripke use Forces, Frame, sound
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Rc.Tree use Le
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (φ : Spf Λ) where
+  -- 閉包
+  pub data Closure : Λ → World Λ → World Λ → Type 0 where
+    edge :
+        {k : Λ} {c : Spf Λ} {x : World Λ} → Good {lt = lt} φ ((k, c) ∷ x) → Closure k x ((k, c) ∷ x)
+    trans : {m : Λ} {x y z : World Λ} → Closure m x y → Closure m y z → Closure m x z
+    mono : {m n : Λ} {x y : World Λ} → lt m n → Closure n x y → Closure m x y
+    j : {m n : Λ} {x y z : World Λ} → lt m n → Closure n x y → Closure m x z → Closure m y z
+
+  mod _ (L : IsLinear lt) where
+    -- 明示式:Good y と、分かれる点 a
+    abbrev pub Explicit : Λ → World Λ → World Λ → Type 0
+    Explicit m x y = Good {lt = lt} φ y × Wit {lt = lt} φ L m x y
+
+    explicit : (m : Λ) (x y : World Λ) → Closure m x y → Explicit m x y
+    explicit _ x _ (edge g) = (g, (x, stop, (inl refl, stop)))
+    explicit m x z (trans {y} p q) =
+        (frame-rc {lt = lt} φ L).trans m x y z (explicit m x y p) (explicit m y z q)
+    explicit m x y (mono {n} h p) = (frame-rc {lt = lt} φ L).mono m n x y h (explicit n x y p)
+    explicit m y z (j {n} {x} h p q) =
+        (frame-rc {lt = lt} φ L).j m n x y z h (explicit n x y p) (explicit m x z q)
+
+    -- 辺ごとに上る・下る
+    down-to : (m : Λ) {a : World Λ} (x : World Λ)
+        → Ext (Le lt m) a x
+        → Good {lt = lt} φ x
+        → (z : World Λ) → Closure m x z
+        → Closure m a z
+    down-to m x stop g z q = q
+    down-to m _ (step {x} {k} {c} h e) g z q = down-to m x e g.1 z (trans (first h) q)
+      where
+        first : Le lt m k → Closure m x ((k, c) ∷ x)
+        first (inl e) = std.Path.subst (λ n. Closure n x ((k, c) ∷ x)) (std.Path.sym e) (edge g)
+        first (inr p) = mono p (edge g)
+
+    from-above : (m : Λ) {a : World Λ} (y : World Λ)
+        → Ext1 (Le lt m) a y
+        → Good {lt = lt} φ y
+        → Closure m a y
+    from-above m [] e g = absurd e
+    from-above m ((k, c) ∷ x) e g = down-to m x e.1 g.1 ((k, c) ∷ x) (last e.0)
+      where
+        last : Le lt m k → Closure m x ((k, c) ∷ x)
+        last (inl e) = std.Path.subst (λ n. Closure n x ((k, c) ∷ x)) (std.Path.sym e) (edge g)
+        last (inr p) = mono p (edge g)
+
+    across : (m : Λ) {a : World Λ} (x : World Λ)
+        → Ext (lt m) a x
+        → Good {lt = lt} φ x
+        → (y : World Λ) → Closure m a y
+        → Closure m x y
+    across m x stop g y q = q
+    across m _ (step {x} {k} {c} h e) g y q = j h (edge g) (across m x e g.1 y q)
+
+    -- Proposition 3.8
+    pub closure-explicit :
+        (m : Λ) (x y : World Λ) → Good {lt = lt} φ x → Closure m x y ↔ Explicit m x y
+    closure-explicit m x y g =
+        (explicit m x y, λ p. across m x p.1.1 g y (from-above m y p.1.2 p.0))
+
+    abbrev pub closed : Frame Λ
+    closed = record { World = World Λ; Rel = Closure }
+
+    same-truth : (χ : Spf Λ) (x : World Λ)
+        → Good {lt = lt} φ x
+        → Forces closed (val {lt = lt} φ L) x χ
+          ↔ Forces (frame {lt = lt} φ L) (val {lt = lt} φ L) x χ
+    same-truth ⊤ x g = (λ s. s, λ s. s)
+    same-truth (atom p) x g = (λ s. s, λ s. s)
+    same-truth (a ⋏ b) x g =
+        let f = same-truth a x g in
+        let h = same-truth b x g in (λ s. (f.0 s.0, h.0 s.1), λ s. (f.1 s.0, h.1 s.1))
+    same-truth (⟨ m ⟩ a) x g =
+        (λ s. let e = explicit m x s.0 s.1 in (s.0, e, (same-truth a s.0 e.0).0 s.2),
+          λ s. (s.0, (closure-explicit m x s.0 g).1 s.1, (same-truth a s.0 s.1.0).1 s.2))
+
+    -- Fact 2.1([Bek14, Thm 3 (ii)]):φ ⊢ ψ ⟺ 閉包の根で ψ が真
+    pub closure-decides : (ψ : Spf Λ) → Der lt φ ψ ↔ Forces closed (val {lt = lt} φ L) [] ψ
+    closure-decides ψ =
+        let t = same-truth ψ [] tt in
+        (λ d. t.1 (
+            sound (frame {lt = lt} φ L) (frame-rc {lt = lt} φ L) d (val {lt = lt} φ L) []
+              (forces-at {lt = lt} φ L φ [] tt λ θ f. f)),
+          λ s. from-forces L φ ψ (t.0 s))
