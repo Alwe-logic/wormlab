@@ -26,7 +26,7 @@ from wormlab.Rc.Derivation use Der
 from wormlab.Rc.Kripke use Forces, Frame, Validates
 from wormlab.Rc.Syntax use Spf
 
-D : Direct
+pub D : Direct
 D = record {
   rel-sound = rel-sound;
   bc-to-tbc = bc-to-tbc;
