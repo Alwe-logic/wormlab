@@ -158,14 +158,14 @@ IsDown (dia a) = Empty {0}
 IsDown down = Unit {0}
 IsDown nabla = Empty {0}
 
-down≢dia : {a : Dia} → ¬ (Mod.down ≡ dia a)
+pub down≢dia : {a : Dia} → ¬ (Mod.down ≡ dia a)
 down≢dia e = elim (subst IsDown e tt) [ ]
 
-down≢nabla : ¬ (Mod.down ≡ nabla)
+pub down≢nabla : ¬ (Mod.down ≡ nabla)
 down≢nabla e = elim (subst IsDown e tt) [ ]
 
 -- 任意の R¹ は R¹_1
-one-low : {X : Type 0} {R : Mod → X → X → Type 0} (r : Rank) {x y : X}
+pub one-low : {X : Type 0} {R : Mod → X → X → Type 0} (r : Rank) {x y : X}
     → Cl R (dia (one r)) x y
     → Cl R O x y
 one-low (fin zero) h = h
@@ -173,7 +173,7 @@ one-low (fin (suc n)) h = un {m = dia (one (fin (suc n)))} {k = O} (suc-le-suc z
 one-low ω h = un {m = W} {k = O} tt h
 
 -- どの ⟨a⟩ の辺も R∇
-dia-nabla :
+pub dia-nabla :
     {X : Type 0} {R : Mod → X → X → Type 0} (a : Dia) {x y : X} → Cl R (dia a) x y → Cl R nabla x y
 dia-nabla (one r) h = un {m = dia (one r)} {k = nabla} tt h
 dia-nabla (two n) h =
@@ -336,20 +336,20 @@ mod _ {A : Spf Mod} {x0 y0 : Pt A} (R : Region A x0 y0) where
 -- ------------------------------------------------------------ 式の中へ持ち上げる
 
 -- A を部分式にもつ式 A' での A の写し
-record Inside (A A' : Spf Mod) : Type 0 where
-  i : Pt A → Pt A'
-  inj : (p q : Pt A) → i p ≡ i q → p ≡ q
-  root-only : (p : Pt A) → i p ≡ none → p ≡ none
-  copy : (m : Mod) (p q : Pt A) → Edge A m p q → Edge A' m (i p) (i q)
-  out :
+pub record Inside (A A' : Spf Mod) : Type 0 where
+  pub i : Pt A → Pt A'
+  pub inj : (p q : Pt A) → i p ≡ i q → p ≡ q
+  pub root-only : (p : Pt A) → i p ≡ none → p ≡ none
+  pub copy : (m : Mod) (p q : Pt A) → Edge A m p q → Edge A' m (i p) (i q)
+  pub out :
       (m : Mod) (p : Pt A) (z : Pt A') → ¬ (p ≡ none) → Edge A' m (i p) z → Img i (Edge A) m (i p) z
-  into : (m : Mod) (z : Pt A') (p : Pt A)
+  pub into : (m : Mod) (z : Pt A') (p : Pt A)
       → ¬ (p ≡ none)
       → Edge A' m z (i p)
       → Img i (Edge A) m z (i p) ⊎ Low m
 
 mod _ {A A' : Spf Mod} (I : Inside A A') where
-  lift-cl : {m : Mod} {p q : Pt A} → Cl (Edge A) m p q → Cl (Edge A') m (I.i p) (I.i q)
+  pub lift-cl : {m : Mod} {p q : Pt A} → Cl (Edge A) m p q → Cl (Edge A') m (I.i p) (I.i q)
   lift-cl = cl-map (Edge A) (Edge A') I.i λ m x y e. ed (I.copy m x y e)
 
   lift-region : (m : Mod) (x y : Pt A')
@@ -390,7 +390,7 @@ mod _ {A A' : Spf Mod} (I : Inside A A') where
               lift-cl d.1.1));
       }
 
-lift-inj : {X Y : Type 0} (f : X → Y)
+pub lift-inj : {X Y : Type 0} (f : X → Y)
     → ((x y : X) → f x ≡ f y → x ≡ y)
     → (p q : Option X) → lift f p ≡ lift f q
     → p ≡ q
@@ -399,19 +399,19 @@ lift-inj f h none (some y) e = absurd (none≢ e)
 lift-inj f h (some x) none e = absurd (none≢ (sym e))
 lift-inj f h (some x) (some y) e = ap some (h x y (some-inj e))
 
-lift-root : {X Y : Type 0} (f : X → Y) (p : Option X) → lift f p ≡ none → p ≡ none
+pub lift-root : {X Y : Type 0} (f : X → Y) (p : Option X) → lift f p ≡ none → p ≡ none
 lift-root f none e = refl
 lift-root f (some x) e = absurd (none≢ (sym e))
 
 -- 左の写しと右の写しが出会うのは根だけ
-meet : {X Y : Type 0} (p : Option X) (q : Option Y)
+pub meet : {X Y : Type 0} (p : Option X) (q : Option Y)
     → ◌≡◌ {A = Option (X ⊎ Y)} (lift inl p) (lift inr q)
     → p ≡ none
 meet none q e = refl
 meet (some x) none e = absurd (none≢ (sym e))
 meet (some x) (some y) e = absurd (inl≢inr (some-inj e))
 
-meet' : {X Y : Type 0} (p : Option X) (q : Option Y)
+pub meet' : {X Y : Type 0} (p : Option X) (q : Option Y)
     → ◌≡◌ {A = Option (X ⊎ Y)} (lift inl p) (lift inr q)
     → q ≡ none
 meet' none none e = refl
@@ -419,7 +419,7 @@ meet' none (some y) e = absurd (none≢ e)
 meet' (some x) none e = refl
 meet' (some x) (some y) e = absurd (inl≢inr (some-inj e))
 
-in-and-l : (A B : Spf Mod) → Inside A (A ⋏ B)
+unfoldable pub in-and-l : (A B : Spf Mod) → Inside A (A ⋏ B)
 in-and-l A B = record {
   i = lift inl;
   inj = lift-inj inl λ x y e. inl-inj e;
@@ -436,7 +436,7 @@ in-and-l A B = record {
   ];
 }
 
-in-and-r : (A B : Spf Mod) → Inside B (A ⋏ B)
+unfoldable pub in-and-r : (A B : Spf Mod) → Inside B (A ⋏ B)
 in-and-r A B = record {
   i = lift inr;
   inj = lift-inj inr λ x y e. inr-inj e;
@@ -453,7 +453,7 @@ in-and-r A B = record {
   ];
 }
 
-in-dia : (a : Dia) (A : Spf Mod) → Inside A (⟨ dia a ⟩ A)
+unfoldable pub in-dia : (a : Dia) (A : Spf Mod) → Inside A (⟨ dia a ⟩ A)
 in-dia a A = record {
   i = some;
   inj = λ p q e. some-inj e;
@@ -472,7 +472,7 @@ in-dia a A = record {
   ];
 }
 
-in-nabla : (A : Spf Mod) → Inside A (⟨ nabla ⟩ A)
+unfoldable pub in-nabla : (A : Spf Mod) → Inside A (⟨ nabla ⟩ A)
 in-nabla A = record {
   i = some;
   inj = λ p q e. some-inj e;
@@ -486,10 +486,10 @@ in-nabla A = record {
   ];
 }
 
-deep-inj : (A : Spf Mod) (p q : Pt A) → deep A p ≡ deep A q → p ≡ q
+pub deep-inj : (A : Spf Mod) (p q : Pt A) → deep A p ≡ deep A q → p ≡ q
 deep-inj A p q e = inl-inj (some-inj e)
 
-deep-out : (A : Spf Mod) (m : Mod) (p : Pt A) (z : Pt (⟨ down ⟩ A))
+pub deep-out : (A : Spf Mod) (m : Mod) (p : Pt A) (z : Pt (⟨ down ⟩ A))
     → DownEdge A (Edge A) m (deep A p) z
     → Img (deep A) (Edge A) m (deep A p) z
 deep-out A m p z (DownEdge.to em ex ey) = absurd (none≢ (sym ex))
@@ -498,7 +498,7 @@ deep-out A m p z (DownEdge.half b h em ex ey) = absurd (none≢ (sym ex))
 deep-out A m p z (DownEdge.fall b h em ex ey) = absurd (inl≢inr (some-inj ex))
 deep-out A m p z (DownEdge.old g) = g
 
-deep-into : (A : Spf Mod) (m : Mod) (z : Pt (⟨ down ⟩ A)) (p : Pt A)
+pub deep-into : (A : Spf Mod) (m : Mod) (z : Pt (⟨ down ⟩ A)) (p : Pt A)
     → DownEdge A (Edge A) m z (deep A p)
     → Img (deep A) (Edge A) m z (deep A p) ⊎ Low m
 deep-into A m z p (DownEdge.to em ex ey) = inr (subst Low (sym em) tt)
@@ -507,13 +507,13 @@ deep-into A m z p (DownEdge.half b h em ex ey) = absurd (inl≢inr (some-inj ey)
 deep-into A m z p (DownEdge.fall b h em ex ey) = inr (subst Low (sym em) tt)
 deep-into A m z p (DownEdge.old g) = inl g
 
-deep-copy : (A : Spf Mod) (m : Mod) (p q : Pt A)
+pub deep-copy : (A : Spf Mod) (m : Mod) (p q : Pt A)
     → Edge A m p q
     → DownEdge A (Edge A) m (deep A p) (deep A q)
 deep-copy A m p q e =
     DownEdge.old (record { src = p; tgt = q; at-src = refl; at-tgt = refl; edge = e })
 
-in-down : (A : Spf Mod) → Inside A (⟨ down ⟩ A)
+unfoldable pub in-down : (A : Spf Mod) → Inside A (⟨ down ⟩ A)
 in-down A = record {
   i = deep A;
   inj = deep-inj A;
@@ -525,20 +525,20 @@ in-down A = record {
 
 -- ------------------------------------------------------------ ↓ の辺のまわり
 
-W-W : {X : Type 0} {R : Mod → X → X → Type 0} {x y z : X} → Cl R W x y → Cl R W x z → Cl R W y z
+pub W-W : {X : Type 0} {R : Mod → X → X → Type 0} {x y z : X} → Cl R W x y → Cl R W x z → Cl R W y z
 W-W h g = cr {m = W} {k = W} {l = W} (tt, refl) h g
 
 mod _ (A : Spf Mod) where
   E : Mod → Pt (⟨ down ⟩ A) → Pt (⟨ down ⟩ A) → Type 0
   E = Edge (⟨ down ⟩ A)
 
-  to-zero : Cl (Edge (⟨ down ⟩ A)) W none (zero-pt A)
+  pub to-zero : Cl (Edge (⟨ down ⟩ A)) W none (zero-pt A)
   to-zero = ed (DownEdge.zer refl refl refl)
 
-  to-mid : (b : Pt A) → Cl (Edge A) O none b → Cl (Edge (⟨ down ⟩ A)) W none (mid-pt A b)
+  pub to-mid : (b : Pt A) → Cl (Edge A) O none b → Cl (Edge (⟨ down ⟩ A)) W none (mid-pt A b)
   to-mid b h = ed (DownEdge.half b h refl refl refl)
 
-  from-mid : (b : Pt A) → Cl (Edge A) O none b → Cl (Edge (⟨ down ⟩ A)) down (mid-pt A b) (deep A b)
+  pub from-mid : (b : Pt A) → Cl (Edge A) O none b → Cl (Edge (⟨ down ⟩ A)) down (mid-pt A b) (deep A b)
   from-mid b h = ed (DownEdge.fall b h refl refl refl)
 
   region-root : Region (⟨ down ⟩ A) none (deep A none)
@@ -632,7 +632,7 @@ edge-loop (⟨ down ⟩ A) m x y t (DownEdge.half b h em ex ey) = elim (subst Tw
 edge-loop (⟨ down ⟩ A) m x y t (DownEdge.fall b h em ex ey) = elim (subst TwoMod em t) [ ]
 edge-loop (⟨ down ⟩ A) m x y t (DownEdge.old g) = img-loop (in-down A) m x y g (edge-loop A) t
 
-two-u : (m k : Mod) → U m k → TwoMod k → TwoMod m
+pub two-u : (m k : Mod) → U m k → TwoMod k → TwoMod m
 two-u (dia (one r)) (dia (one s)) u t = elim t [ ]
 two-u (dia (one r)) (dia (two n)) u t = absurd u
 two-u (dia (two n)) k u t = tt
@@ -643,7 +643,7 @@ two-u down down u t = elim t [ ]
 two-u down nabla u t = elim t [ ]
 two-u nabla k u t = absurd u
 
-two-ch : (m k l : Mod) → Ch m k l → TwoMod l → TwoMod k
+pub two-ch : (m k l : Mod) → Ch m k l → TwoMod l → TwoMod k
 two-ch (dia a) (dia b) (dia d) u t = subst (λ d. TwoMod (dia d)) (sym u.1) t
 two-ch (dia a) (dia b) down u t = elim t [ ]
 two-ch (dia a) (dia b) nabla u t = elim t [ ]
@@ -658,7 +658,7 @@ two-ch down nabla l u t = elim (subst TwoMod u t) [ ]
 two-ch down (dia a) l u t = absurd u
 two-ch down down l u t = absurd u
 
-two-cr : (m k l : Mod) → Cr m k l → TwoMod l → TwoMod k
+pub two-cr : (m k l : Mod) → Cr m k l → TwoMod l → TwoMod k
 two-cr (dia a) (dia b) (dia d) u t = subst (λ d. TwoMod (dia d)) (sym u.1) t
 two-cr (dia a) (dia b) down u t = elim t [ ]
 two-cr (dia a) (dia b) nabla u t = elim t [ ]

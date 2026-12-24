@@ -1,0 +1,499 @@
+-- 近似列の共終性([PL, Lemma 4.10] に当たる):
+--   A の有限モデルのどこかで、大きい n の app B n が真なら、B が真になる点がある。
+-- 鳩の巣原理は使わない。◇ の場合は、n が 1 減るごとに lev が増えるか、いちばん上の点 T で B が真になる。
+-- ↓ の場合は、R¹_n が R¹_ω になり、x R¹_ω v の x の分類(Bi.Omega)から証人が見つかる。
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    eq-or-lt_of_le, le_of_eq, le_of_lt, le_of_suc-le-suc, le_refl, lt_irrefl, lt_of_lt_of_le, suc,
+    suc-le-suc, zero, zero-le, ℕ, ℕ_discrete, ◌+◌, ◌<◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bi.Approx use
+    Comp, Dias, Fm, HasD, Lim, WB, app, cond, dias, dnr, hasD?, iter, lim-pos, lim?, lowd, mx, o1,
+    rep, sd, under-down, ◌≺◌
+from wormlab.Bi.Closure use Cl, ch, closed, cr, rf, un
+from wormlab.Bi.Conservative use into
+from wormlab.Bi.Decide use Finite, FiniteVal
+from wormlab.Bi.Derivation use BI, Cut, Id, L1, L2, Md, R∧, Top, ax6, ax9
+from wormlab.Bi.Glue use Hit, bot, glue-base, glue-isBI, top
+from wormlab.Bi.Kripke use IsBase, sound
+from wormlab.Bi.Levels use
+    S, T, T0, T0-T, T0-nabla, Under, climb, dep, down-inv, lev, lev-dep, level, nabla-inv, strict
+from wormlab.Bi.Omega use Bd, Good, NoW, Under2, W-good, all-big
+from wormlab.Bi.Syntax use Dia, DiaF, Mod, ModF, Rank, emb-dia, embed, fin, rk, rkF, ω
+from wormlab.Bi.Tree use Edge, O, Pt, W, base, dia-nabla
+from wormlab.Rc.Kripke use Forces
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+
+-- B より下の式どうしは比べられる
+abbrev pub Hyp : Fm → Type 0
+Hyp B = (E E' : Fm) → WB E → WB E' → E ≺ B → E' ≺ B → Comp E E'
+
+z≢s : {n : ℕ} → ¬ (zero ≡ suc n)
+z≢s {n} e = elim (subst (λ m. m < suc n) e (suc-le-suc zero-le)) [ suc-le-suc h ↦ lt_irrefl n h ]
+
+mod _ (A : Spf Mod) (w : NoW A) (N : ℕ) (b : Bd N A) where
+  abbrev R : Mod → Pt A → Pt A → Type 0
+  R = Cl (Edge A)
+
+  abbrev P : Type 0
+  P = (Finite A).World
+
+  abbrev MR : Mod → P → P → Type 0
+  MR = (Finite A).Rel
+
+  abbrev pub F : P → Fm → Type 0
+  F u X = Forces (Finite A) (FiniteVal A) u (embed X)
+
+  abbrev tp : P → Pt A
+  tp = top (closed (Edge A)) (base A)
+
+  abbrev bt : P → Pt A
+  bt = bot (closed (Edge A)) (base A)
+
+  isb : IsBase (Finite A)
+  isb = glue-base (closed (Edge A)) (base A)
+
+  run : {X Y : Fm} {u : P} → BI X Y → F u X → F u Y
+  run {u} d =
+      sound (Finite A) (FiniteVal A)
+        (glue-isBI (closed (Edge A)) (base A) λ x p. FiniteVal A (inl x) p) (into d) u
+
+  -- u の見える所(T0 の点から R∇ で行ける所)に u' もある
+  abbrev pub Loc : P → P → Type 0
+  Loc u u' = (t : Pt A) → T0 A t ≡ t → MR Mod.nabla (inl t) u → MR Mod.nabla (inl t) u'
+
+  step : (u u' : P) → MR Mod.nabla u u' → Loc u u'
+  step u u' h t e g = isb.ii2 (inl t) u u' g h
+
+  both : {u v v' : P} → Loc u v → Loc v v' → Loc u v'
+  both h g t e k = g t e (h t e k)
+
+  see : (t : Pt A) (u : P) → MR Mod.nabla (inl t) u → R Mod.nabla t (tp u)
+  see t u (inl h) = h
+  see t u (inr e) = subst (λ u. R Mod.nabla t (tp u)) e rf
+
+  nn : {x y z : Pt A} → R Mod.nabla x y → R Mod.nabla y z → R Mod.nabla x z
+  nn h g = ch {m = Mod.nabla} {k = Mod.nabla} refl h g
+
+  cross : (u : P) → R Mod.nabla (tp u) (bt u)
+  cross (inl z) = rf
+  cross (inr (x, y, e)) = dia-nabla (Dia.two zero) e
+
+  under-nabla : (t : Rank) (q x : Pt A) → Under t A q x → R Mod.nabla q x
+  under-nabla t q x (inl e) = subst (λ x. R Mod.nabla q x) e rf
+  under-nabla t q x (inr h) = dia-nabla (Dia.one _) h
+
+  -- 上の点 T へ動いても、見える
+  to-T0 : (u : P) (t : Pt A) → T0 A t ≡ t → MR Mod.nabla (inl t) u → R Mod.nabla t (T0 A (bt u))
+  to-T0 u t e h = subst (λ t. R Mod.nabla t (T0 A (bt u))) e (T0-nabla A (nn (see t u h) (cross u)))
+
+  loc-T : (r : Rank) (u : P) → Loc u (inl (T r A (bt u)))
+  loc-T r u t e h = inl (
+      nn (to-T0 u t e h) (
+        subst (λ q. R Mod.nabla q (T r A (bt u))) (T0-T A r (bt u))
+          (under-nabla (fin zero) (T0 A (T r A (bt u))) (T r A (bt u))
+            (climb (fin zero) A (T r A (bt u))))))
+
+  -- 足した点 (x, y) で真な式は、x が ⟨rank ≥ 2⟩ で入られていれば y でも真
+  dom : (x y : Pt A) (e : R (Mod.dia (Dia.two zero)) x y)
+      → R (Mod.dia (Dia.one (fin (suc zero)))) (T0 A x) x
+      → (C : Fm) → WB C
+      → F (inr (x, y, e)) C
+      → F (inl y) C
+  dom x y e h ⊤ c s = tt
+  dom x y e h (atom p) c s = absurd c
+  dom x y e h (C ⋏ D) c s = (dom x y e h C c.0 s.0, dom x y e h D c.1 s.1)
+  dom x y e h (⟨ ModF.dia a ⟩ C) c s = s
+  dom x y e h (⟨ ModF.nabla ⟩ C) c s = absurd c
+  dom x y e h (⟨ ModF.down ⟩ C) c (v, inl g, s) = (v, g, s)
+  dom x y e h (⟨ ModF.down ⟩ C) c (v, inr g, s) =
+      let k : R O (T0 A x) (tp v) =
+        ch {m = Mod.dia (Dia.one (fin (suc zero)))} {k = Mod.nabla} {l = O} refl h g in
+      (v,
+        cr {m = Mod.dia (Dia.two zero)} {k = O} {l = Mod.down} tt
+          (strict A (fin zero) (Dia.two zero) (suc-le-suc zero-le) e).1 k,
+        s)
+
+  -- lev が増えた点
+  abbrev Higher : ℕ → P → Fm → Type 0
+  Higher k u X = (v : P) × (lev (fin k) A (bt u) < lev (fin k) A (bt v)) × F v X × Loc u v
+
+  hit0 : (v : P) → Hit (closed (Edge A)) (base A) (Dia.one (fin zero)) v
+  hit0 (inl z) = tt
+  hit0 (inr p) = tt
+
+  same-e : (x y : Pt A) (e : R (Mod.dia (Dia.two zero)) x y) → S A (fin zero) (Dia.two zero) x y
+  same-e x y e = strict A (fin zero) (Dia.two zero) (suc-le-suc zero-le) e
+
+  lower-one : (k : ℕ) (u : P) (C X : Fm)
+      → WB C
+      → F u (⟨ ModF.dia (DiaF.one k) ⟩ (C ⋏ X))
+      → F (inl (T (fin k) A (bt u))) (⟨ ModF.dia (DiaF.one (suc k)) ⟩ C) ⊎ Higher k u X
+  lower-one k u C X c (inl q, h, s) = elim (level A (Dia.one (fin k)) h.1) [
+    | inl g ↦ inl (inl q, (tt, g.1), s.0)
+    | inr l ↦ inr (inl q, l, s.1, step u (inl q) (isb.i4 (fin k) u (inl q) h))
+  ]
+  lower-one (suc k) u C X c (inr p, h, s) = absurd h.0
+  lower-one zero u C X c (inr (x, y, e), h, s) =
+      let j = same-e x y e in
+      elim (level A (Dia.one (fin zero)) h.1) [
+        | inl g ↦
+            let k1 : R (Mod.dia (Dia.one (fin (suc zero)))) (T0 A x) x =
+              subst (λ q. R (Mod.dia (Dia.one (fin (suc zero)))) q x) g.0.0 g.1 in
+            inl (inl y, (tt,
+                un {m = Mod.dia (Dia.two zero)} {k = Mod.dia (Dia.one (fin (suc zero)))} refl
+                  (subst (λ q. R (Mod.dia (Dia.two zero)) q y) (sym g.0.0) j.1)),
+              dom x y e k1 C c s.0)
+        | inr l ↦ inr (inr (x, y, e), subst (λ n. lev (fin zero) A (bt u) < n) j.0.1 l, s.1,
+            step u (inr (x, y, e)) (isb.i4 (fin zero) u (inr (x, y, e)) h))
+      ]
+
+  lev-e : (x y : Pt A) → R (Mod.dia (Dia.two zero)) x y → lev (fin zero) A x ≡ lev (fin zero) A y
+  lev-e x y e = (same-e x y e).0.1
+
+  lev-top : (v : P) → lev (fin zero) A (tp v) ≡ lev (fin zero) A (bt v)
+  lev-top (inl z) = refl
+  lev-top (inr (x, y, e)) = lev-e x y e
+
+  nab-lev : (x y : Pt A) → R Mod.nabla x y → lev (fin zero) A x ≤ lev (fin zero) A y
+  nab-lev x y h = elim (nabla-inv A h) [
+    | inl e ↦ le_of_eq (ap (lev (fin zero) A) e)
+    | inr (inl s) ↦ le_of_eq s.0.1
+    | inr (inr l) ↦ le_of_lt l
+  ]
+
+  -- v R↓ v' なら、v は上から R²_2 で入られているか、lev が増える
+  fall : (v v' : P)
+      → MR Mod.down v v'
+      → R (Mod.dia (Dia.two zero)) (T0 A (bt v)) (bt v)
+        ⊎ (lev (fin zero) A (bt v) < lev (fin zero) A (bt v'))
+  fall (inl z) v' h = elim (down-inv A h).1 [
+    | inl g ↦ inl g
+    | inr l ↦ inr (subst (λ n. lev (fin zero) A z < n) (lev-top v') l)
+  ]
+  fall (inr (x, y, e)) v' h =
+      let j = same-e x y e in inl (subst (λ q. R (Mod.dia (Dia.two zero)) q y) j.0.0 j.1)
+
+  fall-le : (v v' : P) → MR Mod.nabla v v' → lev (fin zero) A (bt v) ≤ lev (fin zero) A (bt v')
+  fall-le v v' (inr e) = le_of_eq (ap (λ v. lev (fin zero) A (bt v)) e)
+  fall-le (inl z) v' (inl h) =
+      subst (λ n. lev (fin zero) A z ≤ n) (lev-top v') (nab-lev z (tp v') h)
+  fall-le (inr (x, y, e)) v' (inl (inl h)) =
+      subst (λ n. lev (fin zero) A y ≤ n) (lev-top v') (nab-lev y (tp v') h)
+  fall-le (inr (x, y, e)) v' (inl (inr h)) =
+      subst (λ n. n ≤ lev (fin zero) A (bt v')) (lev-e x y e)
+        (subst (λ n. lev (fin zero) A x ≤ n) (lev-top v') (nab-lev x (tp v') h))
+
+  lower-two0 : (u : P) (C X : Fm)
+      → WB C
+      → F u (⟨ o1 ⟩ (C ⋏ ⟨ ModF.down ⟩ X))
+      → F (inl (T0 A (bt u))) (⟨ ModF.dia (DiaF.two zero) ⟩ C) ⊎ Higher zero u X
+  lower-two0 u C X c (v, h, (s, (v', g, r))) =
+      let far : Loc u v' = step u v' (isb.ii2 u v v' (isb.i4 (fin zero) u v h) (isb.i5 v v' g)) in
+      elim (level A (Dia.one (fin zero)) h.1) [
+        | inl j ↦ elim (fall v v' g) [
+          | inl d ↦ inl (land v h.1 j d s)
+          | inr l ↦
+              inr
+                (v', subst (λ n. n < lev (fin zero) A (bt v')) (sym (j.0.1 ∙ lev-top v)) l, r, far)
+        ]
+        | inr l ↦ inr (v',
+            lt_of_lt_of_le (subst (λ n. lev (fin zero) A (bt u) < n) (lev-top v) l)
+              (fall-le v v' (isb.i5 v v' g)),
+            r, far)
+      ]
+    where
+      land : (v : P)
+          → R O (bt u) (tp v)
+          → S A (fin zero) (Dia.one (fin zero)) (bt u) (tp v)
+          → R (Mod.dia (Dia.two zero)) (T0 A (bt v)) (bt v)
+          → F v C
+          → F (inl (T0 A (bt u))) (⟨ ModF.dia (DiaF.two zero) ⟩ C)
+      land (inl z) h j d s =
+          (inl z, (tt, subst (λ q. R (Mod.dia (Dia.two zero)) q z) (sym j.0.0) d), s)
+      land (inr (x, y, e)) h j d s = (inl y,
+          (tt, subst (λ q. R (Mod.dia (Dia.two zero)) q y) (sym (j.0.0 ∙ (same-e x y e).0.0)) d),
+          dom x y e (subst (λ q. R (Mod.dia (Dia.one (fin (suc zero)))) q x) j.0.0 j.1) C c s)
+
+  lower-two : (k : ℕ) (u : P) (C X : Fm)
+      → F u (⟨ ModF.dia (DiaF.two k) ⟩ (C ⋏ X))
+      → F (inl (T (fin (suc k)) A (bt u))) (⟨ ModF.dia (DiaF.two (suc k)) ⟩ C) ⊎ Higher (suc k) u X
+  lower-two k u C X (inl q, h, s) = elim (level A (Dia.two k) h.1) [
+    | inl g ↦ inl (inl q, (tt, g.1), s.0)
+    | inr l ↦
+        inr (inl q, l, s.1, step u (inl q) (isb.i4 (fin (suc k)) u (inl q) (isb.i2 k u (inl q) h)))
+  ]
+  lower-two k u C X (inr p, h, s) = absurd h.0
+
+  -- 下げた成分は、T で元の成分になるか、lev の大きい点を与える
+  raise : (a : DiaF) (k : ℕ) (u : P) (C X : Fm)
+      → WB C
+      → rkF a ≡ suc k
+      → F u (lowd a C X)
+      → F (inl (T (fin k) A (bt u))) (⟨ ModF.dia a ⟩ C) ⊎ Higher k u X
+  raise (DiaF.one zero) k u C X c e s = absurd (z≢s e)
+  raise (DiaF.one (suc j)) k u C X c e s =
+      subst (λ k. F (inl (T (fin k) A (bt u))) (⟨ ModF.dia (DiaF.one (suc j)) ⟩ C) ⊎ Higher k u X)
+        (std.Nat.suc_inj e) (lower-one j u C X c s)
+  raise (DiaF.two zero) k u C X c e s =
+      subst (λ k. F (inl (T (fin k) A (bt u))) (⟨ ModF.dia (DiaF.two zero) ⟩ C) ⊎ Higher k u X)
+        (std.Nat.suc_inj e) (lower-two0 u C X c s)
+  raise (DiaF.two (suc j)) k u C X c e s =
+      subst (λ k. F (inl (T (fin k) A (bt u))) (⟨ ModF.dia (DiaF.two (suc j)) ⟩ C) ⊎ Higher k u X)
+        (std.Nat.suc_inj e) (lower-two j u C X s)
+
+  -- rank の低い ◇ は、上の点でも真
+  rk-emb : (a : DiaF) → rk (emb-dia a) ≡ fin (rkF a)
+  rk-emb (DiaF.one n) = refl
+  rk-emb (DiaF.two n) = refl
+
+  lead : (a : DiaF) (c x v : Pt A)
+      → R (Mod.dia (Dia.one (fin (rkF a)))) c x
+      → R (Mod.dia (emb-dia a)) x v
+      → R (Mod.dia (emb-dia a)) c v
+  lead a c x v h g =
+      ch {m = Mod.dia (Dia.one (fin (rkF a)))} {k = Mod.dia (emb-dia a)} {l = Mod.dia (emb-dia a)}
+        (sym (rk-emb a), refl) h g
+
+  keep-low : (a : DiaF) (k : ℕ) (u : P) (C : Fm)
+      → rkF a ≤ k
+      → F u (⟨ ModF.dia a ⟩ C)
+      → F (inl (T (fin k) A (bt u))) (⟨ ModF.dia a ⟩ C)
+  keep-low a k u C l (v, h, s) = (v, (h.0,
+        elim (climb (fin k) A (bt u)) [
+          | inl e ↦ subst (λ q. R (Mod.dia (emb-dia a)) q (tp v)) (sym e) h.1
+          | inr g ↦
+              lead a (T (fin k) A (bt u)) (bt u) (tp v)
+                (un {m = Mod.dia (Dia.one (fin (suc k)))} {k = Mod.dia (Dia.one (fin (rkF a)))}
+                  (suc-le-suc l) g)
+                h.1
+        ]),
+      s)
+
+  peel : (k : ℕ) (u : P) (X B : Fm)
+      → WB B
+      → Dias (suc k) B
+      → F u (rep (suc k) X B)
+      → F (inl (T (fin k) A (bt u))) B ⊎ Higher k u X
+  peel k u X ⊤ c d s = inl tt
+  peel k u X (atom p) c d s = absurd c
+  peel k u X (B ⋏ C) c d s = elim (peel k u X B c.0 d.0 s.0) [
+    | inr h ↦ inr h
+    | inl f ↦ elim (peel k u X C c.1 d.1 s.1) [ inr h ↦ inr h | inl g ↦ inl (f, g) ]
+  ]
+  peel k u X (⟨ ModF.dia a ⟩ C) c d s = go (ℕ_discrete (rkF a) (suc k)) s
+    where
+      go : (e : Dec (rkF a ≡ suc k))
+          → F u (cond e (lowd a C X) (⟨ ModF.dia a ⟩ C))
+          → F (inl (T (fin k) A (bt u))) (⟨ ModF.dia a ⟩ C) ⊎ Higher k u X
+      go (yes e) s = raise a k u C X c e s
+      go (no n) s = elim (eq-or-lt_of_le d) [
+        | inl e ↦ absurd (n e)
+        | inr l ↦ inl (keep-low a k u C (le_of_suc-le-suc l) s)
+      ]
+  peel k u X (⟨ ModF.down ⟩ C) c d s = absurd d
+  peel k u X (⟨ ModF.nabla ⟩ C) c d s = absurd d
+
+  abbrev pub Found : P → Fm → Type 0
+  Found u B = (u' : P) × F u' B × Loc u u'
+
+  -- ↓ の成分がない場合
+  rise : (k : ℕ) (B : Fm)
+      → WB B
+      → Dias (suc k) B
+      → (f n : ℕ) (u : P) → dep A < lev (fin k) A (bt u) + f
+      → f ≤ n
+      → F u (iter (suc k) B n)
+      → Found u B
+  rise k B c d zero n u l m s = absurd (lt_irrefl _ (lt_of_lt_of_le l (lev-dep (fin k) A (bt u))))
+  rise k B c d (suc f) zero u l m s = elim m [ ]
+  rise k B c d (suc f) (suc n) u l m s = elim (peel k u (iter (suc k) B n) B c d s) [
+    | inl g ↦ (inl (T (fin k) A (bt u)), g, loc-T (fin k) u)
+    | inr h ↦
+        let r = rise k B c d f n h.0 (more h.1 l) (le_of_suc-le-suc m) h.2 in
+        (r.0, r.1, both h.3 r.2)
+  ]
+    where
+      more : {i j : ℕ} → i < j → dep A < i + suc f → dep A < j + f
+      more {i} {j} h g =
+          lt_of_lt_of_le g
+            (subst (λ m. m ≤ j + f) (std.Nat.suc-add i f) (std.Nat.add-le-add h (le_refl f)))
+
+  -- ------------------------------------------------------------ ↓ のある場合
+
+  -- c = T ω (bt u) が ⟨2⟩ で入られているとき、貼り足した点 (T0 c, c)
+  abbrev glued : (c : Pt A) → Under2 A w c → P
+  glued c h = inr (T0 A c, c, h)
+
+  -- 2 つの候補:c 自身か、(T0 c, c)
+  abbrev Two : Pt A → Fm → Type 0
+  Two c B = (Under2 A w c ⊎ F (inl c) B) × ((h : Under2 A w c) → F (glued c h) B)
+
+  lead-ω : (a : DiaF) (c x v : Pt A)
+      → Under ω A c x
+      → R (Mod.dia (emb-dia a)) x v
+      → R (Mod.dia (emb-dia a)) c v
+  lead-ω a c x v (inl e) h = subst (λ q. R (Mod.dia (emb-dia a)) q v) (sym e) h
+  lead-ω a c x v (inr g) h = lead a c x v (un {m = W} {k = Mod.dia (Dia.one (fin (rkF a)))} tt g) h
+
+  -- z R↓ v の v が、C の成り立つ v' に替えられるなら、c か (T0 c, c) で ↓C
+  land : (c z : Pt A) (v v' : P) (C : Fm)
+      → Good A w c z
+      → R Mod.down z (tp v)
+      → Loc v v'
+      → F v' C
+      → Two c (⟨ ModF.down ⟩ C)
+  land c z v v' C g d l s =
+      (elim g.1 [
+        | inl h ↦ inl h
+        | inr r ↦ inr (v',
+            ch {m = Mod.down} {k = Mod.nabla} refl r.1
+              (see r.0 v' (l r.0 r.2 (inl (dia-nabla (Dia.one (fin zero)) (r.3 (tp v) d))))),
+            s)
+      ],
+        λ h. (v',
+          inr (
+            see (T0 A c) v' (
+              l (T0 A c) (T0-T A (fin zero) c) (
+                inl (
+                  nn (dia-nabla (Dia.two zero) h)
+                    (nn (dia-nabla (Dia.one ω) g.0) (un {m = Mod.down} {k = Mod.nabla} tt d)))))),
+          s))
+
+  -- 後続形 C の成分をまとめたもの:いちばん大きい E が 1 つあって、⟨1⟩₁E ⊢ C
+  data Res (c : Pt A) (D : Fm) : Fm → Type 0 where
+    none-yet : {C : Fm} → BI ⊤ C → (z : Pt A) → Good A w c z → Res c D C
+    top-one : {C : Fm} (E : Fm)
+        → WB E
+        → E ≺ D
+        → BI (⟨ o1 ⟩ E) C
+        → (z : Pt A) → Good A w c z
+        → (v : P) → R Mod.down z (tp v)
+        → F v E
+        → Res c D C
+
+  merge : {c : Pt A} {D C C' : Fm} → Hyp D → Res c D C → Res c D C' → Res c D (C ⋏ C')
+  merge H (none-yet d z g) (none-yet d' z' g') = none-yet (R∧ d d') z g
+  merge H (none-yet d z g) (top-one E e l d' z' g' v r s) =
+      top-one E e l (R∧ (Cut Top d) d') z' g' v r s
+  merge H (top-one E e l d z g v r s) (none-yet d' z' g') =
+      top-one E e l (R∧ d (Cut Top d')) z g v r s
+  merge H (top-one E e l d z g v r s) (top-one E' e' l' d' z' g' v' r' s') =
+      elim (H E E' e e' l l') [
+        | inl k ↦ top-one E' e' l' (R∧ (Cut (up k) d) d') z' g' v' r' s'
+        | inr (inl k) ↦ top-one E' e' l' (R∧ (Cut (Cut (Md o1 k.1) ax9) d) d') z' g' v' r' s'
+        | inr (inr k) ↦ top-one E e l (R∧ d (Cut (up k) d')) z g v r s
+      ]
+    where
+      up : {E E' : Fm} → E ≺ E' → BI (⟨ o1 ⟩ E') (⟨ o1 ⟩ E)
+      up k = Cut (Md o1 k) (ax6 {a = DiaF.one zero} {b = DiaF.one zero} refl)
+
+  finish : {c : Pt A} {D C : Fm} → Res c D C → Two c (⟨ ModF.down ⟩ C)
+  finish {c} {C} (none-yet d z g) =
+      (elim g.1 [ inl h ↦ inl h | inr r ↦ inr (inl r.0, r.1, run d tt) ],
+        λ h. (inl (T0 A c), inr rf, run d tt))
+  finish {c} {C} (top-one E e l d z g v r s) =
+      (elim g.1 [
+        | inl h ↦ inl h
+        | inr q ↦ inr (inl q.0, q.1, run d (v, (hit0 v, q.3 (tp v) r), s))
+      ],
+        λ h. (inl (T0 A c), inr rf,
+          run d (v, (hit0 v,
+              ch {m = Mod.nabla} {k = O} {l = O} refl (dia-nabla (Dia.two zero) h) (
+                ch {m = W} {k = Mod.nabla} {l = O} refl g.0
+                  (un {m = Mod.down} {k = Mod.nabla} tt r))),
+            s)))
+
+  -- R¹_n(n > N)の行き先は、c = T ω の下の ω の辺
+  reach : (n : ℕ) (u v : P)
+      → N < n
+      → MR (Mod.dia (Dia.one (fin n))) u v
+      → (z : Pt A) × (v ≡ inl z) × Good A w (T ω A (bt u)) z
+  reach n u (inl z) l h = (z, refl, (W-good A w W (bt u) z (all-big N A b n l h.1) refl).1)
+  reach zero u (inr p) l h = elim l [ ]
+  reach (suc n) u (inr p) l h = absurd h.0
+
+  gather : (n : ℕ) (u : P) (D C : Fm)
+      → N < n
+      → Hyp D
+      → WB C
+      → ¬ (Lim C)
+      → ((E : Fm) → E ≺ C → E ≺ D)
+      → F u (sd n C)
+      → Res (T ω A (bt u)) D C
+  gather n u D ⊤ l H c k i s = let r = reach n u s.0 l s.1 in none-yet Id r.0 r.2
+  gather n u D (atom p) l H c k i s = absurd c
+  gather n u D (B ⋏ C) l H c k i s =
+      merge H (gather n u D B l H c.0 (λ h. k (inl h)) (λ E h. i E (L1 h)) s.0)
+        (gather n u D C l H c.1 (λ h. k (inr h)) (λ E h. i E (L2 h)) s.1)
+  gather n u D (⟨ ModF.dia (DiaF.one zero) ⟩ E) l H c k i (v, h, (v', d, s)) =
+      let r = reach n u v l h in
+      top-one E c (i E Id) Id r.0 r.2 v' (subst (λ v. MR Mod.down v v') r.1 d) s
+  gather n u D (⟨ ModF.dia (DiaF.one (suc m)) ⟩ E) l H c k i s = absurd (k tt)
+  gather n u D (⟨ ModF.dia (DiaF.two m) ⟩ E) l H c k i s = absurd (k tt)
+  gather n u D (⟨ ModF.down ⟩ E) l H c k i s = absurd (k tt)
+  gather n u D (⟨ ModF.nabla ⟩ E) l H c k i s = absurd c
+
+  abbrev Downs : Fm → Type 0
+  Downs B = (n : ℕ) → N < n → dep A < n → (u : P) → F u (dnr n B) → Two (T ω A (bt u)) B
+
+  -- 共終性(B の形で分ける)
+  from-downs : (B : Fm)
+      → WB B
+      → Lim B
+      → Downs B
+      → (n : ℕ) → N < n
+      → dep A < n
+      → (u : P) → F u (app B n)
+      → Found u B
+  from-downs B c l D n k d u s = go (hasD? B) s
+    where
+      go : (e : Dec (HasD B)) → F u (cond e (dnr n B) (iter (mx B) B n)) → Found u B
+      go (yes h) s =
+          let t = D n k d u s in
+          elim t.0 [
+            | inl h ↦ (glued (T ω A (bt u)) h, t.1 h,
+                λ q e g. inl (subst (λ x. R Mod.nabla q x) (sym (T0-T A ω (bt u))) (to-T0 u q e g)))
+            | inr f ↦ (inl (T ω A (bt u)), f, loc-T ω u)
+          ]
+      go (no h) s =
+          let p = lim-pos B l h in
+          rise p.0 B c (dias (suc p.0) B c h (le_of_eq p.1)) n n u
+            (lt_of_lt_of_le d (std.Nat.le-add_left n _)) (le_refl n)
+            (subst (λ α. F u (iter α B n)) p.1 s)
+
+  downs : (B : Fm) → WB B → Hyp B → Downs B
+  downs ⊤ c H n k d u s = (inr tt, λ h. tt)
+  downs (atom p) c H n k d u s = absurd c
+  downs (B ⋏ C) c H n k d u s =
+      let f = downs B c.0 (λ E E' e e' l l'. H E E' e e' (L1 l) (L1 l')) n k d u s.0 in
+      let g = downs C c.1 (λ E E' e e' l l'. H E E' e e' (L2 l) (L2 l')) n k d u s.1 in
+      (elim f.0 [ inl h ↦ inl h | inr x ↦ elim g.0 [ inl h ↦ inl h | inr y ↦ inr (x, y) ] ],
+        λ h. (f.1 h, g.1 h))
+  downs (⟨ ModF.dia a ⟩ C) c H n k d u (v, h, s) =
+      let g = lead-ω a (T ω A (bt u)) (bt u) (tp v) (climb ω A (bt u)) h.1 in
+      (inr (v, (h.0, g), s), λ e. (v, (h.0, g), s))
+  downs (⟨ ModF.down ⟩ C) c H n k d u s =
+      go (lim? C) s (downs C c λ E E' e e' l l'. H E E' e e' (under-down l) (under-down l'))
+    where
+      go : (e : Dec (Lim C))
+          → F u (cond e (⟨ ModF.dia (DiaF.one n) ⟩ ⟨ ModF.down ⟩ app C n) (sd n C))
+          → Downs C
+          → Two (T ω A (bt u)) (⟨ ModF.down ⟩ C)
+      go (yes l) (v, h, (v', g, s)) D =
+          let r = reach n u v k h in
+          let q = from-downs C c l D n k d v' s in
+          land (T ω A (bt u)) r.0 v' q.0 C r.2 (subst (λ v. MR Mod.down v v') r.1 g) q.2 q.1
+      go (no l) s D = finish (gather n u (⟨ ModF.down ⟩ C) C k H c l (λ E h. under-down h) s)
+  downs (⟨ ModF.nabla ⟩ C) c H n k d u s = absurd c
+
+  -- [PL, Lemma 4.10]
+  pub cofinal : (B : Fm)
+      → WB B
+      → Lim B
+      → Hyp B
+      → (n : ℕ) → N < n
+      → dep A < n
+      → (u : P) → F u (app B n)
+      → Found u B
+  cofinal B c l H = from-downs B c l (downs B c H)

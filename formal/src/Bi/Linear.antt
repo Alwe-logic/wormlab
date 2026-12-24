@@ -1,0 +1,196 @@
+-- 順序 <¹₁ の線形性([PL, Thm 4.11])。仮定は <¹₁ の整礎性だけ。
+-- 論文は整礎性を算術的健全性(と Π¹₁ 反映の理論)から出していて、ここでは形式化していない。
+--   comparable:A と B が(<¹₁ について)整礎な部分にあれば、A <¹₁ B、A ≡¹₁ B、B <¹₁ A のどれか
+--   cofinal-in:近似列の共終性([PL, Lemma 4.10])。必要な n は左辺 A だけで決まる
+--   fundamental:C <¹₁ B で B が極限形なら、ある n で C ≤¹₁ app B n
+-- 論文の Lemma 4.10 は「A より下で線形」を仮定するが、ここの Hyp B は B より下の 2 つの式が比べられることだけ。
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use le-max_left, le-max_right, le_refl, le_trans, max, suc, suc-le-suc, zero, ℕ, ◌≤◌
+from std.Option use none
+from std.WellFounded use Acc
+from wormlab.Bi.Approx use
+    Comp, Fm, Lim, WB, app, app-below, lim?, o1, wb-app, ≈-≺, ≺-trans, ≺-≈, ◌≈◌, ◌≺◌
+from wormlab.Bi.Cofinal use Hyp, cofinal
+from wormlab.Bi.Conservative use conservative, into
+from wormlab.Bi.Derivation use BI, Cut, Id, L1, L2, R∧, Top, ax3, ax4
+from wormlab.Bi.Final use Ground, decidable-BI, ground-model
+from wormlab.Bi.Levels use T-root, dep
+from wormlab.Bi.Omega use Bd, NoW
+from wormlab.Bi.Syntax use DiaF, ModF, embed, fin, rkF
+from wormlab.Rc.Syntax use atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+
+-- ------------------------------------------------------------ 左辺の条件
+
+ground : (A : Fm) → WB A → Ground (embed A)
+ground ⊤ w = tt
+ground (atom p) w = w
+ground (A ⋏ B) w = (ground A w.0, ground B w.1)
+ground (⟨ ModF.dia a ⟩ A) w = ground A w
+ground (⟨ ModF.down ⟩ A) w = ground A w
+ground (⟨ ModF.nabla ⟩ A) w = absurd w
+
+no-omega : (A : Fm) → NoW (embed A)
+no-omega ⊤ = tt
+no-omega (atom p) = tt
+no-omega (A ⋏ B) = (no-omega A, no-omega B)
+no-omega (⟨ ModF.dia (DiaF.one n) ⟩ A) = no-omega A
+no-omega (⟨ ModF.dia (DiaF.two n) ⟩ A) = no-omega A
+no-omega (⟨ ModF.down ⟩ A) = no-omega A
+no-omega (⟨ ModF.nabla ⟩ A) = no-omega A
+
+abbrev pub ranks : Fm → ℕ
+ranks ⊤ = zero
+ranks (atom p) = zero
+ranks (A ⋏ B) = max (ranks A) (ranks B)
+ranks (⟨ ModF.dia a ⟩ A) = max (rkF a) (ranks A)
+ranks (⟨ ModF.down ⟩ A) = ranks A
+ranks (⟨ ModF.nabla ⟩ A) = ranks A
+
+bounded : (A : Fm) (N : ℕ) → ranks A ≤ N → Bd N (embed A)
+bounded ⊤ N l = tt
+bounded (atom p) N l = tt
+bounded (A ⋏ B) N l = (bounded A N (le_trans (le-max_left (ranks A) (ranks B)) l),
+    bounded B N (le_trans (le-max_right (ranks A) (ranks B)) l))
+bounded (⟨ ModF.dia (DiaF.one n) ⟩ A) N l =
+    (le_trans (le-max_left n (ranks A)) l, bounded A N (le_trans (le-max_right n (ranks A)) l))
+bounded (⟨ ModF.dia (DiaF.two n) ⟩ A) N l = (le_trans (le-max_left (suc n) (ranks A)) l,
+    bounded A N (le_trans (le-max_right (suc n) (ranks A)) l))
+bounded (⟨ ModF.down ⟩ A) N l = bounded A N l
+bounded (⟨ ModF.nabla ⟩ A) N l = bounded A N l
+
+-- 近似の番号。A の rank と骨組みの深さだけで決まる
+abbrev pub enough : Fm → ℕ
+enough A = suc (max (ranks A) (dep (embed A)))
+
+-- [PL, Lemma 4.10] に当たる:A ⊢ ∇(app B n) が 1 つの大きい n で成り立てば、A ⊢ ∇B
+pub cofinal-in : (A B : Fm)
+    → WB A
+    → WB B
+    → Lim B
+    → Hyp B
+    → BI A (⟨ ModF.nabla ⟩ app B (enough A))
+    → BI A (⟨ ModF.nabla ⟩ B)
+cofinal-in A B a b l H d =
+    let n = enough A in
+    let s = (ground-model (embed A) (embed (⟨ ModF.nabla ⟩ app B n)) (ground A a)).0 (into d) in
+    let r =
+      cofinal (embed A) (no-omega A) (ranks A) (bounded A (ranks A) (le_refl _)) B b l H n
+        (suc-le-suc (le-max_left (ranks A) (dep (embed A))))
+        (suc-le-suc (le-max_right (ranks A) (dep (embed A)))) s.0 s.2 in
+    (conservative A (⟨ ModF.nabla ⟩ B)).1 (
+      (ground-model (embed A) (embed (⟨ ModF.nabla ⟩ B)) (ground A a)).1
+        (r.0, r.2 none (T-root (fin zero) (embed A)) s.1, r.1))
+
+-- ------------------------------------------------------------ 線形性
+
+-- W_BI の中での <¹₁
+abbrev pub Lt : Fm → Fm → Type 0
+Lt A B = WB A × (A ≺ B)
+
+dec-or : {P Q : Type 0} → Dec P → Dec Q → Dec (P ⊎ Q)
+dec-or (yes p) d = yes (inl p)
+dec-or (no n) (yes q) = yes (inr q)
+dec-or (no n) (no k) = no λ h. elim h [ inl p ↦ n p | inr q ↦ k q ]
+
+dec-and : {P Q : Type 0} → Dec P → Dec Q → Dec (P × Q)
+dec-and (yes p) (yes q) = yes (p, q)
+dec-and (no n) d = no λ h. n h.0
+dec-and (yes p) (no k) = no λ h. k h.1
+
+-- 比べられるかどうかは決定可能
+pub comp? : (A B : Fm) → WB A → WB B → Dec (Comp A B)
+comp? A B a b = dec-or (decidable-BI B (⟨ o1 ⟩ A) (ground B b)) (
+    dec-or
+      (dec-and (decidable-BI A (⟨ ModF.nabla ⟩ B) (ground A a))
+        (decidable-BI B (⟨ ModF.nabla ⟩ A) (ground B b)))
+      (decidable-BI A (⟨ o1 ⟩ B) (ground A a)))
+
+-- 後続形:成分 ⟨1⟩₁E の E がどれも A より下なら A ⊢ B
+all-below : (A B D : Fm)
+    → WB B
+    → ¬ (Lim B)
+    → ((E : Fm) → WB E → E ≺ D → E ≺ A)
+    → ((E : Fm) → E ≺ B → E ≺ D)
+    → BI A B
+all-below A ⊤ D b k h i = Top
+all-below A (atom p) D b k h i = absurd b
+all-below A (B ⋏ C) D b k h i =
+    R∧ (all-below A B D b.0 (λ l. k (inl l)) h λ E e. i E (L1 e))
+      (all-below A C D b.1 (λ l. k (inr l)) h λ E e. i E (L2 e))
+all-below A (⟨ ModF.dia (DiaF.one zero) ⟩ E) D b k h i = h E b (i E Id)
+all-below A (⟨ ModF.dia (DiaF.one (suc n)) ⟩ E) D b k h i = absurd (k tt)
+all-below A (⟨ ModF.dia (DiaF.two n) ⟩ E) D b k h i = absurd (k tt)
+all-below A (⟨ ModF.down ⟩ E) D b k h i = absurd (k tt)
+all-below A (⟨ ModF.nabla ⟩ E) D b k h i = absurd b
+
+-- B より下のものがどれも A より下なら A ⊢ ∇B
+squeeze :
+    (A B : Fm) → WB A → WB B → Hyp B → ((E : Fm) → WB E → E ≺ B → E ≺ A) → BI A (⟨ ModF.nabla ⟩ B)
+squeeze A B a b H h = elim (lim? B) [
+  | yes l ↦
+      let n = enough A in
+      cofinal-in A B a b l H (Cut (h (app B n) (wb-app B n b) (app-below B n b l)) ax4)
+  | no k ↦ Cut (all-below A B B b k h λ E e. e) ax3
+]
+
+hyp-down : {A B : Fm} → A ≺ B → Hyp B → Hyp A
+hyp-down h H E E' e e' l l' = H E E' e e' (≺-trans l h) (≺-trans l' h)
+
+pair : (A B : Fm) → Acc Lt A → Acc Lt B → WB A → WB B → Hyp A → Hyp B → Comp A B
+pair A B (Acc.intro _ f) (Acc.intro _ g) a b HA HB = elim (comp? A B a b) [
+  | yes c ↦ c
+  | no k ↦
+      let left : (E : Fm) → WB E → E ≺ B → E ≺ A = λ E e l.
+        elim (pair A E (Acc.intro A f) (g E (e, l)) a e HA (hyp-down l HB)) [
+          | inl m ↦ absurd (k (inl (≺-trans m l)))
+          | inr (inl m) ↦ absurd (k (inl (≈-≺ m.1 l)))
+          | inr (inr m) ↦ m
+        ] in
+      let right : (E : Fm) → WB E → E ≺ A → E ≺ B = λ E e l.
+        elim (pair E B (f E (e, l)) (Acc.intro B g) e b (hyp-down l HA) HB) [
+          | inl m ↦ m
+          | inr (inl m) ↦ absurd (k (inr (inr (≈-≺ m.0 l))))
+          | inr (inr m) ↦ absurd (k (inr (inr (≺-trans m l))))
+        ] in
+      inr (inl (squeeze A B a b HB left, squeeze B A b a HA right))
+]
+
+hyp : (A : Fm) → Acc Lt A → Hyp A
+hyp A (Acc.intro _ f) E E' e e' l l' =
+    pair E E' (f E (e, l)) (f E' (e', l')) e e' (hyp E (f E (e, l))) (hyp E' (f E' (e', l')))
+
+-- 整礎な部分にある 2 つの式は比べられる
+pub comparable : (A B : Fm) → WB A → WB B → Acc Lt A → Acc Lt B → Comp A B
+comparable A B a b p q = pair A B p q a b (hyp A p) (hyp B q)
+
+-- <¹₁ が整礎
+abbrev pub WF : Type 0
+WF = (A : Fm) → WB A → Acc Lt A
+
+-- [PL, Thm 4.11]:整礎なら線形
+pub linear : WF → (A B : Fm) → WB A → WB B → Comp A B
+linear h A B a b = comparable A B a b (h A a) (h B b)
+
+-- 3 つの場合は排他的
+pub irrefl : (A : Fm) → WB A → Acc Lt A → ¬ (A ≺ A)
+irrefl A a (Acc.intro _ f) l = irrefl A a (f A (a, l)) l
+
+pub exclusive :
+    WF
+    → (A B : Fm) → WB A
+    → WB B
+    → ¬ ((A ≺ B) × (B ≺ A)) × ¬ ((A ≺ B) × (A ≈ B)) × ¬ ((A ≈ B) × (B ≺ A))
+exclusive h A B a b = (λ p. irrefl A a (h A a) (≺-trans p.0 p.1),
+    λ p. irrefl A a (h A a) (≺-≈ p.0 p.1.0), λ p. irrefl B b (h B b) (≺-≈ p.1 p.0.1))
+
+-- 近似列は基本列:B が極限形で C <¹₁ B なら、C ≤¹₁ app B n。n は C だけで決まる
+pub fundamental :
+    WF → (B C : Fm) → WB B → WB C → Lim B → C ≺ B → (C ≺ app B (enough C)) ⊎ (C ≈ app B (enough C))
+fundamental h B C b c l d =
+    let n = enough C in
+    elim (linear h C (app B n) c (wb-app B n b)) [
+      | inl m ↦ inl m
+      | inr (inl m) ↦ inr m
+      | inr (inr m) ↦
+          absurd (irrefl B b (h B b) (≈-≺ (cofinal-in C B c b l (hyp B (h B b)) (Cut m ax4)) d))
+    ]

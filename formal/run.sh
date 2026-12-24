@@ -30,7 +30,7 @@ for t in Rc.Kripke.sound Rc.Check.sound Rc.Model.unprovable Rc.Complete.decide R
   Bwc.Final.theorem-a Bwc.Final.trichotomy Bwc.Final.decidable Bwc.Final.embeds Bwc.Final.not-right-monotone Bwc.Final.below-not-derivable \
   Bwc.Final.refuted Bwc.CutFree.D11 Bwc.Theorems.local-bwc \
   Bi.Kripke.sound Bi.Glue.glue-isBI Bi.Final.completeness Bi.Final.conservativity Bi.Final.completeness-BI Bi.Final.lemma-3-16 \
-  Bi.Final.proved-BI Bi.Final.refuted-BI Bi.Tree.base Bi.Decide.finite-model Bi.Final.ground-model Bi.Final.decidable Bi.Final.decidable-BI \
+  Bi.Final.proved-BI Bi.Final.refuted-BI Bi.Tree.base Bi.Decide.finite-model Bi.Final.ground-model Bi.Final.decidable Bi.Final.decidable-BI Bi.Approx.app-below Bi.Linear.cofinal-in Bi.Linear.comparable Bi.Linear.linear Bi.Linear.exclusive Bi.Linear.fundamental \
   Ord.Final.notation-linear Ord.Final.notation-wf Ord.Final.worm-lt Ord.Final.worm-eq Ord.Final.bracket-lt Ord.Final.bracket-eq \
   Ord.Final.bracket-nf Ord.Final.bracket-onto Ord.Final.bracket-rc Ord.Final.bracket-wf Ord.Laws.hyp-add Ord.Laws.hyp-mono Ord.Laws.add-assoc \
   Battle.Final.fundamental-below Battle.Final.fundamental-increasing Battle.Final.fundamental-cofinal Battle.Final.standard-battle-ends Battle.Final.hardy Battle.Final.hardy-sum Battle.Final.fast-growing Battle.Final.battle-step-wc Battle.Final.battle-step-rc Battle.Final.worm-battle-ends Battle.Final.bracket-step Battle.Final.bracket-ends Battle.Final.same-battle Battle.Final.normal-value Battle.Final.closed-form Battle.Final.length Battle.Final.length-total Battle.Final.length-of-omegas Battle.Final.length-of-square Battle.Final.length-bound \
