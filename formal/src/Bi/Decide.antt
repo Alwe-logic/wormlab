@@ -240,7 +240,7 @@ edge? (⟨ down ⟩ A) m x y =
               (img? (deep A) (Edge A) (pts A) (in-pts A) d (edge? A) m x y)))))
 
 -- 有限モデルの(閉包の)辺
-rel? : (A : Spf Mod) (m : Mod) (x y : Pt A) → Dec (Cl (Edge A) m x y)
+pub rel? : (A : Spf Mod) (m : Mod) (x y : Pt A) → Dec (Cl (Edge A) m x y)
 rel? A = cl? (pt? A) (pts A) (in-pts A) (Edge A) (edge? A) (bound A) (small-edge A)
 
 val? : (A : Spf Mod) (x : Pt A) (p : ℕ) → Dec (Val A x p)

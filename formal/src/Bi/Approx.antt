@@ -1,0 +1,515 @@
+-- 順序 A <¹₁ B(B ⊢ ⟨1⟩₁A)と、極限形の式の近似列 app B n。[PL, Def 4.1・4.5・4.6、Lemma 4.7]
+-- 近似は論文のものより単純:最大の rank の ◇ が複数あるとき、巡回シフトをせずに、全部を同時に下げる。
+--   B = ⋀ ⟨i_l⟩_α C_l ∧ D(D の rank は α 未満)なら
+--     app B 0 = D、app B (n+1) = ⋀ ⟨i_l⟩_{α−1}(C_l ∧ app B n) ∧ D。⟨2⟩₂C は ⟨1⟩₁(C ∧ ↓app B n) になる
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    dec_le, eq-or-lt_of_le, le-max_left, le-max_right, le_of_lt, le_refl, le_trans, lt_irrefl,
+    lt_of_le_of_lt, lt_of_lt_of_le, max, suc, suc-le-suc, zero, zero-le, ℕ, ℕ_discrete, ◌<◌, ◌≤◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bi.Derivation use
+    BI, Cut, Id, L1, L2, Md, R∧, Top, ax11, ax12, ax13, ax14, ax1a, ax1b, ax2, ax5, ax6, ax8, ax9
+from wormlab.Bi.Syntax use DiaF, ModF, dia, down, nabla, one, rkF, two
+from wormlab.Rc.Bound use Fac, here, left, right
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+
+-- ------------------------------------------------------------ 式と順序
+
+abbrev pub Fm : Type 0
+Fm = Spf ModF
+
+-- 論文の W_BI:変数も ∇ もない式
+abbrev pub WB : Fm → Type 0
+WB ⊤ = Unit {0}
+WB (atom p) = ⊥
+WB (A ⋏ B) = WB A × WB B
+WB (⟨ dia a ⟩ A) = WB A
+WB (⟨ down ⟩ A) = WB A
+WB (⟨ nabla ⟩ A) = ⊥
+
+abbrev pub o1 : ModF
+o1 = dia (one zero)
+
+infix 40 ◌≺◌
+infix 40 ◌≈◌
+-- A <¹₁ B と A ≡¹₁ B
+abbrev pub ◌≺◌ : Fm → Fm → Type 0
+A ≺ B = BI B (⟨ o1 ⟩ A)
+
+abbrev pub ◌≈◌ : Fm → Fm → Type 0
+A ≈ B = BI A (⟨ nabla ⟩ B) × BI B (⟨ nabla ⟩ A)
+
+abbrev pub Comp : Fm → Fm → Type 0
+Comp A B = (A ≺ B) ⊎ ((A ≈ B) ⊎ (B ≺ A))
+
+pub ≺-trans : {A B C : Fm} → A ≺ B → B ≺ C → A ≺ C
+≺-trans h g = Cut g (Cut (Md o1 h) (ax6 {a = one zero} {b = one zero} refl))
+
+-- [PL, Prop 4.2]:≈ の両側で取り替えられる
+pub ≺-≈ : {A B C : Fm} → A ≺ B → BI C (⟨ nabla ⟩ B) → A ≺ C
+≺-≈ h g = Cut g (Cut (Md nabla h) ax8)
+
+pub ≈-≺ : {A B C : Fm} → BI B (⟨ nabla ⟩ A) → B ≺ C → A ≺ C
+≈-≺ h g = Cut g (Cut (Md o1 h) ax9)
+
+pub flip : {A B : Fm} → Comp A B → Comp B A
+flip (inl h) = inr (inr h)
+flip (inr (inl h)) = inr (inl (h.1, h.0))
+flip (inr (inr h)) = inl h
+
+-- 連言の因子は導ける
+pub fac : {θ B : Fm} → Fac θ B → BI B θ
+fac here = Id
+fac (left h) = L1 (fac h)
+fac (right h) = L2 (fac h)
+
+-- ------------------------------------------------------------ 形
+
+-- ↓ の成分がある
+abbrev pub HasD : Fm → Type 0
+HasD ⊤ = ⊥
+HasD (atom p) = ⊥
+HasD (A ⋏ B) = HasD A ⊎ HasD B
+HasD (⟨ dia a ⟩ A) = ⊥
+HasD (⟨ down ⟩ A) = Unit {0}
+HasD (⟨ nabla ⟩ A) = ⊥
+
+-- 極限形:↓ か、rank が 2 以上の ◇ の成分がある
+abbrev pub Lim : Fm → Type 0
+Lim ⊤ = ⊥
+Lim (atom p) = ⊥
+Lim (A ⋏ B) = Lim A ⊎ Lim B
+Lim (⟨ dia (one zero) ⟩ A) = ⊥
+Lim (⟨ dia (one (suc n)) ⟩ A) = Unit {0}
+Lim (⟨ dia (two n) ⟩ A) = Unit {0}
+Lim (⟨ down ⟩ A) = Unit {0}
+Lim (⟨ nabla ⟩ A) = ⊥
+
+abbrev pub or-dec : {P Q : Type 0} → Dec P → Dec Q → Dec (P ⊎ Q)
+or-dec (yes p) d = yes (inl p)
+or-dec (no n) (yes q) = yes (inr q)
+or-dec (no n) (no k) = no λ h. elim h [ inl p ↦ n p | inr q ↦ k q ]
+
+abbrev pub hasD? : (A : Fm) → Dec (HasD A)
+hasD? ⊤ = no λ h. h
+hasD? (atom p) = no λ h. h
+hasD? (A ⋏ B) = or-dec (hasD? A) (hasD? B)
+hasD? (⟨ dia a ⟩ A) = no λ h. h
+hasD? (⟨ down ⟩ A) = yes tt
+hasD? (⟨ nabla ⟩ A) = no λ h. h
+
+abbrev pub lim? : (A : Fm) → Dec (Lim A)
+lim? ⊤ = no λ h. h
+lim? (atom p) = no λ h. h
+lim? (A ⋏ B) = or-dec (lim? A) (lim? B)
+lim? (⟨ dia (one zero) ⟩ A) = no λ h. h
+lim? (⟨ dia (one (suc n)) ⟩ A) = yes tt
+lim? (⟨ dia (two n) ⟩ A) = yes tt
+lim? (⟨ down ⟩ A) = yes tt
+lim? (⟨ nabla ⟩ A) = no λ h. h
+
+abbrev pub cond : {P X : Type 0} → Dec P → X → X → X
+cond (yes p) x y = x
+cond (no n) x y = y
+
+-- いちばん外側の ◇ の rank の最大値(0 から)
+abbrev pub mx : Fm → ℕ
+mx ⊤ = zero
+mx (atom p) = zero
+mx (A ⋏ B) = max (mx A) (mx B)
+mx (⟨ dia a ⟩ A) = rkF a
+mx (⟨ down ⟩ A) = zero
+mx (⟨ nabla ⟩ A) = zero
+
+-- ------------------------------------------------------------ 近似
+
+-- rank を 1 つ下げて、中に X を入れる
+abbrev pub lowd : DiaF → Fm → Fm → Fm
+lowd (one zero) C X = ⟨ dia (one zero) ⟩ C
+lowd (one (suc k)) C X = ⟨ dia (one k) ⟩ (C ⋏ X)
+lowd (two zero) C X = ⟨ dia (one zero) ⟩ (C ⋏ ⟨ down ⟩ X)
+lowd (two (suc k)) C X = ⟨ dia (two k) ⟩ (C ⋏ X)
+
+abbrev pub rst : ℕ → Fm → Fm
+rst α ⊤ = ⊤
+rst α (atom p) = atom p
+rst α (A ⋏ B) = rst α A ⋏ rst α B
+rst α (⟨ dia a ⟩ C) = cond (ℕ_discrete (rkF a) α) ⊤ (⟨ dia a ⟩ C)
+rst α (⟨ down ⟩ C) = ⟨ down ⟩ C
+rst α (⟨ nabla ⟩ C) = ⟨ nabla ⟩ C
+
+abbrev pub rep : ℕ → Fm → Fm → Fm
+rep α X ⊤ = ⊤
+rep α X (atom p) = atom p
+rep α X (A ⋏ B) = rep α X A ⋏ rep α X B
+rep α X (⟨ dia a ⟩ C) = cond (ℕ_discrete (rkF a) α) (lowd a C X) (⟨ dia a ⟩ C)
+rep α X (⟨ down ⟩ C) = ⟨ down ⟩ C
+rep α X (⟨ nabla ⟩ C) = ⟨ nabla ⟩ C
+
+abbrev pub iter : ℕ → Fm → ℕ → Fm
+iter α B zero = rst α B
+iter α B (suc n) = rep α (iter α B n) B
+
+-- ↓C(C は後続形)の近似:C の成分 ⟨1⟩₁E ごとに ⟨1⟩_n↓E、⊤ なら ⟨1⟩_n⊤
+abbrev pub sd : ℕ → Fm → Fm
+sd n ⊤ = ⟨ dia (one n) ⟩ ⊤
+sd n (atom p) = ⊤
+sd n (A ⋏ B) = sd n A ⋏ sd n B
+sd n (⟨ dia a ⟩ E) = ⟨ dia (one n) ⟩ ⟨ down ⟩ E
+sd n (⟨ down ⟩ E) = ⊤
+sd n (⟨ nabla ⟩ E) = ⊤
+
+abbrev pub dnr : ℕ → Fm → Fm
+dnr n ⊤ = ⊤
+dnr n (atom p) = atom p
+dnr n (A ⋏ B) = dnr n A ⋏ dnr n B
+dnr n (⟨ dia a ⟩ C) = ⟨ dia a ⟩ C
+dnr n (⟨ down ⟩ C) =
+    cond (lim? C) (⟨ dia (one n) ⟩ ⟨ down ⟩ cond (hasD? C) (dnr n C) (iter (mx C) C n)) (sd n C)
+dnr n (⟨ nabla ⟩ C) = ⟨ nabla ⟩ C
+
+abbrev pub app : Fm → ℕ → Fm
+app B n = cond (hasD? B) (dnr n B) (iter (mx B) B n)
+
+-- ------------------------------------------------------------ 近似も W_BI の式
+
+wb-lowd : (a : DiaF) (C X : Fm) → WB C → WB X → WB (lowd a C X)
+wb-lowd (one zero) C X c x = c
+wb-lowd (one (suc k)) C X c x = (c, x)
+wb-lowd (two zero) C X c x = (c, x)
+wb-lowd (two (suc k)) C X c x = (c, x)
+
+wb-cond : {P : Type 0} (d : Dec P) (X Y : Fm) → WB X → WB Y → WB (cond d X Y)
+wb-cond (yes p) X Y x y = x
+wb-cond (no n) X Y x y = y
+
+wb-rst : (α : ℕ) (B : Fm) → WB B → WB (rst α B)
+wb-rst α ⊤ w = tt
+wb-rst α (atom p) w = w
+wb-rst α (A ⋏ B) w = (wb-rst α A w.0, wb-rst α B w.1)
+wb-rst α (⟨ dia a ⟩ C) w = wb-cond (ℕ_discrete (rkF a) α) ⊤ (⟨ dia a ⟩ C) tt w
+wb-rst α (⟨ down ⟩ C) w = w
+wb-rst α (⟨ nabla ⟩ C) w = w
+
+wb-rep : (α : ℕ) (X B : Fm) → WB X → WB B → WB (rep α X B)
+wb-rep α X ⊤ x w = tt
+wb-rep α X (atom p) x w = w
+wb-rep α X (A ⋏ B) x w = (wb-rep α X A x w.0, wb-rep α X B x w.1)
+wb-rep α X (⟨ dia a ⟩ C) x w =
+    wb-cond (ℕ_discrete (rkF a) α) (lowd a C X) (⟨ dia a ⟩ C) (wb-lowd a C X w x) w
+wb-rep α X (⟨ down ⟩ C) x w = w
+wb-rep α X (⟨ nabla ⟩ C) x w = w
+
+wb-iter : (α : ℕ) (B : Fm) (n : ℕ) → WB B → WB (iter α B n)
+wb-iter α B zero w = wb-rst α B w
+wb-iter α B (suc n) w = wb-rep α (iter α B n) B (wb-iter α B n w) w
+
+wb-sd : (n : ℕ) (C : Fm) → WB C → WB (sd n C)
+wb-sd n ⊤ w = tt
+wb-sd n (atom p) w = tt
+wb-sd n (A ⋏ B) w = (wb-sd n A w.0, wb-sd n B w.1)
+wb-sd n (⟨ dia a ⟩ E) w = w
+wb-sd n (⟨ down ⟩ E) w = tt
+wb-sd n (⟨ nabla ⟩ E) w = tt
+
+wb-dnr : (n : ℕ) (B : Fm) → WB B → WB (dnr n B)
+wb-dnr n ⊤ w = tt
+wb-dnr n (atom p) w = w
+wb-dnr n (A ⋏ B) w = (wb-dnr n A w.0, wb-dnr n B w.1)
+wb-dnr n (⟨ dia a ⟩ C) w = w
+wb-dnr n (⟨ down ⟩ C) w =
+    wb-cond (lim? C) (⟨ dia (one n) ⟩ ⟨ down ⟩ cond (hasD? C) (dnr n C) (iter (mx C) C n)) (sd n C)
+      (wb-cond (hasD? C) (dnr n C) (iter (mx C) C n) (wb-dnr n C w) (wb-iter (mx C) C n w))
+      (wb-sd n C w)
+wb-dnr n (⟨ nabla ⟩ C) w = w
+
+pub wb-app : (B : Fm) (n : ℕ) → WB B → WB (app B n)
+wb-app B n w = wb-cond (hasD? B) (dnr n B) (iter (mx B) B n) (wb-dnr n B w) (wb-iter (mx B) B n w)
+
+-- ------------------------------------------------------------ 押し込み
+
+-- どの成分も、rank が α より小さい ◇
+abbrev pub Lows : ℕ → Fm → Type 0
+Lows α ⊤ = Unit {0}
+Lows α (atom p) = ⊥
+Lows α (A ⋏ B) = Lows α A × Lows α B
+Lows α (⟨ dia a ⟩ C) = rkF a < α
+Lows α (⟨ down ⟩ C) = ⊥
+Lows α (⟨ nabla ⟩ C) = ⊥
+
+push : (a : DiaF) (C Y : Fm) → Lows (rkF a) Y → BI (⟨ dia a ⟩ C ⋏ Y) (⟨ dia a ⟩ (C ⋏ Y))
+push a C ⊤ l = L1 (Md (dia a) (R∧ Id Top))
+push a C (atom p) l = absurd l
+push a C (Y ⋏ Z) l =
+    Cut (R∧ (Cut (R∧ (L1 Id) (L2 (L1 Id))) (push a C Y l.0)) (L2 (L2 Id)))
+      (Cut (push a (C ⋏ Y) Z l.1) (Md (dia a) (R∧ (L1 (L1 Id)) (R∧ (L1 (L2 Id)) (L2 Id)))))
+push a C (⟨ dia b ⟩ Y) l = ax12 l
+push a C (⟨ down ⟩ Y) l = absurd l
+push a C (⟨ nabla ⟩ Y) l = absurd l
+
+-- どの ◇ からも ⟨1⟩₁ へ
+pub to-o1 : (a : DiaF) (C : Fm) → BI (⟨ dia a ⟩ C) (⟨ o1 ⟩ C)
+to-o1 (one zero) C = Id
+to-o1 (one (suc n)) C = ax1a (suc-le-suc zero-le)
+to-o1 (two n) C = Cut ax2 (ax1a (suc-le-suc zero-le))
+
+z≢s : {n : ℕ} → ¬ (zero ≡ suc n)
+z≢s {n} e = elim (subst (λ m. m < suc n) e (suc-le-suc zero-le)) [ suc-le-suc h ↦ lt_irrefl n h ]
+
+pos-of : (m : ℕ) → zero < m → (k : ℕ) × (m ≡ suc k)
+pos-of zero l = elim l [ ]
+pos-of (suc k) l = (k, refl)
+
+-- どの成分も ⊤ か、rank が α 以下の ◇
+abbrev pub Dias : ℕ → Fm → Type 0
+Dias α ⊤ = Unit {0}
+Dias α (atom p) = ⊥
+Dias α (A ⋏ B) = Dias α A × Dias α B
+Dias α (⟨ dia a ⟩ C) = rkF a ≤ α
+Dias α (⟨ down ⟩ C) = ⊥
+Dias α (⟨ nabla ⟩ C) = ⊥
+
+pub dias : (α : ℕ) (B : Fm) → WB B → ¬ (HasD B) → mx B ≤ α → Dias α B
+dias α ⊤ w n l = tt
+dias α (atom p) w n l = w
+dias α (A ⋏ B) w n l = (dias α A w.0 (λ h. n (inl h)) (le_trans (le-max_left (mx A) (mx B)) l),
+    dias α B w.1 (λ h. n (inr h)) (le_trans (le-max_right (mx A) (mx B)) l))
+dias α (⟨ dia a ⟩ C) w n l = l
+dias α (⟨ down ⟩ C) w n l = n tt
+dias α (⟨ nabla ⟩ C) w n l = w
+
+lows-rst : (α : ℕ) (B : Fm) → Dias α B → Lows α (rst α B)
+lows-rst α ⊤ d = tt
+lows-rst α (atom p) d = d
+lows-rst α (A ⋏ B) d = (lows-rst α A d.0, lows-rst α B d.1)
+lows-rst α (⟨ dia a ⟩ C) d = go (ℕ_discrete (rkF a) α)
+  where
+    go : (e : Dec (rkF a ≡ α)) → Lows α (cond e ⊤ (⟨ dia a ⟩ C))
+    go (yes e) = tt
+    go (no n) = elim (eq-or-lt_of_le d) [ inl e ↦ absurd (n e) | inr l ↦ l ]
+lows-rst α (⟨ down ⟩ C) d = d
+lows-rst α (⟨ nabla ⟩ C) d = d
+
+lows-lowd : (a : DiaF) (C X : Fm) (k : ℕ) → rkF a ≡ suc k → Lows (rkF a) (lowd a C X)
+lows-lowd (one zero) C X k e = absurd (z≢s e)
+lows-lowd (one (suc n)) C X k e = le_refl _
+lows-lowd (two zero) C X k e = suc-le-suc zero-le
+lows-lowd (two (suc n)) C X k e = le_refl _
+
+lows-rep : (α : ℕ) (X B : Fm) (k : ℕ) → α ≡ suc k → Dias α B → Lows α (rep α X B)
+lows-rep α X ⊤ k p d = tt
+lows-rep α X (atom q) k p d = d
+lows-rep α X (A ⋏ B) k p d = (lows-rep α X A k p d.0, lows-rep α X B k p d.1)
+lows-rep α X (⟨ dia a ⟩ C) k p d = go (ℕ_discrete (rkF a) α)
+  where
+    go : (e : Dec (rkF a ≡ α)) → Lows α (cond e (lowd a C X) (⟨ dia a ⟩ C))
+    go (yes e) = subst (λ r. Lows r (lowd a C X)) e (lows-lowd a C X k (e ∙ p))
+    go (no n) = elim (eq-or-lt_of_le d) [ inl e ↦ absurd (n e) | inr l ↦ l ]
+lows-rep α X (⟨ down ⟩ C) k p d = d
+lows-rep α X (⟨ nabla ⟩ C) k p d = d
+
+lows-iter : (α : ℕ) (B : Fm) (n k : ℕ) → α ≡ suc k → Dias α B → Lows α (iter α B n)
+lows-iter α B zero k p d = lows-rst α B d
+lows-iter α B (suc n) k p d = lows-rep α (iter α B n) B k p d
+
+rst-der : (α : ℕ) (B : Fm) → BI B (rst α B)
+rst-der α ⊤ = Id
+rst-der α (atom p) = Id
+rst-der α (A ⋏ B) = R∧ (L1 (rst-der α A)) (L2 (rst-der α B))
+rst-der α (⟨ dia a ⟩ C) = go (ℕ_discrete (rkF a) α)
+  where
+    go : (e : Dec (rkF a ≡ α)) → BI (⟨ dia a ⟩ C) (cond e ⊤ (⟨ dia a ⟩ C))
+    go (yes e) = Top
+    go (no n) = Id
+rst-der α (⟨ down ⟩ C) = Id
+rst-der α (⟨ nabla ⟩ C) = Id
+
+lowd-der : (a : DiaF) (C X : Fm) {G : Fm} → BI G (⟨ dia a ⟩ (C ⋏ X)) → BI G (lowd a C X)
+lowd-der (one zero) C X h = Cut h (Md o1 (L1 Id))
+lowd-der (one (suc n)) C X h = Cut h (ax1a (le_refl _))
+lowd-der (two (suc n)) C X h = Cut h (ax1b (le_refl _))
+lowd-der (two zero) C X h = Cut h (
+    Cut (R∧ (Md (dia (two zero)) (L1 Id)) (Cut (to-o1 (two zero) (C ⋏ X)) (Md o1 (L2 Id))))
+      (Cut ax11 (to-o1 (two zero) (C ⋏ ⟨ down ⟩ X))))
+
+rep-der : (α : ℕ) (X B : Fm) {G : Fm}
+    → ((a : DiaF) (C : Fm) → Fac (⟨ dia a ⟩ C) B → rkF a ≡ α → BI G (⟨ dia a ⟩ (C ⋏ X)))
+    → BI G B
+    → BI G (rep α X B)
+rep-der α X ⊤ h g = g
+rep-der α X (atom p) h g = g
+rep-der α X (A ⋏ B) h g =
+    R∧ (rep-der α X A (λ a C f e. h a C (left f) e) (Cut g (L1 Id)))
+      (rep-der α X B (λ a C f e. h a C (right f) e) (Cut g (L2 Id)))
+rep-der α X (⟨ dia a ⟩ C) {G} h g = go (ℕ_discrete (rkF a) α)
+  where
+    go : (e : Dec (rkF a ≡ α)) → BI G (cond e (lowd a C X) (⟨ dia a ⟩ C))
+    go (yes e) = lowd-der a C X (h a C here e)
+    go (no n) = g
+rep-der α X (⟨ down ⟩ C) h g = g
+rep-der α X (⟨ nabla ⟩ C) h g = g
+
+-- 最大の rank の成分の中へ、近似を入れられる
+iter-in : (α k : ℕ) (B : Fm)
+    → α ≡ suc k
+    → Dias α B
+    → (n : ℕ) (a : DiaF) (C : Fm) → Fac (⟨ dia a ⟩ C) B
+    → rkF a ≡ α
+    → BI B (⟨ dia a ⟩ (C ⋏ iter α B n))
+iter-in α k B p d n a C f e =
+    Cut (R∧ (fac f) (der n))
+      (push a C (iter α B n) (subst (λ r. Lows r (iter α B n)) (sym e) (lows-iter α B n k p d)))
+  where
+    der : (n : ℕ) → BI B (iter α B n)
+    der zero = rst-der α B
+    der (suc n) =
+        rep-der α (iter α B n) B
+          (λ a C f e. Cut (R∧ (fac f) (der n)) (
+            push a C (iter α B n)
+              (subst (λ r. Lows r (iter α B n)) (sym e) (lows-iter α B n k p d))))
+          Id
+
+-- 最大の rank の成分
+top-fac : (B : Fm)
+    → WB B
+    → ¬ (HasD B)
+    → (mx B ≡ zero) ⊎ ((a : DiaF) × (C : Fm) × Fac (⟨ dia a ⟩ C) B × (rkF a ≡ mx B))
+top-fac ⊤ w n = inl refl
+top-fac (atom p) w n = absurd w
+top-fac (A ⋏ B) w n = elim (dec_le (mx A) (mx B)) [
+  | yes l ↦
+      let e : max (mx A) (mx B) ≡ mx B = std.Nat.max-eq_right l in
+      elim (top-fac B w.1 λ h. n (inr h)) [
+        | inl z ↦ inl (e ∙ z)
+        | inr f ↦ inr (f.0, f.1, right f.2, f.3 ∙ sym e)
+      ]
+  | no k ↦
+      let e : max (mx A) (mx B) ≡ mx A = std.Nat.max-eq_left (le_of_lt (std.Nat.lt_of_not-le k)) in
+      elim (top-fac A w.0 λ h. n (inl h)) [
+        | inl z ↦ inl (e ∙ z)
+        | inr f ↦ inr (f.0, f.1, left f.2, f.3 ∙ sym e)
+      ]
+]
+top-fac (⟨ dia a ⟩ C) w n = inr (a, C, here, refl)
+top-fac (⟨ down ⟩ C) w n = absurd (n tt)
+top-fac (⟨ nabla ⟩ C) w n = absurd w
+
+pub lim-pos : (B : Fm) → Lim B → ¬ (HasD B) → (k : ℕ) × (mx B ≡ suc k)
+lim-pos ⊤ l n = absurd l
+lim-pos (atom p) l n = absurd l
+lim-pos (A ⋏ B) (inl l) n =
+    let h = lim-pos A l λ d. n (inl d) in
+    pos-of _ (
+      lt_of_lt_of_le (subst (λ m. zero < m) (sym h.1) (suc-le-suc zero-le))
+        (le-max_left (mx A) (mx B)))
+lim-pos (A ⋏ B) (inr l) n =
+    let h = lim-pos B l λ d. n (inr d) in
+    pos-of _ (
+      lt_of_lt_of_le (subst (λ m. zero < m) (sym h.1) (suc-le-suc zero-le))
+        (le-max_right (mx A) (mx B)))
+lim-pos (⟨ dia (one zero) ⟩ C) l n = absurd l
+lim-pos (⟨ dia (one (suc k)) ⟩ C) l n = (k, refl)
+lim-pos (⟨ dia (two k) ⟩ C) l n = (k, refl)
+lim-pos (⟨ down ⟩ C) l n = absurd (n tt)
+lim-pos (⟨ nabla ⟩ C) l n = absurd l
+
+iter-below : (B : Fm) → WB B → Lim B → ¬ (HasD B) → (n : ℕ) → iter (mx B) B n ≺ B
+iter-below B w l h n =
+    let k = lim-pos B l h in
+    elim (top-fac B w h) [
+      | inl z ↦ absurd (z≢s (sym z ∙ k.1))
+      | inr f ↦
+          Cut (iter-in (mx B) k.0 B k.1 (dias (mx B) B w h (le_refl _)) n f.0 f.1 f.2 f.3)
+            (Cut (to-o1 f.0 (f.1 ⋏ iter (mx B) B n)) (Md o1 (L2 Id)))
+    ]
+
+-- ------------------------------------------------------------ ↓ のある式の近似
+
+sd-der : (n : ℕ) (C : Fm) → BI (⟨ down ⟩ C) (sd n C)
+sd-der n ⊤ = ax13
+sd-der n (atom p) = Top
+sd-der n (A ⋏ B) = R∧ (Cut (Md down (L1 Id)) (sd-der n A)) (Cut (Md down (L2 Id)) (sd-der n B))
+sd-der n (⟨ dia a ⟩ E) = Cut (Md down (to-o1 a E)) ax14
+sd-der n (⟨ down ⟩ E) = Top
+sd-der n (⟨ nabla ⟩ E) = Top
+
+lows-sd : (n m : ℕ) (C : Fm) → n < m → Lows m (sd n C)
+lows-sd n m ⊤ l = l
+lows-sd n m (atom p) l = tt
+lows-sd n m (A ⋏ B) l = (lows-sd n m A l, lows-sd n m B l)
+lows-sd n m (⟨ dia a ⟩ E) l = l
+lows-sd n m (⟨ down ⟩ E) l = tt
+lows-sd n m (⟨ nabla ⟩ E) l = tt
+
+lows-dnr : (n m : ℕ) (B : Fm) → WB B → mx B < m → n < m → Lows m (dnr n B)
+lows-dnr n m ⊤ w k l = tt
+lows-dnr n m (atom p) w k l = w
+lows-dnr n m (A ⋏ B) w k l = (lows-dnr n m A w.0 (lt_of_le_of_lt (le-max_left (mx A) (mx B)) k) l,
+    lows-dnr n m B w.1 (lt_of_le_of_lt (le-max_right (mx A) (mx B)) k) l)
+lows-dnr n m (⟨ dia a ⟩ C) w k l = k
+lows-dnr n m (⟨ down ⟩ C) w k l = go (lim? C)
+  where
+    go : (d : Dec (Lim C))
+        → Lows m
+            (cond d (⟨ dia (one n) ⟩ ⟨ down ⟩ cond (hasD? C) (dnr n C) (iter (mx C) C n)) (sd n C))
+    go (yes p) = l
+    go (no p) = lows-sd n m C l
+lows-dnr n m (⟨ nabla ⟩ C) w k l = w
+
+high : (m : ℕ) (B : Fm) → HasD B → BI B (⟨ dia (one m) ⟩ ⊤)
+high m ⊤ h = absurd h
+high m (atom p) h = absurd h
+high m (A ⋏ B) (inl h) = L1 (high m A h)
+high m (A ⋏ B) (inr h) = L2 (high m B h)
+high m (⟨ dia a ⟩ C) h = absurd h
+high m (⟨ down ⟩ C) h = Cut (Md down Top) ax13
+high m (⟨ nabla ⟩ C) h = absurd h
+
+dnr-below : (n : ℕ) (B : Fm) → WB B → HasD B → BI B (dnr n B) → dnr n B ≺ B
+dnr-below n B w h d =
+    let m : ℕ = suc (max (mx B) n) in
+    Cut (R∧ (high m B h) d) (
+      Cut
+        (push (one m) ⊤ (dnr n B) (
+          lows-dnr n m B w (suc-le-suc (le-max_left (mx B) n))
+            (suc-le-suc (le-max_right (mx B) n))))
+        (Cut (Md (dia (one m)) (L2 Id)) (to-o1 (one m) (dnr n B))))
+
+below' : (n : ℕ) (B : Fm) → WB B → Lim B → BI B (dnr n B) → app B n ≺ B
+below' n B w l d = go (hasD? B)
+  where
+    go : (e : Dec (HasD B)) → cond e (dnr n B) (iter (mx B) B n) ≺ B
+    go (yes h) = dnr-below n B w h d
+    go (no h) = iter-below B w l h n
+
+-- E ≺ C なら ↓C ⊢ ⟨1⟩_n↓E
+drop : (n : ℕ) {E C : Fm} → E ≺ C → BI (⟨ down ⟩ C) (⟨ dia (one n) ⟩ ⟨ down ⟩ E)
+drop n h = Cut (Md down h) ax14
+
+dnr-der : (n : ℕ) (B : Fm) → WB B → BI B (dnr n B)
+dnr-der n ⊤ w = Id
+dnr-der n (atom p) w = Id
+dnr-der n (A ⋏ B) w = R∧ (L1 (dnr-der n A w.0)) (L2 (dnr-der n B w.1))
+dnr-der n (⟨ dia a ⟩ C) w = Id
+dnr-der n (⟨ down ⟩ C) w = go (lim? C) (dnr-der n C w)
+  where
+    go : (d : Dec (Lim C))
+        → BI C (dnr n C)
+        → BI
+            (⟨ down ⟩ C)
+            (cond d (⟨ dia (one n) ⟩ ⟨ down ⟩ cond (hasD? C) (dnr n C) (iter (mx C) C n)) (sd n C))
+    go (yes l) h = drop n (below' n C w l h)
+    go (no l) h = sd-der n C
+dnr-der n (⟨ nabla ⟩ C) w = Id
+
+-- [PL, Lemma 4.7]
+pub app-below : (B : Fm) (n : ℕ) → WB B → Lim B → app B n ≺ B
+app-below B n w l = below' n B w l (dnr-der n B w)
+
+-- ↓ の中で下にある式は、外でも下にある
+pub under-down : {E C : Fm} → E ≺ C → E ≺ ⟨ down ⟩ C
+under-down h = Cut (drop zero h) (Cut (Md o1 ax5) ax9)
+
+-- 連言の因子より下なら、全体より下
+pub under-fac : {E θ B : Fm} → E ≺ θ → Fac θ B → E ≺ B
+under-fac h f = Cut (fac f) h

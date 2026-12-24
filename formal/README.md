@@ -66,10 +66,18 @@ Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Fi
 | `Bi.Decide.finite-model` | 上の 2 つは、A に変数があっても、⟨2⟩ の中身のいちばん外側に変数がなければ成り立つ | 論文にはない |
 | `Bi.Tree.base` | 有限モデルの骨組みの閉包は、条件 I〜III・IV.1・IV.2 をみたす | [PL, Prop 3.15] に当たる |
 | `Bi.Glue.glue-isBI` | 条件 IV.3 の証人をあとから貼り足してよい | 論文にはない |
+| `Bi.Linear.linear`・`exclusive` | <¹₁ が整礎なら、変数も ∇ もない式 A, B について、A <¹₁ B、A ≡¹₁ B、B <¹₁ A のちょうど 1 つが成り立つ | [PL, Thm 4.11] の線形性 |
+| `Bi.Approx.app-below` | 極限形の式 B の近似列は B より下 | [PL, Lemma 4.7] に当たる |
+| `Bi.Linear.cofinal-in`・`fundamental` | 近似列は共終：<¹₁ が整礎なら、C <¹₁ B のとき、C だけで決まる n で C ≤¹₁ app B n | [PL, Lemma 4.10] に当たる |
 
 完全性の証明は論文と違う。IV.3 の証人を正準モデルの理論の中に探すかわりに、点を貼り足す（論文の Lemma 2.11・2.18 が要らない）。
 有限モデルの作り方も論文の M_A と少し違う。骨組みと中間点は同じだが、コピー点は R²_2 の辺ごとに 1 つ、閉包をとったあとで貼り足す。wormlab の `rcbi.rs` は論文どおりの M_A を使うので、その答えはこれまでどおり 1 つずつ検査している。
-形式化していないもの：論文どおりの M_A そのもの、§4 以降の順序 <¹₁、算術的健全性（Prop 2.4）。
+形式化していないもの：論文どおりの M_A そのもの、算術的健全性（Prop 2.4）、<¹₁ の整礎性、§5 以降。
+
+線形性の定理は、<¹₁ の整礎性を仮定に置く（`Bi.Linear.WF`）。論文は整礎性を算術的健全性から出している。そのほかの仮定はない。論文と違う点：
+- 近似列 `app` は、最大の rank の ◇ が複数あるとき、巡回シフトをせずに全部を同時に下げる。wormlab の `rcbi_order.rs` の `approx` は論文どおりなので、この近似列とは違う
+- 共終性の証明に鳩の巣原理を使わない。有限モデルの点ごとに「rank が大きい辺だけで上れる一番上の点」と「残りの辺の数」を決め、閉包の生成についての帰納法で調べる（`Bi.Levels`・`Bi.Omega`）
+- 論文の Lemma 4.10 は A より下での線形性を仮定する。ここでは、B より下の 2 つの式が比べられることだけを使う
 
 順序数（Γ₀ 未満の Veblen 表記）と worm の順序数 o。最終形は `Ord.Final`。
 
@@ -123,6 +131,7 @@ Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Fi
 - `src/Bc/TreeSize.antt`：BC の導出を木として数えた大きさ `tsize`、正規形 `Normal`
 - `src/Wc/Heads.antt`・`src/Wc/Bnf.antt`・`src/Wc/Rel.antt`・`src/Wc/Rank.antt`・`src/Wc/Minima.antt`・`src/Bc/Compare.antt`・`src/Bc/Rank.antt` の「手続き」の節：比較・正規形・順位付けの手続き
 - `src/Wc/Size.antt`：導出の歩数 `steps`・記号の数 `symbols`・長さの上限 `Fit`（`Wc.Bound` の文に出てくる）
+- `src/Bi/Approx.antt`・`src/Bi/Linear.antt`：W_BI の式 `WB`、順序 `≺`・`≈`、極限形 `Lim`、近似列 `app`、整礎性の仮定 `WF`
 - `src/Order.antt`：順序の仮定 `IsLinear`
 - `src/Bwc/Syntax.antt`・`src/Bwc/Derivation.antt`：括弧語と BWC の規則
 - `src/Bc/Syntax.antt`・`src/Bc/Derivation.antt`・`src/Bc/Frame.antt`：BC の規則、T_BC、BC-フレーム、T-フレーム、Ψ

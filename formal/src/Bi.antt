@@ -11,4 +11,9 @@ pub mod Closure
 pub mod Saturate
 pub mod Tree
 pub mod Decide
+pub mod Levels
+pub mod Omega
+pub mod Approx
+pub mod Cofinal
 pub mod Final
+pub mod Linear
