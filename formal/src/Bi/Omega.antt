@@ -166,7 +166,7 @@ mod _ (N : ℕ) (A : Spf Mod) (b : Bd N A) where
 abbrev pub TwoIn : (A : Spf Mod) → Pt A → Type 0
 TwoIn A y = (p : Pt A) × (n : ℕ) × Edge A (dia (two n)) p y
 
-last-two : (A : Spf Mod) (m : Mod) (x y : Pt A) → Cl (Edge A) m x y → TwoMod m → TwoIn A y
+pub last-two : (A : Spf Mod) (m : Mod) (x y : Pt A) → Cl (Edge A) m x y → TwoMod m → TwoIn A y
 last-two A (dia (two n)) x y (ed e) t = (x, n, e)
 last-two A (dia (one r)) x y (ed e) t = elim t [ ]
 last-two A down x y (ed e) t = elim t [ ]
@@ -176,11 +176,11 @@ last-two A _ x y (un {m} {k} u i) t = last-two A m x y i (two-u m k u t)
 last-two A _ x z (ch {m} {k} {l} {y} u i j) t = last-two A k y z j (two-ch m k l u t)
 last-two A _ y z (cr {m} {k} {l} {x} u i j) t = last-two A k x z j (two-cr m k l u t)
 
-abbrev ViaDown : (A : Spf Mod) → Pt A → Pt A → Type 0
+abbrev pub ViaDown : (A : Spf Mod) → Pt A → Pt A → Type 0
 ViaDown A x y = (z : Pt A) × Edge A down x z × Cl (Edge A) nabla z y
 
 -- R↓ は、骨組みの ↓ の辺から始まるか、⟨2⟩ の行き先から出る
-down-form :
+pub down-form :
     (A : Spf Mod) (m : Mod) (x y : Pt A) → Cl (Edge A) m x y → m ≡ down → ViaDown A x y ⊎ TwoIn A x
 down-form A m x y (ed e) q = inl (y, subst (λ m. Edge A m x y) q e, rf)
 down-form A _ x _ rf q = absurd (down≢nabla (sym q))
@@ -317,7 +317,7 @@ W≢dia : {a : Dia} → W ≡ dia a → ω ≡ rk a
 unfolding rank-of
 W≢dia e = ap rank-of e
 
-no-fall : (A : Spf Mod) (y : Pt (⟨ down ⟩ A)) → ¬ (Edge (⟨ down ⟩ A) down (zero-pt A) y)
+pub no-fall : (A : Spf Mod) (y : Pt (⟨ down ⟩ A)) → ¬ (Edge (⟨ down ⟩ A) down (zero-pt A) y)
 no-fall A y (DownEdge.to em ex ey) = none≢ (sym ex)
 no-fall A y (DownEdge.zer em ex ey) = down≢dia em
 no-fall A y (DownEdge.half b h em ex ey) = down≢dia em
@@ -336,7 +336,7 @@ mid-fall A b y (DownEdge.fall c h em ex ey) =
 mid-fall A b y (DownEdge.old g) = absurd (inl≢inr (sym (some-inj g.at-src)))
 
 -- 中間点・零点に入る ⟨2⟩ の辺はない
-side-lone : (A : Spf Mod) (z : Option (Pt A)) → ¬ (TwoIn (⟨ down ⟩ A) (some (inr z)))
+pub side-lone : (A : Spf Mod) (z : Option (Pt A)) → ¬ (TwoIn (⟨ down ⟩ A) (some (inr z)))
 side-lone A z (p, n, DownEdge.to em ex ey) = down≢dia (sym em)
 side-lone A z (p, n, DownEdge.zer em ex ey) = elim (subst TwoMod em tt) [ ]
 side-lone A z (p, n, DownEdge.half b h em ex ey) = elim (subst TwoMod em tt) [ ]

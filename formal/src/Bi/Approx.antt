@@ -513,3 +513,37 @@ under-down h = Cut (drop zero h) (Cut (Md o1 ax5) ax9)
 -- 連言の因子より下なら、全体より下
 pub under-fac : {E θ B : Fm} → E ≺ θ → Fac θ B → E ≺ B
 under-fac h f = Cut (fac f) h
+
+-- 形を決める小さい式:↓C の C の成分 ⟨1⟩₁E の E(↓ の入れ子をたどる)
+abbrev pub Inner : Fm → Fm → Type 0
+Inner E ⊤ = ⊥
+Inner E (atom p) = ⊥
+Inner E (A ⋏ B) = Inner E A ⊎ Inner E B
+Inner E (⟨ dia a ⟩ C) = ⊥
+Inner E (⟨ down ⟩ C) = Fac (⟨ o1 ⟩ E) C ⊎ Inner E C
+Inner E (⟨ nabla ⟩ C) = ⊥
+
+pub inner-below : (E B : Fm) → Inner E B → E ≺ B
+inner-below E ⊤ h = absurd h
+inner-below E (atom p) h = absurd h
+inner-below E (A ⋏ B) (inl h) = L1 (inner-below E A h)
+inner-below E (A ⋏ B) (inr h) = L2 (inner-below E B h)
+inner-below E (⟨ dia a ⟩ C) h = absurd h
+inner-below E (⟨ down ⟩ C) (inl f) = under-down (fac f)
+inner-below E (⟨ down ⟩ C) (inr h) = under-down (inner-below E C h)
+inner-below E (⟨ nabla ⟩ C) h = absurd h
+
+pub wb-fac : {E B : Fm} → Fac (⟨ o1 ⟩ E) B → WB B → WB E
+wb-fac here w = w
+wb-fac (left f) w = wb-fac f w.0
+wb-fac (right f) w = wb-fac f w.1
+
+pub wb-inner : (E B : Fm) → Inner E B → WB B → WB E
+wb-inner E ⊤ h w = absurd h
+wb-inner E (atom p) h w = absurd h
+wb-inner E (A ⋏ B) (inl h) w = wb-inner E A h w.0
+wb-inner E (A ⋏ B) (inr h) w = wb-inner E B h w.1
+wb-inner E (⟨ dia a ⟩ C) h w = absurd h
+wb-inner E (⟨ down ⟩ C) (inl f) w = wb-fac f w
+wb-inner E (⟨ down ⟩ C) (inr h) w = wb-inner E C h w
+wb-inner E (⟨ nabla ⟩ C) h w = absurd h

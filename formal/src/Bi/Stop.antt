@@ -1,0 +1,255 @@
+-- <¹₁ の整礎性は、停止性と同じ(論文にはない)。
+--   停止性 Stops:式から小さい式へ下りる操作 Step が、必ず止まる
+--   split:整礎性 ⟺ 非反射性 ∧ 停止性。非反射性は Bi.Irrefl で証明済みなので、wf-iff-stops
+--   wf-from-towers:⟨2⟩_2⊤, ⟨2⟩_3⊤, … のそれぞれから始めたときに止まれば足りる
+-- Step は、極限形なら近似列の n 番目へ、後続形なら成分 ⟨1⟩₁E の E へ、また ↓ の内側の小さい式へ。
+-- 停止性には、Step で値が真に下がる、整礎な順序への写像が 1 つあればよい(from-measure)。その写像は <¹₁ と合わなくてよい。
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Nat use le-max_left, le-max_right, le_refl, le_trans, suc, suc-le-suc, zero, ℕ, ◌≤◌
+from std.Path use refl, subst, ◌≡◌
+from std.WellFounded use Acc
+from wormlab.Bi.Approx use
+    Fm, Inner, Lim, WB, app, app-below, fac, inner-below, lim?, o1, to-o1, wb-app, wb-fac, wb-inner,
+    ≈-≺, ≺-trans, ≺-≈, ◌≺◌
+from wormlab.Bi.Cofinal use Hyp
+from wormlab.Bi.Derivation use
+    BI, Cut, Id, L1, L2, Md, R∧, Top, ax11, ax12, ax1a, ax1b, ax2, ax3, ax4, ax9
+from wormlab.Bi.Final use decidable-BI
+from wormlab.Bi.Irrefl use irreflexive
+from wormlab.Bi.Linear use Lt, WF, cofinal-in, comparable, enough, ground, irrefl, ranks
+from wormlab.Bi.Syntax use DiaF, ModF, rkF
+from wormlab.Rc.Bound use Fac, here, left, right
+from wormlab.Rc.Syntax use atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+
+-- C は B から 1 段下
+pub data Step : Fm → Fm → Type 0 where
+  approx : {B : Fm} (n : ℕ) → Lim B → Step (app B n) B
+  part : {E B : Fm} → Fac (⟨ o1 ⟩ E) B → Step E B
+  inner : {E B : Fm} → Inner E B → Step E B
+
+abbrev pub Irr : Type 0
+Irr = (A : Fm) → WB A → ¬ (A ≺ A)
+
+-- 1 段下は <¹₁ でも下
+pub step-below : (C B : Fm) → WB B → Step C B → Lt C B
+step-below _ B b (approx n l) = (wb-app B n b, app-below B n b l)
+step-below E B b (part f) = (wb-fac f b, fac f)
+step-below E B b (inner h) = (wb-inner E B h b, inner-below E B h)
+
+dec-below : (A B : Fm) → WB A → WB B → Dec (A ≺ B)
+dec-below A B a b = decidable-BI B (⟨ o1 ⟩ A) (ground B b)
+
+inv : {X C : Fm} → Acc Lt X → WB C → C ≺ X → Acc Lt C
+inv (Acc.intro _ f) c l = f _ (c, l)
+
+-- 整礎な部分の式ばかりなら、Hyp が成り立つ
+hyp-acc : (B : Fm) → WB B → ((E : Fm) → Inner E B → Acc Lt E) → Hyp B
+hyp-acc B b h E E' l l' = comparable E E' (wb-inner E B l b) (wb-inner E' B l' b) (h E l) (h E' l')
+
+o1-o1 : {E F G : Fm} → BI G (⟨ o1 ⟩ F) → E ≺ F → E ≺ G
+o1-o1 h l = ≺-trans l h
+
+-- 後続形 B の成分をすべて A が導くなら A ⊢ B
+all-parts : (A B : Fm) → WB B → ¬ (Lim B) → ((E : Fm) → Fac (⟨ o1 ⟩ E) B → E ≺ A) → BI A B
+all-parts A ⊤ b k h = Top
+all-parts A (atom p) b k h = absurd b
+all-parts A (B ⋏ C) b k h =
+    R∧ (all-parts A B b.0 (λ l. k (inl l)) λ E f. h E (left f))
+      (all-parts A C b.1 (λ l. k (inr l)) λ E f. h E (right f))
+all-parts A (⟨ ModF.dia (DiaF.one zero) ⟩ E) b k h = h E here
+all-parts A (⟨ ModF.dia (DiaF.one (suc n)) ⟩ E) b k h = absurd (k tt)
+all-parts A (⟨ ModF.dia (DiaF.two n) ⟩ E) b k h = absurd (k tt)
+all-parts A (⟨ ModF.down ⟩ E) b k h = absurd (k tt)
+all-parts A (⟨ ModF.nabla ⟩ E) b k h = absurd b
+
+-- X が整礎な部分にあれば、どの C とも片側だけは比べられる
+abbrev Half : Fm → Type 0
+Half X = (C : Fm) → WB C → (C ≺ X) ⊎ BI C (⟨ ModF.nabla ⟩ X)
+
+-- E が整礎な部分にあって C ⊢ ∇E なら、E <¹₁ C か E ⊢ ∇C
+back : (E : Fm)
+    → Acc Lt E
+    → WB E
+    → Half E
+    → (C : Fm) → WB C
+    → BI C (⟨ ModF.nabla ⟩ E)
+    → (E ≺ C) ⊎ BI E (⟨ ModF.nabla ⟩ C)
+back E p e H C c d = elim (dec-below E C e c) [
+  | yes l ↦ inl l
+  | no k ↦
+      -- C より下の F は、E より下でなければ E <¹₁ C を与える
+      let under : (F : Fm) → WB F → F ≺ C → F ≺ E =
+        λ F f l. elim (H F f) [ inl m ↦ m | inr m ↦ absurd (k (≈-≺ m l)) ] in
+      inr (elim (lim? C) [
+        | yes l ↦
+            let m = enough E in
+            cofinal-in E C e c l
+              (hyp-acc C c
+                λ F h. inv p (wb-inner F C h c) (under F (wb-inner F C h c) (inner-below F C h)))
+              (Cut (under (app C m) (wb-app C m c) (app-below C m c l)) ax4)
+        | no l ↦ Cut (all-parts E C c l λ F f. under F (wb-fac f c) (fac f)) ax3
+      ])
+]
+
+half : (X : Fm) → Acc Lt X → WB X → Half X
+half X (Acc.intro _ f) x C c = elim (dec-below C X c x) [
+  | yes l ↦ inl l
+  | no k ↦ elim (lim? X) [
+    | yes l ↦
+        let n = enough C in
+        let y : Lt (app X n) X = (wb-app X n x, app-below X n x l) in
+        elim (half (app X n) (f (app X n) y) y.0 C c) [
+          | inl m ↦ absurd (k (≺-trans m y.1))
+          | inr d ↦ inr (
+              cofinal-in C X c x l (hyp-acc X x λ E h. f E (wb-inner E X h x, inner-below E X h)) d)
+        ]
+    | no l ↦ inr (
+        Cut
+          (all-parts C X x l λ E h.
+            let y : Lt E X = (wb-fac h x, fac h) in
+            let H = half E (f E y) y.0 in
+            elim (H C c) [
+              | inl m ↦ absurd (k (≺-trans m y.1))
+              | inr d ↦ elim (back E (f E y) y.0 H C c d) [
+                | inl m ↦ m
+                | inr m ↦ absurd (k (Cut y.1 (Cut (Md o1 m) ax9)))
+              ]
+            ])
+          ax3)
+  ]
+]
+
+mod _ (irr : Irr) where
+  -- 極限形:近似と内側の式が整礎な部分にあれば、B もある
+  acc-lim : (B : Fm)
+      → WB B
+      → Lim B
+      → ((n : ℕ) → Acc Lt (app B n))
+      → ((E : Fm) → Inner E B → Acc Lt E)
+      → Acc Lt B
+  acc-lim B b l h g = Acc.intro B λ C y.
+      let n = enough C in
+      elim (half (app B n) (h n) (wb-app B n b) C y.0) [
+        | inl m ↦ inv (h n) y.0 m
+        | inr d ↦ absurd (irr B b (≈-≺ (cofinal-in C B y.0 b l (hyp-acc B b g) d) y.1))
+      ]
+
+  -- 後続形の成分のうち、いちばん大きいもの
+  data Top1 (B : Fm) : Type 0 where
+    empty : BI ⊤ B → Top1 B
+    most : (E : Fm) → WB E → Acc Lt E → BI (⟨ o1 ⟩ E) B → Top1 B
+
+  top1 : (B : Fm) → WB B → ¬ (Lim B) → ((E : Fm) → Fac (⟨ o1 ⟩ E) B → Acc Lt E) → Top1 B
+  top1 ⊤ b k h = empty Id
+  top1 (atom p) b k h = absurd b
+  top1 (B ⋏ C) b k h =
+      go (top1 B b.0 (λ l. k (inl l)) λ E f. h E (left f))
+        (top1 C b.1 (λ l. k (inr l)) λ E f. h E (right f))
+    where
+      go : Top1 B → Top1 C → Top1 (B ⋏ C)
+      go (empty d) (empty e) = empty (R∧ d e)
+      go (empty d) (most E w p e) = most E w p (R∧ (Cut Top d) e)
+      go (most E w p d) (empty e) = most E w p (R∧ d (Cut Top e))
+      go (most E w p d) (most F v q e) = elim (comparable E F w v p q) [
+        | inl m ↦ most F v q (R∧ (Cut (≺-trans m Id) d) e)
+        | inr (inl m) ↦ most F v q (R∧ (Cut (Cut (Md o1 m.1) ax9) d) e)
+        | inr (inr m) ↦ most E w p (R∧ d (Cut (≺-trans m Id) e))
+      ]
+  top1 (⟨ ModF.dia (DiaF.one zero) ⟩ E) b k h = most E b (h E here) Id
+  top1 (⟨ ModF.dia (DiaF.one (suc n)) ⟩ E) b k h = absurd (k tt)
+  top1 (⟨ ModF.dia (DiaF.two n) ⟩ E) b k h = absurd (k tt)
+  top1 (⟨ ModF.down ⟩ E) b k h = absurd (k tt)
+  top1 (⟨ ModF.nabla ⟩ E) b k h = absurd b
+
+  acc-suc : (B : Fm) → WB B → Top1 B → Acc Lt B
+  acc-suc B b (empty d) = Acc.intro B λ C y. absurd (irr ⊤ tt (Cut d (Cut y.1 (Md o1 Top))))
+  acc-suc B b (most E w p d) = Acc.intro B λ C y.
+      let H = half E p w in
+      let l : C ≺ ⟨ o1 ⟩ E = Cut d y.1 in
+      elim (H C y.0) [
+        | inl m ↦ inv p y.0 m
+        | inr g ↦ elim (back E p w H C y.0 g) [
+          | inl m ↦ absurd (irr (⟨ o1 ⟩ E) w (≈-≺ ax3 (Cut l (Md o1 m))))
+          | inr m ↦ Acc.intro C λ D z. inv p z.0 (≺-≈ z.1 m)
+        ]
+      ]
+
+  pub from-steps : (B : Fm) → WB B → Acc Step B → Acc Lt B
+  from-steps B b (Acc.intro _ f) = elim (lim? B) [
+    | yes l ↦
+        acc-lim B b l (λ n. from-steps (app B n) (wb-app B n b) (f (app B n) (approx n l)))
+          λ E h. from-steps E (wb-inner E B h b) (f E (inner h))
+    | no k ↦ acc-suc B b (top1 B b k λ E h. from-steps E (wb-fac h b) (f E (part h)))
+  ]
+
+-- どこから始めても Step が止まる
+abbrev pub Stops : Type 0
+Stops = (B : Fm) → WB B → Acc Step B
+
+to-steps : (B : Fm) → WB B → Acc Lt B → Acc Step B
+to-steps B b (Acc.intro _ f) =
+    Acc.intro B λ C s. let y = step-below C B b s in to-steps C y.0 (f C y)
+
+-- 整礎性は、非反射性と停止性に分かれる
+pub split : WF ↔ (Irr × Stops)
+split = (λ h. (λ A a. irrefl A a (h A a), λ B b. to-steps B b (h B b)),
+    λ p B b. from-steps p.0 B b (p.1 B b))
+
+-- 停止性は、整礎な順序の上の値が下がることから出る。値の割り当ては何でもよい(大きめの見積もりでよい)
+pub from-measure : {O : Type 0} {lt : O → O → Type 0} (o : Fm → O)
+    → ((B : Fm) → Acc lt (o B))
+    → ((C B : Fm) → WB B → Step C B → lt (o C) (o B))
+    → Stops
+from-measure {O} {lt} o w d B b = go B b (o B) refl (w B)
+  where
+    go : (B : Fm) → WB B → (x : O) → o B ≡ x → Acc lt x → Acc Step B
+    go B b x e (Acc.intro _ f) = Acc.intro B λ C s.
+        go C (step-below C B b s).0 (o C) refl (f (o C) (subst (λ x. lt (o C) x) e (d C B b s)))
+
+-- ------------------------------------------------------------ 共終な列 ⟨2⟩_n⊤
+
+abbrev pub tower : ℕ → Fm
+tower n = ⟨ ModF.dia (DiaF.two n) ⟩ ⊤
+
+-- rank が ⟨2⟩_{n+2} より小さい式は、どれも tower n の ⟨2⟩ の中へ入れられる
+add : (n : ℕ) (G X B : Fm)
+    → WB B
+    → ranks B ≤ n
+    → BI G (tower n)
+    → BI G (⟨ ModF.dia (DiaF.two n) ⟩ X)
+    → BI G (⟨ ModF.dia (DiaF.two n) ⟩ (X ⋏ B))
+add n G X ⊤ b l t d = Cut d (Md (ModF.dia (DiaF.two n)) (R∧ Id Top))
+add n G X (atom p) b l t d = absurd b
+add n G X (B ⋏ C) b l t d =
+    Cut
+      (add n G (X ⋏ B) C b.1 (le_trans (le-max_right (ranks B) (ranks C)) l) t
+        (add n G X B b.0 (le_trans (le-max_left (ranks B) (ranks C)) l) t d))
+      (Md (ModF.dia (DiaF.two n)) (R∧ (L1 (L1 Id)) (R∧ (L1 (L2 Id)) (L2 Id))))
+add n G X (⟨ ModF.dia a ⟩ B) b l t d =
+    let h = add n G ⊤ B b (le_trans (le-max_right (rkF a) (ranks B)) l) t t in
+    Cut
+      (R∧ d (
+        Cut h
+          (Cut (lower a (le_trans (le-max_left (rkF a) (ranks B)) l)) (Md (ModF.dia a) (L2 Id)))))
+      (ax12 (suc-le-suc (le_trans (le-max_left (rkF a) (ranks B)) l)))
+  where
+    lower : (a : DiaF) → rkF a ≤ n → {Y : Fm} → BI (⟨ ModF.dia (DiaF.two n) ⟩ Y) (⟨ ModF.dia a ⟩ Y)
+    lower (DiaF.one m) k = Cut ax2 (ax1a (suc-le-suc k))
+    lower (DiaF.two m) k = ax1b k
+add n G X (⟨ ModF.down ⟩ B) b l t d =
+    Cut (R∧ d (Cut (add n G ⊤ B b l t t) (Cut (to-o1 (DiaF.two n) (⊤ ⋏ B)) (Md o1 (L2 Id))))) ax11
+add n G X (⟨ ModF.nabla ⟩ B) b l t d = absurd b
+
+pub below-tower : (A : Fm) → WB A → A ≺ tower (ranks A)
+below-tower A a =
+    Cut (add (ranks A) (tower (ranks A)) ⊤ A a (le_refl _) Id Id)
+      (Cut (to-o1 (DiaF.two (ranks A)) (⊤ ⋏ A)) (Md o1 (L2 Id)))
+
+-- 非反射性は証明済みなので、整礎性は停止性と同じ
+pub wf-iff-stops : WF ↔ Stops
+wf-iff-stops = (λ h. (split.0 h).1, λ s. split.1 (irreflexive, s))
+
+-- しかも、⟨2⟩_2⊤, ⟨2⟩_3⊤, … から始めたときに止まれば足りる
+pub wf-from-towers : ((n : ℕ) → Acc Step (tower n)) → WF
+wf-from-towers h A a =
+    inv (from-steps irreflexive (tower (ranks A)) tt (h (ranks A))) a (below-tower A a)

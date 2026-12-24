@@ -17,3 +17,5 @@ pub mod Approx
 pub mod Cofinal
 pub mod Final
 pub mod Linear
+pub mod Irrefl
+pub mod Stop
