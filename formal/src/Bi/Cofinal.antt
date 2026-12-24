@@ -8,12 +8,12 @@ from std.Nat use
     suc-le-suc, zero, zero-le, ℕ, ℕ_discrete, ◌+◌, ◌<◌, ◌≤◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from wormlab.Bi.Approx use
-    Comp, Dias, Fm, HasD, Lim, WB, app, cond, dias, dnr, hasD?, iter, lim-pos, lim?, lowd, mx, o1,
-    rep, sd, under-down, ◌≺◌
+    Comp, Dias, Fm, HasD, Inner, Lim, WB, app, cond, dias, dnr, hasD?, iter, lim-pos, lim?, lowd,
+    mx, o1, rep, sd, ◌≺◌
 from wormlab.Bi.Closure use Cl, ch, closed, cr, rf, un
 from wormlab.Bi.Conservative use into
 from wormlab.Bi.Decide use Finite, FiniteVal
-from wormlab.Bi.Derivation use BI, Cut, Id, L1, L2, Md, R∧, Top, ax6, ax9
+from wormlab.Bi.Derivation use BI, Cut, Id, Md, R∧, Top, ax6, ax9
 from wormlab.Bi.Glue use Hit, bot, glue-base, glue-isBI, top
 from wormlab.Bi.Kripke use IsBase, sound
 from wormlab.Bi.Levels use
@@ -21,12 +21,13 @@ from wormlab.Bi.Levels use
 from wormlab.Bi.Omega use Bd, Good, NoW, Under2, W-good, all-big
 from wormlab.Bi.Syntax use Dia, DiaF, Mod, ModF, Rank, emb-dia, embed, fin, rk, rkF, ω
 from wormlab.Bi.Tree use Edge, O, Pt, W, base, dia-nabla
+from wormlab.Rc.Bound use Fac, here, left, right
 from wormlab.Rc.Kripke use Forces
 from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
 
--- B より下の式どうしは比べられる
+-- B の中の、↓ の内側の小さい式どうしは比べられる
 abbrev pub Hyp : Fm → Type 0
-Hyp B = (E E' : Fm) → WB E → WB E' → E ≺ B → E' ≺ B → Comp E E'
+Hyp B = (E E' : Fm) → Inner E B → Inner E' B → Comp E E'
 
 z≢s : {n : ℕ} → ¬ (zero ≡ suc n)
 z≢s {n} e = elim (subst (λ m. m < suc n) e (suc-le-suc zero-le)) [ suc-le-suc h ↦ lt_irrefl n h ]
@@ -365,7 +366,7 @@ mod _ (A : Spf Mod) (w : NoW A) (N : ℕ) (b : Bd N A) where
     none-yet : {C : Fm} → BI ⊤ C → (z : Pt A) → Good A w c z → Res c D C
     top-one : {C : Fm} (E : Fm)
         → WB E
-        → E ≺ D
+        → Inner E D
         → BI (⟨ o1 ⟩ E) C
         → (z : Pt A) → Good A w c z
         → (v : P) → R Mod.down z (tp v)
@@ -378,12 +379,11 @@ mod _ (A : Spf Mod) (w : NoW A) (N : ℕ) (b : Bd N A) where
       top-one E e l (R∧ (Cut Top d) d') z' g' v r s
   merge H (top-one E e l d z g v r s) (none-yet d' z' g') =
       top-one E e l (R∧ d (Cut Top d')) z g v r s
-  merge H (top-one E e l d z g v r s) (top-one E' e' l' d' z' g' v' r' s') =
-      elim (H E E' e e' l l') [
-        | inl k ↦ top-one E' e' l' (R∧ (Cut (up k) d) d') z' g' v' r' s'
-        | inr (inl k) ↦ top-one E' e' l' (R∧ (Cut (Cut (Md o1 k.1) ax9) d) d') z' g' v' r' s'
-        | inr (inr k) ↦ top-one E e l (R∧ d (Cut (up k) d')) z g v r s
-      ]
+  merge H (top-one E e l d z g v r s) (top-one E' e' l' d' z' g' v' r' s') = elim (H E E' l l') [
+    | inl k ↦ top-one E' e' l' (R∧ (Cut (up k) d) d') z' g' v' r' s'
+    | inr (inl k) ↦ top-one E' e' l' (R∧ (Cut (Cut (Md o1 k.1) ax9) d) d') z' g' v' r' s'
+    | inr (inr k) ↦ top-one E e l (R∧ d (Cut (up k) d')) z g v r s
+  ]
     where
       up : {E E' : Fm} → E ≺ E' → BI (⟨ o1 ⟩ E') (⟨ o1 ⟩ E)
       up k = Cut (Md o1 k) (ax6 {a = DiaF.one zero} {b = DiaF.one zero} refl)
@@ -418,17 +418,17 @@ mod _ (A : Spf Mod) (w : NoW A) (N : ℕ) (b : Bd N A) where
       → Hyp D
       → WB C
       → ¬ (Lim C)
-      → ((E : Fm) → E ≺ C → E ≺ D)
+      → ((E : Fm) → Fac (⟨ o1 ⟩ E) C → Inner E D)
       → F u (sd n C)
       → Res (T ω A (bt u)) D C
   gather n u D ⊤ l H c k i s = let r = reach n u s.0 l s.1 in none-yet Id r.0 r.2
   gather n u D (atom p) l H c k i s = absurd c
   gather n u D (B ⋏ C) l H c k i s =
-      merge H (gather n u D B l H c.0 (λ h. k (inl h)) (λ E h. i E (L1 h)) s.0)
-        (gather n u D C l H c.1 (λ h. k (inr h)) (λ E h. i E (L2 h)) s.1)
+      merge H (gather n u D B l H c.0 (λ h. k (inl h)) (λ E h. i E (left h)) s.0)
+        (gather n u D C l H c.1 (λ h. k (inr h)) (λ E h. i E (right h)) s.1)
   gather n u D (⟨ ModF.dia (DiaF.one zero) ⟩ E) l H c k i (v, h, (v', d, s)) =
       let r = reach n u v l h in
-      top-one E c (i E Id) Id r.0 r.2 v' (subst (λ v. MR Mod.down v v') r.1 d) s
+      top-one E c (i E here) Id r.0 r.2 v' (subst (λ v. MR Mod.down v v') r.1 d) s
   gather n u D (⟨ ModF.dia (DiaF.one (suc m)) ⟩ E) l H c k i s = absurd (k tt)
   gather n u D (⟨ ModF.dia (DiaF.two m) ⟩ E) l H c k i s = absurd (k tt)
   gather n u D (⟨ ModF.down ⟩ E) l H c k i s = absurd (k tt)
@@ -466,15 +466,15 @@ mod _ (A : Spf Mod) (w : NoW A) (N : ℕ) (b : Bd N A) where
   downs ⊤ c H n k d u s = (inr tt, λ h. tt)
   downs (atom p) c H n k d u s = absurd c
   downs (B ⋏ C) c H n k d u s =
-      let f = downs B c.0 (λ E E' e e' l l'. H E E' e e' (L1 l) (L1 l')) n k d u s.0 in
-      let g = downs C c.1 (λ E E' e e' l l'. H E E' e e' (L2 l) (L2 l')) n k d u s.1 in
+      let f = downs B c.0 (λ E E' l l'. H E E' (inl l) (inl l')) n k d u s.0 in
+      let g = downs C c.1 (λ E E' l l'. H E E' (inr l) (inr l')) n k d u s.1 in
       (elim f.0 [ inl h ↦ inl h | inr x ↦ elim g.0 [ inl h ↦ inl h | inr y ↦ inr (x, y) ] ],
         λ h. (f.1 h, g.1 h))
   downs (⟨ ModF.dia a ⟩ C) c H n k d u (v, h, s) =
       let g = lead-ω a (T ω A (bt u)) (bt u) (tp v) (climb ω A (bt u)) h.1 in
       (inr (v, (h.0, g), s), λ e. (v, (h.0, g), s))
   downs (⟨ ModF.down ⟩ C) c H n k d u s =
-      go (lim? C) s (downs C c λ E E' e e' l l'. H E E' e e' (under-down l) (under-down l'))
+      go (lim? C) s (downs C c λ E E' l l'. H E E' (inr l) (inr l'))
     where
       go : (e : Dec (Lim C))
           → F u (cond e (⟨ ModF.dia (DiaF.one n) ⟩ ⟨ ModF.down ⟩ app C n) (sd n C))
@@ -484,7 +484,7 @@ mod _ (A : Spf Mod) (w : NoW A) (N : ℕ) (b : Bd N A) where
           let r = reach n u v k h in
           let q = from-downs C c l D n k d v' s in
           land (T ω A (bt u)) r.0 v' q.0 C r.2 (subst (λ v. MR Mod.down v v') r.1 g) q.2 q.1
-      go (no l) s D = finish (gather n u (⟨ ModF.down ⟩ C) C k H c l (λ E h. under-down h) s)
+      go (no l) s D = finish (gather n u (⟨ ModF.down ⟩ C) C k H c l (λ E h. inl h) s)
   downs (⟨ ModF.nabla ⟩ C) c H n k d u s = absurd c
 
   -- [PL, Lemma 4.10]

@@ -181,7 +181,7 @@ dia-nabla (two n) h =
       (un {m = dia (two n)} {k = dia (one (fin (suc n)))} refl h)
 
 -- 外から ↓ の中へ入る辺の種類
-abbrev Low : Mod → Type 0
+abbrev pub Low : Mod → Type 0
 Low (dia (one (fin zero))) = Unit {0}
 Low (dia (one (fin (suc n)))) = Empty {0}
 Low (dia (one ω)) = Empty {0}

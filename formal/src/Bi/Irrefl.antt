@@ -1,0 +1,773 @@
+-- 非反射性:変数も ∇ もない式 A について A ⊬ ⟨1⟩₁A。
+-- 論文は算術的健全性(と第 2 不完全性定理)から出している。ここでは有限モデルの組合せ論だけで示す。
+-- 根から R¹_1 で行ける点 v で A が真だとする。v は A の木のどこかの枝の中にあるので、その枝の先の部分式の証人は、
+-- さらにその枝の中に(枝の根より真に下に)ある。これをくり返すと A の木を無限に下りることになる。
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use lt_irrefl, lt_trans, suc, suc-le-suc, zero, zero-le, ℕ
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bi.Approx use Fm, WB, o1, ◌≺◌
+from wormlab.Bi.Closure use Ch, Cl, Cr, U, ch, closed, cr, ed, rf, un
+from wormlab.Bi.Conservative use into
+from wormlab.Bi.Decide use Finite, FiniteVal
+from wormlab.Bi.Final use ground-model
+from wormlab.Bi.Glue use bot, top
+from wormlab.Bi.Levels use edge-tgt
+from wormlab.Bi.Linear use ground
+from wormlab.Bi.Omega use TwoIn, down-form, last-two, side-lone
+from wormlab.Bi.Syntax use
+    Below, Dia, DiaF, Mod, ModF, Push, Rank, dia, down, emb-dia, embed, fin, nabla, one, rk, two, ω
+from wormlab.Bi.Tree use
+    AndEdge, DiaEdge, DownEdge, Edge, Inside, IsTwo, Low, O, Pt, Sub, TwoMod, base, deep, deep-inj,
+    deep-out, down≢dia, in-and-l, in-and-r, in-dia, in-down, inl≢inr, lift, none≢, some-inj, two-ch,
+    two-cr, two-u
+from wormlab.Rc.Kripke use Forces
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+
+-- ------------------------------------------------------------ 閉包の中の領域
+
+abbrev AtLeast : Rank → Rank → Type 0
+AtLeast ρ r = (ρ ≡ r) ⊎ Push ρ r
+
+push-push : (t s r : Rank) → Push t s → Push s r → Push t r
+push-push (fin k) (fin m) (fin n) p q = lt_trans p q
+push-push (fin k) (fin m) ω p q = tt
+push-push (fin k) ω (fin n) p q = absurd q
+push-push (fin k) ω ω p q = tt
+push-push ω (fin m) r p q = absurd p
+push-push ω ω r p q = q
+
+below-push : (s r : Rank) → Below s r → Push s r
+below-push (fin m) (fin n) p = p
+below-push (fin m) ω p = tt
+below-push ω r p = absurd p
+
+zero-least : (r : Rank) → AtLeast (fin zero) r
+zero-least (fin zero) = inl refl
+zero-least (fin (suc n)) = inr (suc-le-suc zero-le)
+zero-least ω = inr tt
+
+no-push0 : (r : Rank) → ¬ (Push r (fin zero))
+no-push0 (fin n) p = elim p [ ]
+no-push0 ω p = p
+
+over : {ρ s r : Rank} → AtLeast ρ s → Push s r → Push ρ r
+over {r} (inl e) p = subst (λ s. Push s r) (sym e) p
+over {ρ} {s} {r} (inr q) p = push-push ρ s r q p
+
+-- 点の種類 Chn に、種類 m の辺で入れるのは、↓・∇ で Chn の点から
+abbrev Bad : {X : Type 0} → (X → Type 0) → Mod → X → Type 0
+Bad Chn (dia a) x = ⊥
+Bad Chn down x = Chn x
+Bad Chn nabla x = Chn x
+
+-- In:領域。外から入る辺は、rank が ρ 以下か、↓・∇ だけ
+mod _ {X : Type 0} (E : Mod → X → X → Type 0) (In : X → Type 0) (ρ : Rank)
+    (go-out : (m : Mod) (x y : X) → E m x y → In x → In y)
+    (go-in : (a : Dia) (x y : X) → E (dia a) x y → In y → Push ρ (rk a) → In x) where
+  -- 領域の中から外へ出ない辺の種類:rank が ρ 以上の ◇。ρ = 0 なら ↓・∇ も
+  abbrev Can : Mod → Type 0
+  Can (dia a) = AtLeast ρ (rk a)
+  Can down = ρ ≡ fin zero
+  Can nabla = ρ ≡ fin zero
+
+  -- 領域の外から中へ入らない辺の種類
+  abbrev Hi : Mod → Type 0
+  Hi (dia a) = Push ρ (rk a)
+  Hi down = ⊥
+  Hi nabla = ⊥
+
+  can0 : (a : Dia) → ρ ≡ fin zero → Can (dia a)
+  can0 a e = subst (λ ρ. AtLeast ρ (rk a)) (sym e) (zero-least (rk a))
+
+  can-O : Can O → ρ ≡ fin zero
+  can-O (inl e) = e
+  can-O (inr p) = absurd (no-push0 ρ p)
+
+  u-can : (m k : Mod) → U m k → Can k → Can m
+  u-can (dia (one r)) (dia (one s)) u c = inr (over c (below-push s r u))
+  u-can (dia (two n)) (dia (two m)) u c = inr (over c (suc-le-suc u))
+  u-can (dia (two n)) (dia (one s)) u c = subst (AtLeast ρ) u c
+  u-can (dia (one r)) (dia (two n)) u c = absurd u
+  u-can (dia (one r)) nabla u c = can0 (one r) c
+  u-can (dia (two n)) nabla u c = absurd u
+  u-can (dia a) down u c = absurd u
+  u-can down (dia a) u c = absurd u
+  u-can down down u c = absurd u
+  u-can down nabla u c = c
+  u-can nabla k u c = absurd u
+
+  u-hi : (m k : Mod) → U m k → Hi k → Hi m
+  u-hi (dia (one r)) (dia (one s)) u c = push-push ρ s r c (below-push s r u)
+  u-hi (dia (two n)) (dia (two m)) u c = push-push ρ (fin (suc m)) (fin (suc n)) c (suc-le-suc u)
+  u-hi (dia (two n)) (dia (one s)) u c = subst (Push ρ) u c
+  u-hi (dia (one r)) (dia (two n)) u c = absurd u
+  u-hi (dia a) nabla u c = absurd c
+  u-hi (dia a) down u c = absurd c
+  u-hi down (dia a) u c = absurd u
+  u-hi down down u c = absurd u
+  u-hi down nabla u c = c
+  u-hi nabla k u c = absurd u
+
+  ch-can : (m k l : Mod) → Ch m k l → Can l → Can m × Can k
+  ch-can (dia a) (dia b) (dia d) u c =
+      let e : Can (dia b) = subst (λ d. Can (dia d)) (sym u.1) c in
+      (subst (AtLeast ρ) (sym u.0) e, e)
+  ch-can (dia a) (dia b) down u c = absurd u
+  ch-can (dia a) (dia b) nabla u c = absurd u
+  ch-can (dia (one r)) nabla l u c = let e = can-O (subst Can u c) in (can0 (one r) e, e)
+  ch-can (dia (two n)) nabla l u c = absurd u
+  ch-can (dia a) down l u c = absurd u
+  ch-can nabla (dia (one r)) l u c = let e = can-O (subst Can u c) in (e, can0 (one r) e)
+  ch-can nabla (dia (two n)) l u c = absurd u
+  ch-can nabla nabla l u c = let e = subst Can u c in (e, e)
+  ch-can nabla down l u c = absurd u
+  ch-can down nabla l u c = let e = subst Can u c in (e, e)
+  ch-can down (dia a) l u c = absurd u
+  ch-can down down l u c = absurd u
+
+  ch-hi : (m k l : Mod) → Ch m k l → Hi l → Hi m × Hi k
+  ch-hi (dia a) (dia b) (dia d) u c =
+      let e : Hi (dia b) = subst (λ d. Hi (dia d)) (sym u.1) c in (subst (Push ρ) (sym u.0) e, e)
+  ch-hi (dia a) (dia b) down u c = absurd u
+  ch-hi (dia a) (dia b) nabla u c = absurd u
+  ch-hi (dia (one r)) nabla l u c = absurd (no-push0 ρ (subst Hi u c))
+  ch-hi (dia (two n)) nabla l u c = absurd u
+  ch-hi (dia a) down l u c = absurd u
+  ch-hi nabla (dia (one r)) l u c = absurd (no-push0 ρ (subst Hi u c))
+  ch-hi nabla (dia (two n)) l u c = absurd u
+  ch-hi nabla nabla l u c = absurd (subst Hi u c)
+  ch-hi nabla down l u c = absurd u
+  ch-hi down nabla l u c = absurd (subst Hi u c)
+  ch-hi down (dia a) l u c = absurd u
+  ch-hi down down l u c = absurd u
+
+  cr-can : (m k l : Mod) → Cr m k l → Can l → Hi m × Can k
+  cr-can (dia a) (dia b) (dia d) u c =
+      let e : Can (dia b) = subst (λ d. Can (dia d)) (sym u.1) c in (over e u.0, e)
+  cr-can (dia (two n)) (dia b) down u c =
+      (subst (λ ρ. Push ρ (fin (suc n))) (sym c) (suc-le-suc zero-le), can0 b c)
+  cr-can (dia (one r)) (dia b) down u c = absurd u
+  cr-can (dia a) (dia b) nabla u c = absurd u
+  cr-can (dia a) down l u c = absurd u
+  cr-can (dia a) nabla l u c = absurd u
+  cr-can down k l u c = absurd u
+  cr-can nabla k l u c = absurd u
+
+  cr-hi : (m k l : Mod) → Cr m k l → Hi l → Hi k × Can m
+  cr-hi (dia a) (dia b) (dia d) u c =
+      let e : Hi (dia b) = subst (λ d. Hi (dia d)) (sym u.1) c in
+      (e, inr (push-push ρ (rk b) (rk a) e u.0))
+  cr-hi (dia a) (dia b) down u c = absurd c
+  cr-hi (dia a) (dia b) nabla u c = absurd c
+  cr-hi (dia a) down l u c = absurd u
+  cr-hi (dia a) nabla l u c = absurd u
+  cr-hi down k l u c = absurd u
+  cr-hi nabla k l u c = absurd u
+
+  reg : (m : Mod) (x y : X) → Cl E m x y → (Can m → In x → In y) × (Hi m → In y → In x)
+  reg m x y (ed e) = (λ c i. go-out m x y e i, back m e)
+    where
+      back : (m : Mod) → E m x y → Hi m → In y → In x
+      back (dia a) e h i = go-in a x y e i h
+      back down e h i = absurd h
+      back nabla e h i = absurd h
+  reg _ x _ rf = (λ c i. i, λ h i. i)
+  reg _ x y (un {m} {k} u i) =
+      let r = reg m x y i in (λ c. r.0 (u-can m k u c), λ h. r.1 (u-hi m k u h))
+  reg _ x z (ch {m} {k} {l} {y} u i j) =
+      let r = reg m x y i in
+      let s = reg k y z j in
+      (λ c p. let e = ch-can m k l u c in s.0 e.1 (r.0 e.0 p),
+        λ h p. let e = ch-hi m k l u h in r.1 e.0 (s.1 e.1 p))
+  reg _ y z (cr {m} {k} {l} {x} u i j) =
+      let r = reg m x y i in
+      let s = reg k x z j in
+      (λ c p. let e = cr-can m k l u c in s.0 e.1 (r.1 e.0 p),
+        λ h p. let e = cr-hi m k l u h in r.0 e.1 (s.1 e.0 p))
+
+  -- Chn:領域の根から ↓ だけで下りた点。領域の中からは、Chn の点から ↓・∇ でしか入れない
+  mod _ (Chn : X → Type 0) where
+    chain :
+        ((m : Mod) (x y : X) → E m x y → In x → Chn y → Bad Chn m x)
+        → (m : Mod) (x y : X) → Cl E m x y
+        → Can m
+        → In x
+        → Chn y
+        → Bad Chn m x
+    chain h m x y (ed e) c i q = h m x y e i q
+    chain h _ x _ rf c i q = q
+    chain h _ x y (un {m} {k} u j) c i q = go m k u (chain h m x y j (u-can m k u c) i q)
+      where
+        go : (m k : Mod) → U m k → Bad Chn m x → Bad Chn k x
+        go (dia a) k u t = absurd t
+        go down (dia a) u t = absurd u
+        go down down u t = t
+        go down nabla u t = t
+        go nabla k u t = absurd u
+    chain h _ x z (ch {m} {k} {l} {y} u j j') c i q =
+        let e = ch-can m k l u c in
+        go m k l u (chain h k y z j' e.1 ((reg m x y j).0 e.0 i) q) λ t. chain h m x y j e.0 i t
+      where
+        go : (m k l : Mod) → Ch m k l → Bad Chn k y → (Chn y → Bad Chn m x) → Bad Chn l x
+        go m (dia b) l u t f = absurd t
+        go (dia a) nabla l u t f = absurd (f t)
+        go down nabla l u t f = subst (λ l. Bad Chn l x) (sym u) (f t)
+        go nabla nabla l u t f = subst (λ l. Bad Chn l x) (sym u) (f t)
+        go (dia a) down l u t f = absurd u
+        go down down l u t f = absurd u
+        go nabla down l u t f = absurd u
+    chain h _ y z (cr {m} {k} {l} {x} u j j') c i q =
+        let e = cr-can m k l u c in
+        absurd (go m k l u (chain h k x z j' e.1 ((reg m x y j).1 e.0 i) q))
+      where
+        go : (m k l : Mod) → Cr m k l → Bad Chn k x → ⊥
+        go m (dia b) l u t = t
+        go (dia a) down l u t = u
+        go (dia a) nabla l u t = u
+        go down down l u t = u
+        go down nabla l u t = u
+        go nabla down l u t = u
+        go nabla nabla l u t = u
+
+    chain2 :
+        ((m : Mod) (x y : X) → E m x y → TwoMod m → In x → Chn y → ⊥)
+        → (m : Mod) (x y : X) → Cl E m x y
+        → TwoMod m
+        → Can m
+        → In x
+        → Chn y
+        → ⊥
+    chain2 h m x y (ed e) t c i q = h m x y e t i q
+    chain2 h _ x _ rf t c i q = elim t [ ]
+    chain2 h _ x y (un {m} {k} u j) t c i q = chain2 h m x y j (two-u m k u t) (u-can m k u c) i q
+    chain2 h _ x z (ch {m} {k} {l} {y} u j j') t c i q =
+        let e = ch-can m k l u c in
+        chain2 h k y z j' (two-ch m k l u t) e.1 ((reg m x y j).0 e.0 i) q
+    chain2 h _ y z (cr {m} {k} {l} {x} u j j') t c i q =
+        let e = cr-can m k l u c in
+        chain2 h k x z j' (two-cr m k l u t) e.1 ((reg m x y j).1 e.0 i) q
+
+-- ------------------------------------------------------------ 根から ↓ だけで下りた点
+
+ChS : (A : Spf Mod) → Sub A → Type 0
+ChS ⊤ x = ⊥
+ChS (atom p) x = ⊥
+ChS (A ⋏ B) (inl x) = ChS A x
+ChS (A ⋏ B) (inr x) = ChS B x
+ChS (⟨ dia a ⟩ A) x = ⊥
+ChS (⟨ nabla ⟩ A) x = ⊥
+ChS (⟨ down ⟩ A) (inl none) = Unit {0}
+ChS (⟨ down ⟩ A) (inl (some x)) = ChS A x
+ChS (⟨ down ⟩ A) (inr z) = ⊥
+
+abbrev Chain : (A : Spf Mod) → Pt A → Type 0
+Chain A none = Unit {0}
+Chain A (some x) = ChS A x
+
+-- ↓ だけで下りた点に入る骨組みの辺は、↓ だけで下りた点からの ↓
+From : (A : Spf Mod) → Mod → Pt A → Type 0
+From A m x = (m ≡ down) × Chain A x
+
+abbrev EC : Spf Mod → Type 0
+EC A = (m : Mod) (x y : Pt A) → Edge A m x y → Chain A y → From A m x
+
+to-bad : {X : Type 0} (Chn : X → Type 0) (m : Mod) (x : X) → m ≡ down → Chn x → Bad Chn m x
+to-bad Chn m x e q = subst (λ m. Bad Chn m x) (sym e) q
+
+-- 根から R¹_1 では行けない
+no-reach : (A : Spf Mod) → EC A → (b : Pt A) → Cl (Edge A) O none b → Chain A b → ⊥
+unfolding From
+no-reach A h b k q =
+    chain (Edge A) (λ x. Unit {0}) (fin zero) (λ m x y e i. tt) (λ a x y e i p. tt) (Chain A)
+      (λ m x y e i q. let r = h m x y e q in to-bad (Chain A) m x r.0 r.1) O none b k (inl refl) tt
+      q
+
+chain-l : (A B : Spf Mod) (x : Pt A) → Chain (A ⋏ B) (lift inl x) → Chain A x
+unfolding ChS
+chain-l A B none q = tt
+chain-l A B (some x) q = q
+
+chain-r : (A B : Spf Mod) (x : Pt B) → Chain (A ⋏ B) (lift inr x) → Chain B x
+unfolding ChS
+chain-r A B none q = tt
+chain-r A B (some x) q = q
+
+l-chain : (A B : Spf Mod) (x : Pt A) → Chain A x → Chain (A ⋏ B) (lift inl x)
+unfolding ChS
+l-chain A B none q = tt
+l-chain A B (some x) q = q
+
+r-chain : (A B : Spf Mod) (x : Pt B) → Chain B x → Chain (A ⋏ B) (lift inr x)
+unfolding ChS
+r-chain A B none q = tt
+r-chain A B (some x) q = q
+
+chain-d : (A : Spf Mod) (x : Pt A) → Chain (⟨ down ⟩ A) (deep A x) → Chain A x
+unfolding ChS
+chain-d A none q = tt
+chain-d A (some x) q = q
+
+d-chain : (A : Spf Mod) (x : Pt A) → Chain A x → Chain (⟨ down ⟩ A) (deep A x)
+unfolding ChS
+d-chain A none q = tt
+d-chain A (some x) q = q
+
+not-side : (A : Spf Mod) (z : Option (Pt A)) → ¬ (Chain (⟨ down ⟩ A) (some (inr z)))
+unfolding ChS
+not-side A z q = q
+
+echain : (A : Spf Mod) → EC A
+unfolding From ChS
+echain ⊤ m x y e q = elim e [ ]
+echain (atom p) m x y e q = elim e [ ]
+echain (A ⋏ B) m x y (AndEdge.in-l g) q =
+    let r = echain A m g.src g.tgt g.edge (chain-l A B g.tgt (subst (Chain (A ⋏ B)) g.at-tgt q)) in
+    (r.0, subst (Chain (A ⋏ B)) (sym g.at-src) (l-chain A B g.src r.1))
+echain (A ⋏ B) m x y (AndEdge.in-r g) q =
+    let r = echain B m g.src g.tgt g.edge (chain-r A B g.tgt (subst (Chain (A ⋏ B)) g.at-tgt q)) in
+    (r.0, subst (Chain (A ⋏ B)) (sym g.at-src) (r-chain A B g.src r.1))
+echain (⟨ dia a ⟩ A) m x none e q = absurd (edge-tgt (⟨ dia a ⟩ A) m x none e refl)
+echain (⟨ dia a ⟩ A) m x (some y) e q = absurd q
+echain (⟨ nabla ⟩ A) m x none e q = absurd (edge-tgt (⟨ nabla ⟩ A) m x none e refl)
+echain (⟨ nabla ⟩ A) m x (some y) e q = absurd q
+echain (⟨ down ⟩ A) m x y (DownEdge.to em ex ey) q = (em, subst (Chain (⟨ down ⟩ A)) (sym ex) tt)
+echain (⟨ down ⟩ A) m x y (DownEdge.zer em ex ey) q = absurd (subst (Chain (⟨ down ⟩ A)) ey q)
+echain (⟨ down ⟩ A) m x y (DownEdge.half b h em ex ey) q = absurd (subst (Chain (⟨ down ⟩ A)) ey q)
+echain (⟨ down ⟩ A) m x y (DownEdge.fall b h em ex ey) q =
+    absurd (no-reach A (echain A) b h (chain-d A b (subst (Chain (⟨ down ⟩ A)) ey q)))
+echain (⟨ down ⟩ A) m x y (DownEdge.old g) q =
+    let r =
+      echain A m g.src g.tgt g.edge (chain-d A g.tgt (subst (Chain (⟨ down ⟩ A)) g.at-tgt q)) in
+    (r.0, subst (Chain (⟨ down ⟩ A)) (sym g.at-src) (d-chain A g.src r.1))
+
+-- ------------------------------------------------------------ 部分式の写し
+
+compose : {A B C : Spf Mod} → Inside A B → Inside B C → Inside A C
+compose {A} {B} {C} I J = record {
+  i = λ p. J.i (I.i p);
+  inj = λ p q e. I.inj p q (J.inj (I.i p) (I.i q) e);
+  root-only = λ p e. I.root-only p (J.root-only (I.i p) e);
+  copy = λ m p q e. J.copy m (I.i p) (I.i q) (I.copy m p q e);
+  out = λ m p z n e.
+      let g = J.out m (I.i p) z (λ q. n (I.root-only p q)) e in
+      let f =
+        I.out m p g.tgt n
+          (subst (λ x. Edge B m x g.tgt) (sym (J.inj (I.i p) g.src g.at-src)) g.edge) in
+      record {
+        src = f.src;
+        tgt = f.tgt;
+        at-src = ap J.i f.at-src;
+        at-tgt = g.at-tgt ∙ ap J.i f.at-tgt;
+        edge = f.edge;
+      };
+  into = λ m z p n e. elim (J.into m z (I.i p) (λ q. n (I.root-only p q)) e) [
+    | inr l ↦ inr l
+    | inl g ↦
+        elim (I.into m g.src p n
+          (subst (λ x. Edge B m g.src x) (sym (J.inj (I.i p) g.tgt g.at-tgt)) g.edge)) [
+            | inr l ↦ inr l
+            | inl f ↦ inl (record {
+              src = f.src;
+              tgt = f.tgt;
+              at-src = g.at-src ∙ ap J.i f.at-src;
+              at-tgt = ap J.i f.at-tgt;
+              edge = f.edge;
+            })
+          ]
+  ];
+}
+
+whole-copy : (A : Spf Mod) → Inside A A
+whole-copy A = record {
+  i = λ p. p;
+  inj = λ p q e. e;
+  root-only = λ p e. e;
+  copy = λ m p q e. e;
+  out = λ m p z n e. record { src = p; tgt = z; at-src = refl; at-tgt = refl; edge = e };
+  into = λ m z p n e. inl (record { src = z; tgt = p; at-src = refl; at-tgt = refl; edge = e });
+}
+
+mod _ {B A : Spf Mod} (I : Inside B A) where
+  -- 根でない写しから出る辺は、中の辺
+  leave : (m : Mod) (p : Pt B) (y : Pt A)
+      → ¬ (p ≡ none)
+      → Edge A m (I.i p) y
+      → (q : Pt B) × (y ≡ I.i q) × Edge B m p q
+  leave m p y n e =
+      let g = I.out m p y n e in
+      (g.tgt, g.at-tgt, subst (λ x. Edge B m x g.tgt) (sym (I.inj p g.src g.at-src)) g.edge)
+
+  enter : (m : Mod) (x : Pt A) (q : Pt B)
+      → ¬ (q ≡ none)
+      → Edge A m x (I.i q)
+      → ((p : Pt B) × (x ≡ I.i p) × Edge B m p q) ⊎ Low m
+  enter m x q n e = elim (I.into m x q n e) [
+    | inl g ↦
+        inl (g.src, g.at-src, subst (λ y. Edge B m g.src y) (sym (I.inj q g.tgt g.at-tgt)) g.edge)
+    | inr l ↦ inr l
+  ]
+
+low-hi : (ρ : Rank) (a : Dia) → Low (dia a) → ¬ (Push ρ (rk a))
+low-hi ρ (one (fin zero)) l p = no-push0 ρ p
+low-hi ρ (one (fin (suc n))) l p = elim l [ ]
+low-hi ρ (one ω) l p = elim l [ ]
+low-hi ρ (two n) l p = elim l [ ]
+
+-- ------------------------------------------------------------ 枝の中の領域
+
+mod _ (A : Spf Mod) where
+  abbrev R : Mod → Pt A → Pt A → Type 0
+  R = Cl (Edge A)
+
+  abbrev P : Type 0
+  P = (Finite A).World
+
+  abbrev F : P → Spf Mod → Type 0
+  F u X = Forces (Finite A) (FiniteVal A) u X
+
+  abbrev tp : P → Pt A
+  tp = top (closed (Edge A)) (base A)
+
+  abbrev bt : P → Pt A
+  bt = bot (closed (Edge A)) (base A)
+
+  -- 部分式の写しの根より真に下の点 u では、その部分式は偽。ただし top u は、写しの根から ↓ だけで下りた点ではない
+  abbrev Goal : (B : Spf Mod) → Inside B A → Type 0
+  Goal B I =
+      (u : P) (z : Sub B)
+      → bt u ≡ I.i (some z)
+      → ((q : Pt B) → Chain B q → ¬ (tp u ≡ I.i q))
+      → F u B
+      → ⊥
+
+  two-low : {x y : Pt A} (n : ℕ) → R (dia (two n)) x y → TwoIn A y
+  two-low {x} {y} n h = last-two A (dia (two n)) x y h tt
+
+  mod _ (B : Spf Mod) (a : Dia) (I : Inside (⟨ dia a ⟩ B) A) (nr : ¬ (Push (rk a) (rk a))) where
+    abbrev k : Pt B → Pt A
+    k z = I.i (some z)
+
+    abbrev In : Pt A → Type 0
+    In x = (z : Pt B) × (x ≡ k z)
+
+    abbrev Chn : Pt A → Type 0
+    Chn x = (z : Pt B) × Chain B z × (x ≡ k z)
+
+    dia-tgt :
+        (m : Mod) (x y : Pt (⟨ dia a ⟩ B)) → Edge (⟨ dia a ⟩ B) m x y → (z : Pt B) × (y ≡ some z)
+    dia-tgt m x y (DiaEdge.to em ex ey) = (none, ey)
+    dia-tgt m x y (DiaEdge.self t em ex ey) = (none, ey)
+    dia-tgt m x y (DiaEdge.old g) = (g.tgt, g.at-tgt)
+
+    some≢ : {z : Pt B} → ¬ (◌≡◌ {A = Pt (⟨ dia a ⟩ B)} (some z) none)
+    some≢ e = none≢ (sym e)
+
+    at : {m : Mod} {x y x' y' : Pt A} → x ≡ x' → y ≡ y' → Edge A m x y → Edge A m x' y'
+    at {m} {y} {x'} e f h = subst (λ y. Edge A m x' y) f (subst (λ x. Edge A m x y) e h)
+
+    out : (m : Mod) (x y : Pt A) → Edge A m x y → In x → In y
+    out m x y e (z, p) =
+        let g = leave I m (some z) y some≢ (at p refl e) in
+        let t = dia-tgt m (some z) g.0 g.2 in (t.0, g.1 ∙ ap I.i t.1)
+
+    rank-eq : {b : Dia} → Mod.dia b ≡ Mod.dia a → rk b ≡ rk a
+    rank-eq e = ap mod-rank e
+      where
+        mod-rank : Mod → Rank
+        mod-rank (dia a) = rk a
+        mod-rank down = ω
+        mod-rank nabla = ω
+
+    inn : (b : Dia) (x y : Pt A) → Edge A (dia b) x y → In y → Push (rk a) (rk b) → In x
+    inn b x y e (z, p) h = elim (enter I (dia b) x (some z) some≢ (at refl p e)) [
+      | inr l ↦ absurd (low-hi (rk a) b l h)
+      | inl g ↦ go g.0 g.1 g.2
+    ]
+      where
+        go : (q : Pt (⟨ dia a ⟩ B)) → x ≡ I.i q → Edge (⟨ dia a ⟩ B) (dia b) q (some z) → In x
+        go q r (DiaEdge.to em ex ey) = absurd (nr (subst (Push (rk a)) (rank-eq em) h))
+        go q r (DiaEdge.self t em ex ey) = (none, r ∙ ap I.i ex)
+        go q r (DiaEdge.old g) = (g.src, r ∙ ap I.i g.at-src)
+
+    -- 領域の中どうしの辺
+    pull : (m : Mod) (x y : Pt A)
+        → Edge A m x y
+        → (p : In x) (q : In y) → Edge (⟨ dia a ⟩ B) m (some p.0) (some q.0)
+    pull m x y e (z, p) (z', q) =
+        let g = leave I m (some z) y some≢ (at p refl e) in
+        subst (λ t. Edge (⟨ dia a ⟩ B) m (some z) t) (I.inj g.0 (some z') (sym g.1 ∙ q)) g.2
+
+    in-of : (x : Pt A) → Chn x → In x
+    in-of x (z, c, p) = (z, p)
+
+    link : ¬ (IsTwo a) → (m : Mod) (x y : Pt A) → Edge A m x y → In x → Chn y → Bad Chn m x
+    unfolding From
+    link n m x y e (z, p) (z', c, q) = go (pull m x y e (z, p) (z', q))
+      where
+        go : Edge (⟨ dia a ⟩ B) m (some z) (some z') → Bad Chn m x
+        go (DiaEdge.to em ex ey) = absurd (none≢ (sym ex))
+        go (DiaEdge.self t em ex ey) = absurd (n t)
+        go (DiaEdge.old g) =
+            let e =
+              subst (λ s. Edge B m s z') (sym (some-inj g.at-src))
+                (subst (λ t. Edge B m g.src t) (sym (some-inj g.at-tgt)) g.edge) in
+            let r = echain B m z z' e c in to-bad Chn m x r.0 (z, r.1, p)
+
+    link2 : (m : Mod) (x y : Pt A) → Edge A m x y → TwoMod m → In x → Chn y → ⊥
+    unfolding From
+    link2 m x y e t (z, p) (z', c, q) = go (pull m x y e (z, p) (z', q))
+      where
+        go : Edge (⟨ dia a ⟩ B) m (some z) (some z') → ⊥
+        go (DiaEdge.to em ex ey) = none≢ (sym ex)
+        go (DiaEdge.self t' em ex ey) = elim (subst TwoMod em t) [ ]
+        go (DiaEdge.old g) =
+            let e = subst (λ t. Edge B m g.src t) (sym (some-inj g.at-tgt)) g.edge in
+            elim (subst TwoMod (echain B m g.src z' e c).0 t) [ ]
+
+    two? : (a : Dia) → Dec (IsTwo a)
+    two? (one r) = no λ t. elim t [ ]
+    two? (two n) = yes tt
+
+    two-mod : (a : Dia) → IsTwo a → TwoMod (dia a)
+    two-mod a t = t
+
+    -- ⟨a⟩ の辺では、中から ↓ だけで下りた点に入れない
+    shut : (x y : Pt A) → R (dia a) x y → In x → Chn y → ⊥
+    shut x y h i c = elim (two? a) [
+      | yes t ↦
+          chain2 (Edge A) In (rk a) out inn Chn link2 (dia a) x y h (two-mod a t) (inl refl) i c
+      | no n ↦ chain (Edge A) In (rk a) out inn Chn (link n) (dia a) x y h (inl refl) i c
+    ]
+
+    stay : (x y : Pt A) → R (dia a) x y → In x → In y
+    stay x y h i = (reg (Edge A) In (rk a) out inn (dia a) x y h).0 (inl refl) i
+
+    -- 足した点に入る ⟨a⟩ は ⟨1⟩₁ だけ
+    is-O : (x y : Pt A)
+        → rk a ≡ fin zero
+        → ¬ (IsTwo a)
+        → R (dia (two zero)) x y
+        → In x
+        → In y × ¬ (Chn y)
+    is-O x y e n h i =
+        let c : AtLeast (rk a) (fin (suc zero)) =
+          inr (subst (λ r. Push r (fin (suc zero))) (sym e) (suc-le-suc zero-le)) in
+        ((reg (Edge A) In (rk a) out inn (dia (two zero)) x y h).0 c i,
+          λ q. chain (Edge A) In (rk a) out inn Chn (link n) (dia (two zero)) x y h c i q)
+
+  start : (B : Spf Mod) (J : Inside B A)
+      → Goal B J
+      → (v : P) (z : Pt B) → bt v ≡ J.i z
+      → ¬ (z ≡ none)
+      → ((q : Pt B) → Chain B q → ¬ (tp v ≡ J.i q))
+      → F v B
+      → ⊥
+  start B J G v none e n c s = n refl
+  start B J G v (some z) e n c s = G v z e c s
+
+  dia-step : (B : Spf Mod) (a : Dia) (I : Inside (⟨ dia a ⟩ B) A)
+      → ¬ (Push (rk a) (rk a))
+      → Goal B (compose (in-dia a B) I)
+      → Goal (⟨ dia a ⟩ B) I
+  unfolding compose in-dia
+  dia-step B a I nr G u z e c (inl w, h, s) =
+      let i = stay B a I nr (bt u) w h.1 (z, e) in
+      let bad : (q : Pt B) → Chain B q → ¬ (w ≡ I.i (some q)) =
+        λ q d p. shut B a I nr (bt u) w h.1 (z, e) (q, d, p) in
+      start B (compose (in-dia a B) I) G (inl w) i.0 i.1
+        (λ p. bad none tt (i.1 ∙ ap (λ z. I.i (some z)) p)) bad s
+  dia-step B (one (fin zero)) I nr G u z e c (inr (x, y, k), h, s) =
+      let i = stay B (one (fin zero)) I nr (bt u) x h.1 (z, e) in
+      let j = is-O B (one (fin zero)) I nr x y refl (λ t. elim t [ ]) k i in
+      start B (compose (in-dia (one (fin zero)) B) I) G (inr (x, y, k)) j.0.0 j.0.1
+        (λ p. j.1 (none, tt, j.0.1 ∙ ap (λ z. I.i (some z)) p))
+        (λ q d p. shut B (one (fin zero)) I nr (bt u) x h.1 (z, e) (q, d, p)) s
+  dia-step B (one (fin (suc n))) I nr G u z e c (inr p, h, s) = absurd h.0
+  dia-step B (one ω) I nr G u z e c (inr p, h, s) = absurd h.0
+  dia-step B (two n) I nr G u z e c (inr p, h, s) = absurd h.0
+
+  -- ------------------------------------------------------------ ↓ の中の領域
+
+  mod _ (B : Spf Mod) (I : Inside (⟨ down ⟩ B) A) where
+    abbrev kd : Pt B → Pt A
+    kd z = I.i (deep B z)
+
+    abbrev InD : Pt A → Type 0
+    InD x = (z : Pt B) × (x ≡ kd z)
+
+    abbrev ChD : Pt A → Type 0
+    ChD x = (z : Pt B) × Chain B z × (x ≡ kd z)
+
+    deep≢ : {z : Pt B} → ¬ (deep B z ≡ none)
+    deep≢ e = none≢ (sym e)
+
+    side≢ : {z : Option (Pt B)} → ¬ (◌≡◌ {A = Pt (⟨ down ⟩ B)} (some (inr z)) none)
+    side≢ e = none≢ (sym e)
+
+    at' : {m : Mod} {x y x' y' : Pt A} → x ≡ x' → y ≡ y' → Edge A m x y → Edge A m x' y'
+    at' {m} {y} {x'} e f h = subst (λ y. Edge A m x' y) f (subst (λ x. Edge A m x y) e h)
+
+    d-out : (m : Mod) (x y : Pt A) → Edge A m x y → InD x → InD y
+    d-out m x y e (z, p) =
+        let g = leave I m (deep B z) y deep≢ (at' p refl e) in
+        let t = deep-out B m z g.0 g.2 in (t.tgt, g.1 ∙ ap I.i t.at-tgt)
+
+    d-in : (b : Dia) (x y : Pt A) → Edge A (dia b) x y → InD y → Push (fin zero) (rk b) → InD x
+    d-in b x y e (z, p) h = elim (enter I (dia b) x (deep B z) deep≢ (at' refl p e)) [
+      | inr l ↦ absurd (low-hi (fin zero) b l h)
+      | inl g ↦ go g.0 g.1 g.2
+    ]
+      where
+        go : (q : Pt (⟨ down ⟩ B)) → x ≡ I.i q → Edge (⟨ down ⟩ B) (dia b) q (deep B z) → InD x
+        go q r (DownEdge.to em ex ey) = absurd (down≢dia (sym em))
+        go q r (DownEdge.zer em ex ey) = absurd (inl≢inr (some-inj ey))
+        go q r (DownEdge.half c l em ex ey) = absurd (inl≢inr (some-inj ey))
+        go q r (DownEdge.fall c l em ex ey) = absurd (down≢dia (sym em))
+        go q r (DownEdge.old g) = (g.src, r ∙ ap I.i g.at-src)
+
+    d-link : (m : Mod) (x y : Pt A) → Edge A m x y → InD x → ChD y → Bad ChD m x
+    unfolding From
+    d-link m x y e (z, p) (z', c, q) =
+        let g = leave I m (deep B z) y deep≢ (at' p refl e) in
+        let t = deep-out B m z (deep B z') (
+          subst (λ t. Edge (⟨ down ⟩ B) m (deep B z) t) (I.inj g.0 (deep B z') (sym g.1 ∙ q))
+            g.2) in
+        let e' =
+          subst (λ s. Edge B m s z') (sym (deep-inj B z t.src t.at-src))
+            (subst (λ w. Edge B m t.src w) (sym (deep-inj B z' t.tgt t.at-tgt)) t.edge) in
+        let r = echain B m z z' e' c in to-bad ChD m x r.0 (z, r.1, p)
+
+    can : (m : Mod) → Can (Edge A) InD (fin zero) d-out d-in m
+    can (dia a) = zero-least (rk a)
+    can down = refl
+    can nabla = refl
+
+    d-stay : (m : Mod) (x y : Pt A) → R m x y → InD x → InD y
+    d-stay m x y h i = (reg (Edge A) InD (fin zero) d-out d-in m x y h).0 (can m) i
+
+    d-back : (x y : Pt A) → R (dia (two zero)) x y → InD y → InD x
+    d-back x y h i =
+        (reg (Edge A) InD (fin zero) d-out d-in (dia (two zero)) x y h).1 (suc-le-suc zero-le) i
+
+    d-shut : (m : Mod) (x y : Pt A) → R m x y → InD x → ChD y → Bad ChD m x
+    d-shut m x y h i c = chain (Edge A) InD (fin zero) d-out d-in ChD d-link m x y h (can m) i c
+
+    -- 中間点・零点から出る ↓ の行き先
+    side-two : (z : Option (Pt B)) → ¬ (TwoIn A (I.i (some (inr z))))
+    side-two z (p, n, e) = elim (enter I (dia (two n)) p (some (inr z)) side≢ e) [
+      | inl g ↦ side-lone B z (g.0, n, g.2)
+      | inr l ↦ elim l [ ]
+    ]
+
+    side-down : (z : Option (Pt B)) (w : Pt A) → R down (I.i (some (inr z))) w → InD w × ¬ (ChD w)
+    side-down z w h = elim (down-form A down (I.i (some (inr z))) w h refl) [
+      | inr t ↦ absurd (side-two z t)
+      | inl (y, e, g) ↦
+          let l = leave I down (some (inr z)) y side≢ e in
+          let r = foot z l.0 l.2 in
+          let i : InD y = (r.0, l.1 ∙ ap I.i r.1.0) in
+          (d-stay nabla y w g i,
+            λ c.
+              let b = d-shut nabla y w g i c in
+              no-reach B (echain B) r.0 r.1.1 (
+                subst (Chain B)
+                  (sym (deep-inj B r.0 b.0 (I.inj (deep B r.0) (deep B b.0) (sym i.1 ∙ b.2)))) b.1))
+    ]
+      where
+        foot : (z : Option (Pt B)) (y : Pt (⟨ down ⟩ B))
+            → Edge (⟨ down ⟩ B) down (some (inr z)) y
+            → (b : Pt B) × ((y ≡ deep B b) × Cl (Edge B) O none b)
+        foot z y (DownEdge.to em ex ey) = absurd (none≢ (sym ex))
+        foot z y (DownEdge.zer em ex ey) = absurd (none≢ (sym ex))
+        foot z y (DownEdge.half b h em ex ey) = absurd (none≢ (sym ex))
+        foot z y (DownEdge.fall b h em ex ey) = (b, (ey, h))
+        foot z y (DownEdge.old g) = absurd (inl≢inr (sym (some-inj g.at-src)))
+
+  -- v の top が領域の中にあって ↓ だけで下りた点でなければ、v は領域の根より真に下
+  down-end : (B : Spf Mod) (I : Inside (⟨ down ⟩ B) A)
+      → Goal B (compose (in-down B) I)
+      → (v : P) → InD B I (tp v)
+      → ¬ (ChD B I (tp v))
+      → F v B
+      → ⊥
+  unfolding compose in-down
+  down-end B I G (inl w) i n s =
+      start B (compose (in-down B) I) G (inl w) i.0 i.1 (λ p. n (none, tt, i.1 ∙ ap (kd B I) p))
+        (λ q d p. n (q, d, p)) s
+  down-end B I G (inr (x, y, k)) i n s =
+      let j = d-stay B I (dia (two zero)) x y k i in
+      start B (compose (in-down B) I) G (inr (x, y, k)) j.0 j.1
+        (λ p. d-shut B I (dia (two zero)) x y k i (none, tt, j.1 ∙ ap (kd B I) p))
+        (λ q d p. n (q, d, p)) s
+
+  down-step : (B : Spf Mod) (I : Inside (⟨ down ⟩ B) A)
+      → Goal B (compose (in-down B) I)
+      → Goal (⟨ down ⟩ B) I
+  down-step B I G (inl y) (inr z) e c (v, h, s) =
+      let r = side-down B I z (tp v) (subst (λ y. R down y (tp v)) e h) in
+      down-end B I G v r.0 r.1 s
+  down-step B I G (inr (x, y, k)) (inr z) e c (v, h, s) =
+      side-two B I z (subst (TwoIn A) e (two-low zero k))
+  down-step B I G (inl y) (inl z) e c (v, h, s) =
+      down-end B I G v (d-stay B I down y (tp v) h (z, e))
+        (λ d. let b = d-shut B I down y (tp v) h (z, e) d in c (deep B b.0) (d-chain B b.0 b.1) b.2)
+        s
+  down-step B I G (inr (x, y, k)) (inl z) e c (v, h, s) =
+      let i = d-back B I x y k (z, e) in
+      elim h [
+        | inl g ↦
+            down-end B I G v (d-stay B I down y (tp v) g (z, e))
+              (λ d. d-shut B I (dia (two zero)) x y k i (d-shut B I down y (tp v) g (z, e) d)) s
+        | inr g ↦
+            down-end B I G v (d-stay B I nabla x (tp v) g i)
+              (λ d.
+                let b = d-shut B I nabla x (tp v) g i d in c (deep B b.0) (d-chain B b.0 b.1) b.2)
+              s
+      ]
+
+  rank-irr : (a : DiaF) → ¬ (Push (rk (emb-dia a)) (rk (emb-dia a)))
+  rank-irr (DiaF.one n) p = lt_irrefl n p
+  rank-irr (DiaF.two n) p = lt_irrefl (suc n) p
+
+  descend : (B : Fm) → WB B → (I : Inside (embed B) A) → Goal (embed B) I
+  unfolding compose in-and-l in-and-r
+  descend ⊤ b I u z e c s = elim z [ ]
+  descend (atom p) b I u z e c s = absurd b
+  descend (B ⋏ C) b I u (inl z) e c s =
+      descend B b.0 (compose (in-and-l (embed B) (embed C)) I) u z e
+        (λ q d p. c (lift inl q) (l-chain (embed B) (embed C) q d) p) s.0
+  descend (B ⋏ C) b I u (inr z) e c s =
+      descend C b.1 (compose (in-and-r (embed B) (embed C)) I) u z e
+        (λ q d p. c (lift inr q) (r-chain (embed B) (embed C) q d) p) s.1
+  descend (⟨ ModF.dia a ⟩ B) b I u z e c s =
+      dia-step (embed B) (emb-dia a) I (rank-irr a)
+        (descend B b (compose (in-dia (emb-dia a) (embed B)) I)) u z e c s
+  descend (⟨ ModF.down ⟩ B) b I u z e c s =
+      down-step (embed B) I (descend B b (compose (in-down (embed B)) I)) u z e c s
+  descend (⟨ ModF.nabla ⟩ B) b I u z e c s = absurd b
+
+-- A ⊬ ⟨1⟩₁A
+pub irreflexive : (A : Fm) → WB A → ¬ (A ≺ A)
+unfolding whole-copy
+irreflexive A a d = go s.0 s.1.1 s.2
+  where
+    X : Spf Mod
+    X = embed A
+
+    s : Forces (Finite X) (FiniteVal X) (inl none) (embed (⟨ o1 ⟩ A))
+    s = (ground-model X (embed (⟨ o1 ⟩ A)) (ground A a)).0 (into d)
+
+    go : (v : (Finite X).World)
+        → Cl (Edge X) O none (tp X v)
+        → Forces (Finite X) (FiniteVal X) v X
+        → ⊥
+    go (inl w) h t =
+        start X X (whole-copy X) (descend X A a (whole-copy X)) (inl w) w refl
+          (λ p. no-reach X (echain X) w h (subst (Chain X) (sym p) tt))
+          (λ q c p. no-reach X (echain X) w h (subst (Chain X) (sym p) c)) t
+    go (inr (x, y, k)) h t =
+        let e = last-two X (dia (two zero)) x y k tt in
+        start X X (whole-copy X) (descend X A a (whole-copy X)) (inr (x, y, k)) y refl
+          (λ p. edge-tgt X (dia (two e.1)) e.0 y e.2 p)
+          (λ q c p. no-reach X (echain X) x h (subst (Chain X) (sym p) c)) t
