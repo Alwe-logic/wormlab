@@ -17,7 +17,7 @@ from wormlab.Bc.Derivation use BC, Main, TBC, Theory
 from wormlab.Bc.FamilyH use bsize-word
 from wormlab.Bc.Final use decidable
 from wormlab.Bc.Nesting use max-left
-from wormlab.Bc.Short use Sides, Weight, msum, short, steps-tally
+from wormlab.Bc.Short use Sides, Weight, at-root, msum, short, steps-tally
 from wormlab.Bc.Size use Each, Under, br, bsize, steps, symbols-bound
 from wormlab.Bc.Syntactic use mods
 from wormlab.Bc.Syntax use Cmp, cmp, nest, right, word
@@ -227,7 +227,7 @@ mod _ (M : ℕ) where
         mon = λ k l m n h. (h.0, pairs k l h.0 m n h.1, zero-le);
         jj = λ k l m n h. (pairs k l true m n h, zero-le);
       } in
-      let s = short φ ψ sides M p e in
+      let s = short φ ψ sides M p (at-root φ ψ e) in
       let free : msum (λ l. msum (λ k. 0) φ + msum (λ k. 0) φ) ψ ≤ 0 =
         none-cost (λ l. msum (λ k. 0) φ + msum (λ k. 0) φ) ψ λ l.
           add-le-add (none-cost (λ k. 0) φ λ k. le_refl 0) (none-cost (λ k. 0) φ λ k. le_refl 0) in

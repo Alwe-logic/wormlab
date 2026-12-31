@@ -1,0 +1,1166 @@
+-- BC の木の導出の大きさの上界 2^O(√n)。計算量のノートの Thm 6.20。
+--   subexp :φ ⊢ ψ が成り立ち、n = ‖φ‖ + ‖ψ‖ ≤ r² なら、木の導出で、大きさが n の多項式 × 2^(2r) 以下のものがある。
+--           r は √n の切り上げにとれる
+-- 閾値 K を決め、括弧の対が K 個より少ない番号を小さいと呼ぶ。小さい番号との比較は Bc.TreeShort の導出(費用 2^K)で済ませる。
+-- 大きい番号 x, y の比較 x ⊢ y、x ⊢ ()y では、
+--   x か y に大きい文字が 2 つ以上あれば、文字の組の大きさは K 以上小さい。組ごとに 2 回導く。
+--   x の大きい文字が a だけ、y の大きい文字が b だけなら、a と b の比較を 1 回で済ませる:
+--     場合 1:y の文字 c で b ◁ c ⊴ a のものがあれば、a ⊢ ()b は c を通して安く出る
+--     場合 2:なければ、x の a を s = ()b に替えた x' について x ⊢ x' と x' ⊢ y を導く。s ⊢ ()b は公理
+--     場合 3:b ◁ a でなければ、(J) の副条件はない
+from std.Bool use Bool, false, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    add-le-add, dec_le, le-add_left, le-add_right, le_of_suc-le-suc, le_refl, le_trans,
+    lt_of_not-le, not-suc-le-zero, suc, suc-le-suc, zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌^◌, ◌≤◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bc.Basic use le-lt, lt-le, lt-to-le
+from wormlab.Bc.Counting use
+    br-right, brs, brs-right, cnt, cnt-right, cnt-size, corners, cross, mods-bsize, parts, pos-b,
+    size-left, size-right, width, width-word, word-size
+from wormlab.Bc.Dag use tsymbols
+from wormlab.Bc.Derivation use BC, Le, Lt, TBC
+from wormlab.Bc.FamilyH use bsize-word
+from wormlab.Bc.Final use B-irreflexive, B-trichotomy, decidable
+from wormlab.Bc.Nesting use max-least
+from wormlab.Bc.Relabel use ren, relabel
+from wormlab.Bc.Size use br, bsize
+from wormlab.Bc.Syntactic use mods
+from wormlab.Bc.Syntax use cmp, nest, right, word
+from wormlab.Bc.TreeShort use
+    All-under, Tree, level, level-pow, lift, step-by, tsymbols-bound, words
+from wormlab.Bc.TreeSize use tsize
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Lin use cn, given, lin, times-both, times-right, v, ◌⊕◌, ◌⊛◌
+from wormlab.Rc.Size use size
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Wc.Basic use in-left, in-right, in-split
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+-- ------------------------------------------------------------ 計算
+
+-- 1 段の費用。A = ac、B = pq。左辺の 2a + 2 + Q は場合 2 の x ⊢ x' の分
+close : (a p c q s u c' X Y G Km Kj Q : ℕ)
+    → 20 ≤ Q
+    → 20 * Q ≤ G
+    → Km + Kj ≤ G
+    → 1 ≤ a
+    → 1 ≤ c
+    → s ≤ 2 * a
+    → u ≤ 3 * c
+    → c' ≤ 2 * c
+    → a + p ≤ X
+    → c + q ≤ Y
+    → (2 * a + 2 + Q) + (37 * s * u + ((Q * a * c' + Km * p * q) + (Q * a * c' + Kj * p * q)))
+      ≤ G * Y * X
+close a p c q s u c' X Y G Km Kj Q hQ hG hk ha hc hs hu hk' hX hY =
+    let A : ℕ = a * c in
+    let B : ℕ = p * q in
+    let one-a : a ≤ A = le_trans (std.Nat.le_of_eq (sym (std.Nat.mul-one a))) (times-right a hc) in
+    let one : 1 ≤ A = le_trans ha one-a in
+    let main : 37 * s * u ≤ 37 * (6 * A) =
+      le_trans (std.Nat.le_of_eq (std.Nat.mul_assoc 37 s u))
+        (times-right 37 (le_trans (times-both hs hu) (std.Nat.le_of_eq (cross 2 a 3 c)))) in
+    let pairs : Q * a * c' ≤ 2 * (Q * A) =
+      le_trans (std.Nat.le_of_eq (std.Nat.mul_assoc Q a c'))
+        (le_trans
+          (times-right Q
+            (le_trans (times-right a hk') (std.Nat.le_of_eq (std.Nat.mul_left_comm a 2 c))))
+          (std.Nat.le_of_eq (std.Nat.mul_left_comm Q 2 A))) in
+    let deep : Km * p * q + Kj * p * q ≤ G * B =
+      le_trans
+        (std.Nat.le_of_eq (
+          ap₂ (λ s t. s + t) (std.Nat.mul_assoc Km p q) (std.Nat.mul_assoc Kj p q)
+          ∙ sym (std.Nat.add-mul Km Kj B)))
+        (times-both hk (le_refl B)) in
+    let unit : Q ≤ Q * A = le_trans (std.Nat.le_of_eq (sym (std.Nat.mul-one Q))) (times-right Q one) in
+    let twenty : 20 * A ≤ Q * A = times-both hQ (le_refl A) in
+    let big : 20 * (Q * A) ≤ G * A =
+      le_trans (std.Nat.le_of_eq (sym (std.Nat.mul_assoc 20 Q A))) (times-both hG (le_refl A)) in
+    let out : G * A + G * B ≤ G * Y * X =
+      le_trans (std.Nat.le_of_eq (sym (std.Nat.mul-add G A B)))
+        (le_trans
+          (times-right G
+            (le_trans (corners a p c q)
+              (le_trans (times-both hX hY) (std.Nat.le_of_eq (std.Nat.mul_comm X Y)))))
+          (std.Nat.le_of_eq (sym (std.Nat.mul_assoc G Y X)))) in
+    given one-a (
+      given one-a (
+        given one (
+          given one (
+            given main (
+              given pairs (
+                given pairs (
+                  given deep (
+                    given unit (
+                      given (times-right 12 twenty) (
+                        given big (
+                          given out (
+                            lin
+                              (a
+                                ∷ Q
+                                ∷ 37 * s * u
+                                ∷ Q * a * c'
+                                ∷ Km * p * q
+                                ∷ Kj * p * q
+                                ∷ A
+                                ∷ Q * A
+                                ∷ G * A
+                                ∷ G * B
+                                ∷ [ G * Y * X ])
+                              (((2 ⊛ v 0 ⊕ cn 2 ⊕ v 1) ⊕ (v 2 ⊕ ((v 3 ⊕ v 4) ⊕ (v 3 ⊕ v 5))))
+                                ⊕ v 6
+                                ⊕ v 6
+                                ⊕ v 6
+                                ⊕ v 6
+                                ⊕ 37 ⊛ (6 ⊛ v 6)
+                                ⊕ 2 ⊛ v 7
+                                ⊕ 2 ⊛ v 7
+                                ⊕ v 9
+                                ⊕ v 7
+                                ⊕ 12 ⊛ v 7
+                                ⊕ v 8
+                                ⊕ v 10)
+                              (v 10
+                                ⊕ v 0
+                                ⊕ v 0
+                                ⊕ cn 1
+                                ⊕ cn 1
+                                ⊕ v 2
+                                ⊕ v 3
+                                ⊕ v 3
+                                ⊕ (v 4 ⊕ v 5)
+                                ⊕ v 1
+                                ⊕ 12 ⊛ (20 ⊛ v 6)
+                                ⊕ 20 ⊛ v 7
+                                ⊕ (v 8 ⊕ v 9))
+                              refl))))))))))))
+
+nest-br : (x : 𝔅) → nest x ≤ br x
+nest-br 𝔅.⊤ = zero-le
+nest-br (𝔅.⟨◌⟩◌ x c) =
+    max-least (suc (nest x)) (nest c) (suc (br x + br c))
+      (suc-le-suc (le_trans (nest-br x) (le-add_right (br x) (br c))))
+      (std.Nat.le_step (le_trans (nest-br c) (le-add_left (br c) (br x))))
+
+-- 文字は語より小さい
+br-word : (k x : 𝔅) → k ∈ mods (word x) → suc (br k) ≤ br x
+br-word k 𝔅.⊤ m = elim m [ ]
+br-word _ (𝔅.⟨◌⟩◌ y c) here = suc-le-suc (le-add_right (br y) (br c))
+br-word k (𝔅.⟨◌⟩◌ y c) (there m) =
+    le_trans (br-word k c m) (std.Nat.le_step (le-add_left (br c) (br y)))
+
+br-in-right : (l y : 𝔅) (i : Bool) → l ∈ mods (word (right y i)) → br l ≤ br y
+br-in-right l y false m = le_trans (std.Nat.le_step (le_refl (br l))) (br-word l y m)
+br-in-right _ y true here = zero-le
+br-in-right l y true (there m) = le_trans (std.Nat.le_step (le_refl (br l))) (br-word l y m)
+
+mods-brs : (φ : Spf 𝔅) (k : 𝔅) → k ∈ mods φ → br k ≤ brs φ
+mods-brs ⊤ k m = elim m [ ]
+mods-brs (atom p) k m = elim m [ ]
+mods-brs (a ⋏ b) k m = elim (in-split (mods a) m) [
+  | inl n ↦ le_trans (mods-brs a k n) (le-add_right (brs a) (brs b))
+  | inr n ↦ le_trans (mods-brs b k n) (le-add_left (brs b) (brs a))
+]
+mods-brs (⟨ l ⟩ a) _ here = le-add_right (br l) (brs a)
+mods-brs (⟨ l ⟩ a) k (there m) = le_trans (mods-brs a k m) (le-add_left (brs a) (br l))
+
+-- ------------------------------------------------------------ 閾値 K と、番号の括弧の数の上界 n
+
+mod _ (K : ℕ) (pK : 1 ≤ K) where
+  abbrev Large : 𝔅 → Type 0
+  Large k = K ≤ br k
+
+  abbrev Small : 𝔅 → Type 0
+  Small k = suc (br k) ≤ K
+
+  which : (k : 𝔅) → Large k ⊎ Small k
+  which k = elim (dec_le K (br k)) [
+    | yes p ↦ inl p
+    | no q ↦ inr (lt_of_not-le q)
+  ]
+
+  clash : {A : Type 0} (k : 𝔅) → Large k → Small k → A
+  clash k p q = absurd (std.Nat.lt_irrefl (br k) (le_trans q p))
+
+  -- 大きい文字は a だけで、1 度だけ現れる
+  data Alone (a : 𝔅) : 𝔅 → Type 0 where
+    at : {c : 𝔅} → ((k : 𝔅) → k ∈ mods (word c) → Small k) → Alone a (𝔅.⟨◌⟩◌ a c)
+    skip : {k c : 𝔅} → Small k → Alone a c → Alone a (𝔅.⟨◌⟩◌ k c)
+
+  alone-in : (a x : 𝔅) → Alone a x → a ∈ mods (word x)
+  alone-in a _ (at h) = here
+  alone-in a _ (skip p o) = there (alone-in a _ o)
+
+  alone-only : (a x : 𝔅) → Alone a x → (k : 𝔅) → k ∈ mods (word x) → Large k → k ≡ a
+  alone-only a _ (at h) _ here p = refl
+  alone-only a _ (at h) k (there m) p = clash k p (h k m)
+  alone-only a _ (skip q o) _ here p = clash _ p q
+  alone-only a _ (skip q o) k (there m) p = alone-only a _ o k m p
+
+  -- 大きい文字がない、1 つだけ、2 つ以上(どの文字も x より K 以上小さい)
+  abbrev Kind : 𝔅 → Type 0
+  Kind x =
+      ((k : 𝔅) → k ∈ mods (word x) → Small k)
+      ⊎ (((a : 𝔅) × Large a × Alone a x)
+        ⊎ ((K ≤ br x) × ((k : 𝔅) → k ∈ mods (word x) → br k + K ≤ br x)))
+
+  kind : (x : 𝔅) → Kind x
+  kind 𝔅.⊤ = inl λ k m. elim m [ ]
+  kind (𝔅.⟨◌⟩◌ y c) = go (which y) (kind c)
+    where
+      more : K ≤ br c → (k : 𝔅) → k ∈ mods (word (𝔅.⟨◌⟩◌ y c))
+          → ((k : 𝔅) → k ∈ mods (word c) → br k + K ≤ suc (br y + br c))
+          → br k + K ≤ suc (br y + br c)
+      more p _ here h = std.Nat.le_step (add-le-add (le_refl (br y)) p)
+      more p k (there m) h = h k m
+      go : Large y ⊎ Small y → Kind c → Kind (𝔅.⟨◌⟩◌ y c)
+      go (inl p) (inl h) = inr (inl (y, p, at h))
+      go (inr p) (inl h) = inl (cons p h)
+        where
+          cons : Small y → ((k : 𝔅) → k ∈ mods (word c) → Small k)
+              → (k : 𝔅) → k ∈ mods (word (𝔅.⟨◌⟩◌ y c))
+              → Small k
+          cons p h _ here = p
+          cons p h k (there m) = h k m
+      go (inr p) (inr (inl o)) = inr (inl (o.0, o.1, skip p o.2))
+      go (inl p) (inr (inl o)) =
+          let q : K ≤ br c =
+            le_trans o.1 (le_trans (std.Nat.le_step (le_refl _)) (br-word o.0 c (alone-in o.0 c o.2)))
+            in
+          inr (inr (
+            le_trans q (std.Nat.le_step (le-add_left (br c) (br y))),
+            λ k m. more q k m λ j n.
+              le_trans (add-le-add (le_trans (std.Nat.le_step (le_refl _)) (br-word j c n)) p)
+                (lin [ br y, br c ] (v 1 ⊕ v 0) ((v 0 ⊕ v 1) ⊕ cn 1) refl)))
+      go _ (inr (inr o)) = inr (inr (
+        le_trans o.0 (std.Nat.le_step (le-add_left (br c) (br y))),
+        λ k m. more o.0 k m λ j n.
+          le_trans (o.1 j n) (std.Nat.le_step (le-add_left (br c) (br y)))))
+
+  -- ---------------------------------------------------------------- 大きい文字を s に替える
+
+  mod _ (s : 𝔅) where
+    abbrev pick : (k : 𝔅) → Large k ⊎ Small k → 𝔅
+    pick k (inl p) = s
+    pick k (inr p) = k
+
+    abbrev swap : 𝔅 → 𝔅
+    swap k = pick k (which k)
+
+    swap-large : (k : 𝔅) → Large k → swap k ≡ s
+    swap-large k p = go (which k)
+      where
+        go : (w : Large k ⊎ Small k) → pick k w ≡ s
+        go (inl q) = refl
+        go (inr q) = clash k p q
+
+    swap-small : (k : 𝔅) → Small k → swap k ≡ k
+    swap-small k p = go (which k)
+      where
+        go : (w : Large k ⊎ Small k) → pick k w ≡ k
+        go (inl q) = clash k q p
+        go (inr q) = refl
+
+    -- 番号の個数と式の大きさは変わらない
+    ren-cnt : (φ : Spf 𝔅) → cnt (ren swap φ) ≡ cnt φ
+    ren-cnt ⊤ = refl
+    ren-cnt (atom p) = refl
+    ren-cnt (a ⋏ b) = ap₂ (λ s t. s + t) (ren-cnt a) (ren-cnt b)
+    ren-cnt (⟨ k ⟩ a) = ap (λ t. 1 + t) (ren-cnt a)
+
+    ren-size : (φ : Spf 𝔅) → size (ren swap φ) ≡ size φ
+    ren-size ⊤ = refl
+    ren-size (atom p) = refl
+    ren-size (a ⋏ b) = ap₂ (λ s t. suc (s + t)) (ren-size a) (ren-size b)
+    ren-size (⟨ k ⟩ a) = ap suc (ren-size a)
+
+    ren-small : (x : 𝔅) → ((k : 𝔅) → k ∈ mods (word x) → Small k) → ren swap (word x) ≡ word x
+    ren-small 𝔅.⊤ h = refl
+    ren-small (𝔅.⟨◌⟩◌ y c) h =
+        ap₂ (λ k φ. ⟨ k ⟩ φ) (swap-small y (h y here)) (ren-small c λ k m. h k (there m))
+
+    ren-mods : (φ : Spf 𝔅) (k : 𝔅) → k ∈ mods (ren swap φ) → (j : 𝔅) × (j ∈ mods φ) × (k ≡ swap j)
+    ren-mods ⊤ k m = elim m [ ]
+    ren-mods (atom p) k m = elim m [ ]
+    ren-mods (a ⋏ b) k m = elim (in-split (mods (ren swap a)) m) [
+      | inl n ↦ let q = ren-mods a k n in (q.0, in-left (mods b) q.1, q.2)
+      | inr n ↦ let q = ren-mods b k n in (q.0, in-right (mods a) q.1, q.2)
+    ]
+    ren-mods (⟨ l ⟩ a) _ here = (l, here, refl)
+    ren-mods (⟨ l ⟩ a) k (there m) = let q = ren-mods a k m in (q.0, there q.1, q.2)
+
+    ren-bsize : (a x : 𝔅) → Large a → Alone a x
+        → bsize (ren swap (word x)) ≤ bsize (word x) + br s
+    ren-bsize a _ p (at {c} h) =
+        subst (λ k. suc (br k) + bsize (ren swap (word c)) ≤ bsize (word (𝔅.⟨◌⟩◌ a c)) + br s)
+          (sym (swap-large a p))
+          (subst (λ φ. suc (br s) + bsize φ ≤ bsize (word (𝔅.⟨◌⟩◌ a c)) + br s)
+            (sym (ren-small c h))
+            (lin (br s ∷ bsize (word c) ∷ [ br a ]) ((v 0 ⊕ cn 1) ⊕ v 1)
+              (((v 2 ⊕ cn 1) ⊕ v 1) ⊕ v 0) refl))
+    ren-bsize a _ p (skip {k} {c} q o) =
+        subst (λ j. suc (br j) + bsize (ren swap (word c)) ≤ bsize (word (𝔅.⟨◌⟩◌ k c)) + br s)
+          (sym (swap-small k q))
+          (given (ren-bsize a c p o) (
+            lin (br s ∷ bsize (word c) ∷ br k ∷ [ bsize (ren swap (word c)) ])
+              (((v 2 ⊕ cn 1) ⊕ v 3) ⊕ (v 1 ⊕ v 0)) ((((v 2 ⊕ cn 1) ⊕ v 1) ⊕ v 0) ⊕ v 3) refl))
+
+    -- x ⊢ x'。a ⊢ s を 1 度だけ使う
+    to-swapped : (M T : ℕ) (a x : 𝔅) → Large a → Alone a x
+        → bsize (word x) + br s ≤ M
+        → Tree M T (word a) (word s)
+        → Tree M (2 * cnt (word x) + T) (word x) (ren swap (word x))
+    to-swapped M T a _ p (at {c} h) q t =
+        let whole : bsize (word (𝔅.⟨◌⟩◌ a c)) ≤ M =
+          le_trans (le-add_right (bsize (word (𝔅.⟨◌⟩◌ a c))) (br s)) q in
+        let part : bsize (word c) ≤ M =
+          le_trans (le-add_left (bsize (word c)) (suc (br a))) whole in
+        let new : bsize (⟨ s ⟩ word c) ≤ M =
+          le_trans
+            (lin (br s ∷ bsize (word c) ∷ [ br a ]) ((v 0 ⊕ cn 1) ⊕ v 1)
+              (((v 2 ⊕ cn 1) ⊕ v 1) ⊕ v 0) refl) q in
+        subst (λ φ. Tree M (2 * cnt (word (𝔅.⟨◌⟩◌ a c)) + T) (word (𝔅.⟨◌⟩◌ a c)) φ)
+          (ap₂ (λ k φ. ⟨ k ⟩ φ) (sym (swap-large a p)) (sym (ren-small c h)))
+          record {
+            der = BC.Mon false BC.Id t.der;
+            steps =
+              given t.steps (
+                lin (tsize t.der ∷ T ∷ [ cnt (word c) ]) ((cn 1 ⊕ v 0 ⊕ cn 1) ⊕ v 1)
+                  ((2 ⊛ (cn 1 ⊕ v 2) ⊕ v 1) ⊕ v 0) refl);
+            under = ((whole, new), ((part, part), t.under));
+          }
+    to-swapped M T a _ p (skip {k} {c} u o) q t =
+        let whole : bsize (word (𝔅.⟨◌⟩◌ k c)) ≤ M =
+          le_trans (le-add_right (bsize (word (𝔅.⟨◌⟩◌ k c))) (br s)) q in
+        let part : bsize (word c) + br s ≤ M =
+          le_trans
+            (lin (br s ∷ bsize (word c) ∷ [ br k ]) (v 1 ⊕ v 0) (((v 2 ⊕ cn 1) ⊕ v 1) ⊕ v 0) refl)
+            q in
+        let label : bsize (word k) ≤ M =
+          le_trans (std.Nat.le_of_eq (bsize-word k))
+            (le_trans (le-add_right (suc (br k)) (bsize (word c))) whole) in
+        let new : bsize (⟨ k ⟩ ren swap (word c)) ≤ M =
+          le_trans
+            (given (ren-bsize a c p o) (
+              lin (br s ∷ bsize (word c) ∷ br k ∷ [ bsize (ren swap (word c)) ])
+                (((v 2 ⊕ cn 1) ⊕ v 3) ⊕ (v 1 ⊕ v 0)) ((((v 2 ⊕ cn 1) ⊕ v 1) ⊕ v 0) ⊕ v 3) refl)) q
+          in
+        let r = to-swapped M T a c p o part t in
+        subst
+          (λ j. Tree M (2 * cnt (word (𝔅.⟨◌⟩◌ k c)) + T) (word (𝔅.⟨◌⟩◌ k c))
+            (⟨ j ⟩ ren swap (word c)))
+          (sym (swap-small k u))
+          record {
+            der = BC.Mon false r.der BC.Id;
+            steps =
+              given r.steps (
+                lin (tsize r.der ∷ T ∷ [ cnt (word c) ]) ((v 0 ⊕ cn 1 ⊕ cn 1) ⊕ (2 ⊛ v 2 ⊕ v 1))
+                  ((2 ⊛ (cn 1 ⊕ v 2) ⊕ v 1) ⊕ v 0) refl);
+            under = ((whole, new), (r.under, (label, label)));
+          }
+
+  -- ---------------------------------------------------------------- 小さい番号との比較
+
+  mod _ (n : ℕ) where
+    abbrev M : ℕ
+    M = 4 * n + 10
+
+    -- 小さい番号との比較 1 つの費用 4 + Z と、それを 2 つ使うものの費用 Q
+    abbrev Z : ℕ
+    Z = level K * (suc n * suc n)
+
+    abbrev Q : ℕ
+    Q = 20 + 2 * Z
+
+    abbrev Bounded : 𝔅 → Type 0
+    Bounded k = br k ≤ suc n
+
+    cheap : (k l : 𝔅) (i : Bool)
+        → Small k ⊎ Small l
+        → Bounded k
+        → Bounded l
+        → TBC (cmp k l i)
+        → Tree M (4 + Z) (word k) (word (right l i))
+    cheap k l i u bk bl d =
+        lift M
+          (add-le-add (le_refl 4)
+            (le_trans (std.Nat.le_of_eq (std.Nat.mul_assoc (level K) (br l) (br k)))
+              (times-right (level K) (times-both bl bk))))
+          (words M K k l i
+            (elim u [ inl p ↦ inl (low k p) | inr p ↦ inr (low l p) ])
+            (given bk (
+              given bl (
+                given bl (
+                  lin (br k ∷ br l ∷ [ n ])
+                    ((v 0 ⊕ 2 ⊛ v 1 ⊕ cn 6) ⊕ (v 2 ⊕ cn 1) ⊕ (v 2 ⊕ cn 1) ⊕ (v 2 ⊕ cn 1))
+                    ((4 ⊛ v 2 ⊕ cn 10) ⊕ v 0 ⊕ v 1 ⊕ v 1) refl))))
+            d)
+      where
+        low : (k : 𝔅) → Small k → nest k ≤ K
+        low k p = le_trans (nest-br k) (le_trans (std.Nat.le_step (le_refl (br k))) p)
+
+    one-cheap : 4 + Z ≤ Q
+    one-cheap = lin [ Z ] (cn 4 ⊕ v 0) (cn 20 ⊕ 2 ⊛ v 0) refl
+
+    fits-word : (k : 𝔅) (i : Bool) → Bounded k → bsize (word (right k i)) ≤ M
+    fits-word k i p =
+        le_trans (std.Nat.le_of_eq (bsize-word (right k i))) (
+          given (br-right k i) (
+            given p (
+              lin (br (right k i) ∷ br k ∷ [ n ]) ((v 0 ⊕ cn 1) ⊕ (v 1 ⊕ cn 1) ⊕ (v 2 ⊕ cn 1))
+                (((4 ⊛ v 2 ⊕ cn 10) ⊕ v 0) ⊕ v 1) refl)))
+
+    -- 場合 1:b ◁ c ⊴ a で c が小さいとき、a ⊢ ()b を c を通して出す
+    bridge : (a b c : 𝔅) → Small c → Bounded a → Bounded b → Bounded c
+        → Le c a
+        → Lt b c
+        → Tree M Q (word a) (word (right b true))
+    bridge a b c p ba bb bc (false, d) e =
+        let s = cheap a c false (inr p) ba bc d in
+        let t = cheap c b true (inl p) bc bb e in
+        record {
+          der = BC.Cut s.der t.der;
+          steps =
+            given s.steps (
+              given t.steps (
+                lin (tsize s.der ∷ tsize t.der ∷ [ Z ])
+                  (((v 0 ⊕ v 1) ⊕ cn 1) ⊕ (cn 4 ⊕ v 2) ⊕ (cn 4 ⊕ v 2))
+                  ((cn 20 ⊕ 2 ⊛ v 2) ⊕ v 0 ⊕ v 1) refl));
+          under = ((fits-word a false ba, fits-word b true bb), (s.under, t.under));
+        }
+    bridge a b c p ba bb bc (true, d) e =
+        let s = cheap a c true (inr p) ba bc d in
+        let t = cheap c b true (inl p) bc bb e in
+        let pc : bsize (⟨ 𝔅.⊤ ⟩ word c) ≤ M = fits-word c true bc in
+        let pb : bsize (⟨ 𝔅.⊤ ⟩ word b) ≤ M = fits-word b true bb in
+        let pw : bsize (word b) ≤ M = fits-word b false bb in
+        let pbb : bsize (⟨ 𝔅.⊤ ⟩ ⟨ 𝔅.⊤ ⟩ word b) ≤ M =
+          given (std.Nat.le_of_eq (bsize-word b)) (
+            given bb (
+              lin (bsize (word b) ∷ br b ∷ [ n ])
+                (((cn 1 ⊕ (cn 1 ⊕ v 0)) ⊕ (v 1 ⊕ cn 1)) ⊕ (v 2 ⊕ cn 1))
+                (((4 ⊛ v 2 ⊕ cn 10) ⊕ v 0) ⊕ v 1) refl)) in
+        let one : 1 ≤ M = lin [ n ] (cn 1) (4 ⊛ v 0 ⊕ cn 10) refl in
+        record {
+          der =
+            BC.Cut s.der
+              (BC.Cut (BC.Mon {a = 𝔅.⊤} {b = 𝔅.⊤} false t.der BC.Id)
+                (BC.Trans {a = 𝔅.⊤} {b = 𝔅.⊤} false BC.Id BC.Id));
+          steps =
+            given s.steps (
+              given t.steps (
+                lin (tsize s.der ∷ tsize t.der ∷ [ Z ])
+                  (((v 0 ⊕ (((v 1 ⊕ cn 1) ⊕ cn 1) ⊕ cn 3 ⊕ cn 1)) ⊕ cn 1) ⊕ (cn 4 ⊕ v 2)
+                    ⊕ (cn 4 ⊕ v 2))
+                  ((cn 20 ⊕ 2 ⊛ v 2) ⊕ v 0 ⊕ v 1) refl));
+          under =
+            ((fits-word a false ba, pb),
+              (s.under,
+                ((pc, pb),
+                  (((pc, pbb), (t.under, (one, one))), ((pbb, pb), ((pw, pw), (one, one)))))));
+        }
+
+    -- 場合 1 の c を探す
+    search : (a b : 𝔅) (ψ : Spf 𝔅)
+        → ((c : 𝔅) × (c ∈ mods ψ) × Le c a × Lt b c)
+          ⊎ ((c : 𝔅) → c ∈ mods ψ → Le c a → Lt b c → ⊥)
+    search a b ⊤ = inr λ c m. elim m [ ]
+    search a b (atom p) = inr λ c m. elim m [ ]
+    search a b (φ ⋏ ψ) = go (search a b φ) (search a b ψ)
+      where
+        go : ((c : 𝔅) × (c ∈ mods φ) × Le c a × Lt b c)
+            ⊎ ((c : 𝔅) → c ∈ mods φ → Le c a → Lt b c → ⊥)
+            → ((c : 𝔅) × (c ∈ mods ψ) × Le c a × Lt b c)
+            ⊎ ((c : 𝔅) → c ∈ mods ψ → Le c a → Lt b c → ⊥)
+            → ((c : 𝔅) × (c ∈ mods (φ ⋏ ψ)) × Le c a × Lt b c)
+            ⊎ ((c : 𝔅) → c ∈ mods (φ ⋏ ψ) → Le c a → Lt b c → ⊥)
+        go (inl f) g = inl (f.0, in-left (mods ψ) f.1, f.2, f.3)
+        go (inr f) (inl g) = inl (g.0, in-right (mods φ) g.1, g.2, g.3)
+        go (inr f) (inr g) = inr λ c m p q. elim (in-split (mods φ) m) [
+          | inl n ↦ f c n p q
+          | inr n ↦ g c n p q
+        ]
+    search a b (⟨ k ⟩ ψ) = go (le? k) (decidable (word k) (word (right b true))) (search a b ψ)
+      where
+        le? : (c : 𝔅) → Dec (Le c a)
+        le? c = elim (B-trichotomy c a) [
+          | inl p ↦ no λ q. B-irreflexive a (lt-le a c a p q)
+          | inr p ↦ elim p [
+            | inl q ↦ yes (false, q.1)
+            | inr q ↦ yes (true, q)
+          ]
+        ]
+        go : Dec (Le k a) → Dec (Lt b k)
+            → ((c : 𝔅) × (c ∈ mods ψ) × Le c a × Lt b c)
+            ⊎ ((c : 𝔅) → c ∈ mods ψ → Le c a → Lt b c → ⊥)
+            → ((c : 𝔅) × (c ∈ mods (⟨ k ⟩ ψ)) × Le c a × Lt b c)
+            ⊎ ((c : 𝔅) → c ∈ mods (⟨ k ⟩ ψ) → Le c a → Lt b c → ⊥)
+        go (yes p) (yes q) f = inl (k, here, p, q)
+        go u w (inl f) = inl (f.0, there f.1, f.2, f.3)
+        go (no p) w (inr f) = inr (none p f)
+          where
+            none : ¬ (Le k a) → ((c : 𝔅) → c ∈ mods ψ → Le c a → Lt b c → ⊥)
+                → (c : 𝔅) → c ∈ mods (⟨ k ⟩ ψ) → Le c a → Lt b c
+                → ⊥
+            none p f _ here r s = p r
+            none p f c (there m) r s = f c m r s
+        go u (no q) (inr f) = inr (none q f)
+          where
+            none : ¬ (Lt b k) → ((c : 𝔅) → c ∈ mods ψ → Le c a → Lt b c → ⊥)
+                → (c : 𝔅) → c ∈ mods (⟨ k ⟩ ψ) → Le c a → Lt b c
+                → ⊥
+            none q f _ here r s = q s
+            none q f c (there m) r s = f c m r s
+
+    -- ---------------------------------------------------------------- 再帰
+
+    -- 組の大きさ br x + br y が (t + 1) K 以下のときの係数
+    abbrev grow : ℕ → ℕ
+    grow zero = 20 * Q
+    grow (suc t) = grow t + grow t
+
+    grow-big : (t : ℕ) → 20 * Q ≤ grow t
+    grow-big zero = le_refl (20 * Q)
+    grow-big (suc t) = le_trans (grow-big t) (le-add_right (grow t) (grow t))
+
+    abbrev half : ℕ → ℕ
+    half zero = 0
+    half (suc t) = grow t
+
+    half-two : (t : ℕ) → half t + half t ≤ grow t
+    half-two zero = zero-le
+    half-two (suc t) = le_refl (grow t + grow t)
+
+    abbrev Claim : ℕ → Type 0
+    Claim h =
+        (t : ℕ) (x y : 𝔅) (i : Bool) → br x ≤ h → br x ≤ n → br y ≤ n → br x + br y ≤ t * K + K
+        → TBC (cmp x y i)
+        → Tree M (Q + grow t * br y * br x) (word x) (word (right y i))
+
+    free : (k l : 𝔅) (i : Bool) (G : ℕ) → Tree M (4 + Z) (word k) (word (right l i))
+        → Tree M (Q + G * br l * br k) (word k) (word (right l i))
+    free k l i G t = lift M (le_trans one-cheap (le-add_right Q (G * br l * br k))) t
+
+    q-big : 20 ≤ Q
+    q-big = le-add_right 20 (2 * Z)
+
+    small-top : Small 𝔅.⊤
+    small-top = pK
+
+    mod _ (h : ℕ) (ih : Claim h) (t : ℕ) (y0 x0 z0 c0 : 𝔅) (i : Bool) where
+      abbrev X : 𝔅
+      X = 𝔅.⟨◌⟩◌ y0 x0
+
+      abbrev Y : 𝔅
+      Y = 𝔅.⟨◌⟩◌ z0 c0
+
+      abbrev γ : Spf 𝔅
+      γ = word (right Y i)
+
+      abbrev Goal : Type 0
+      Goal = Tree M (Q + grow t * br Y * br X) (word X) γ
+
+      mod _ (hX : br X ≤ suc h) (nX : br X ≤ n) (nY : br Y ≤ n) (hS : br X + br Y ≤ t * K + K)
+          (d : TBC (cmp X Y i)) where
+        left-bound : (k : 𝔅) → k ∈ mods (word X) → br k ≤ n
+        left-bound k m = le_trans (le_trans (std.Nat.le_step (le_refl (br k))) (br-word k X m)) nX
+
+        right-bound : (l : 𝔅) → l ∈ mods γ → br l ≤ n
+        right-bound l m = le_trans (br-in-right l Y i m) nY
+
+        -- 1 段の費用。左辺の余りは場合 2 で使う
+        total : (Km Kj : ℕ) → Km + Kj ≤ grow t
+            → (2 * cnt (word X) + 2 + Q)
+              + (37 * size (word X) * size γ
+                + ((Q * cnt (word X) * cnt γ + Km * brs (word X) * brs γ)
+                  + (Q * cnt (word X) * cnt γ + Kj * brs (word X) * brs γ)))
+              ≤ Q + grow t * br Y * br X
+        total Km Kj p =
+            le_trans
+              (close (cnt (word X)) (brs (word X)) (cnt (word Y)) (brs γ) (size (word X)) (size γ)
+                (cnt γ) (br X) (br Y) (grow t) Km Kj Q q-big (grow-big t) p
+                (le-add_right 1 (cnt (word x0))) (le-add_right 1 (cnt (word c0))) (size-left y0 x0)
+                (size-right z0 c0 i) (cnt-right z0 c0 i) (std.Nat.le_of_eq (word-size X))
+                (brs-right Y i))
+              (le-add_left (grow t * br Y * br X) Q)
+
+        wide : width (word X) γ ≤ M
+        wide =
+            le_trans (width-word X Y i) (
+              given nX (
+                given nY (
+                  given nY (
+                    lin (br X ∷ br Y ∷ [ n ])
+                      ((v 0 ⊕ 2 ⊛ v 1 ⊕ cn 6) ⊕ v 2 ⊕ v 2 ⊕ v 2)
+                      (((4 ⊛ v 2 ⊕ cn 10) ⊕ v 0) ⊕ v 1 ⊕ v 1) refl))))
+
+        up : {k : ℕ} → k ≤ n → k ≤ suc n
+        up p = std.Nat.le_step p
+
+        -- 組ごとの導出を与えられて 1 段導く
+        plain : (Km Kj : ℕ) → Km + Kj ≤ grow t
+            → ((k l : 𝔅) → k ∈ mods (word X) → l ∈ mods γ → Le l k
+                → (j : Bool) × Tree M (Q + Km * br l * br k) (word k) (word (right l j)))
+            → ((k l : 𝔅) → k ∈ mods (word X) → l ∈ mods γ → Lt l k
+                → Tree M (Q + Kj * br l * br k) (word k) (word (right l true)))
+            → Goal
+        plain Km Kj p hm hj =
+            lift M (le_trans (le-add_left _ (2 * cnt (word X) + 2 + Q)) (total Km Kj p))
+              (step-by M Q Km Kj (word X) γ wide (λ k l m m' q e. hm k l m m' e)
+                (λ k l m m' q e. hj k l m m' e) d)
+
+        small-pair : (G : ℕ) (k l : 𝔅) (j : Bool) → k ∈ mods (word X) → l ∈ mods γ
+            → Small k ⊎ Small l
+            → TBC (cmp k l j)
+            → Tree M (Q + G * br l * br k) (word k) (word (right l j))
+        small-pair G k l j m m' u e =
+            free k l j G (cheap k l j u (up (left-bound k m)) (up (right-bound l m')) e)
+
+        -- どの組も小さい番号を含む
+        case-small : ((k l : 𝔅) → k ∈ mods (word X) → l ∈ mods γ → Small k ⊎ Small l) → Goal
+        case-small u =
+            plain 0 0 zero-le (λ k l m m' e. (e.0, small-pair 0 k l e.0 m m' (u k l m m') e.1))
+              (λ k l m m' e. small-pair 0 k l true m m' (u k l m m') e)
+
+        letter : (k : 𝔅) → k ∈ mods (word X) → br k ≤ h
+        letter k m = le_of_suc-le-suc (le_trans (br-word k X m) hX)
+
+        -- 組 (k, l) が K 以上小さいとき
+        smaller : (t : ℕ) → br X + br Y ≤ t * K + K
+            → (k l : 𝔅) (j : Bool) → k ∈ mods (word X) → l ∈ mods γ
+            → br k + br l + K ≤ br X + br Y
+            → TBC (cmp k l j)
+            → Tree M (Q + half t * br l * br k) (word k) (word (right l j))
+        smaller zero r k l j m m' p e =
+            small-pair 0 k l j m m'
+              (inl
+                (le_trans
+                  (suc-le-suc
+                    (given p (
+                      given r (
+                        given (std.Nat.le_of_eq (std.Nat.zero-mul K)) (
+                          lin (br k ∷ br l ∷ K ∷ br X ∷ br Y ∷ [ zero * K ])
+                            (((v 0 ⊕ (v 3 ⊕ v 4)) ⊕ (v 5 ⊕ v 2)) ⊕ cn 0)
+                            (((cn 0 ⊕ (v 0 ⊕ v 1 ⊕ v 2)) ⊕ (v 3 ⊕ v 4)) ⊕ v 5) refl)))))
+                  pK))
+              e
+        smaller (suc t) r k l j m m' p e =
+            ih t k l j (letter k m) (left-bound k m) (right-bound l m')
+              (given p (
+                given r (
+                  given (std.Nat.le_of_eq (std.Nat.suc-mul t K)) (
+                    lin (br k ∷ br l ∷ K ∷ br X ∷ br Y ∷ t * K ∷ [ suc t * K ])
+                      ((((v 0 ⊕ v 1) ⊕ (v 3 ⊕ v 4)) ⊕ (v 6 ⊕ v 2)) ⊕ (v 5 ⊕ v 2))
+                      ((((v 5 ⊕ v 2) ⊕ (v 0 ⊕ v 1 ⊕ v 2)) ⊕ (v 3 ⊕ v 4)) ⊕ v 6) refl)))) e
+
+        case-double : ((k l : 𝔅) → k ∈ mods (word X) → l ∈ mods γ → br k + br l + K ≤ br X + br Y)
+            → Goal
+        case-double u =
+            plain (half t) (half t) (half-two t)
+              (λ k l m m' e. (e.0, smaller t hS k l e.0 m m' (u k l m m') e.1))
+              (λ k l m m' e. smaller t hS k l true m m' (u k l m m') e)
+
+        -- X の大きい文字が a だけ、Y の大きい文字が b だけのとき
+        mod _ (a b : 𝔅) (pa : Large a) (oa : Alone a X) (pb : Large b) (ob : Alone b Y) where
+          only-a : (k : 𝔅) → k ∈ mods (word X) → Large k → k ≡ a
+          only-a = alone-only a X oa
+
+          only-b : (l : 𝔅) → l ∈ mods γ → Large l → l ≡ b
+          only-b = go i
+            where
+              go : (i : Bool) (l : 𝔅) → l ∈ mods (word (right Y i)) → Large l → l ≡ b
+              go false l m p = alone-only b Y ob l m p
+              go true _ here p = clash 𝔅.⊤ p small-top
+              go true l (there m) p = alone-only b Y ob l m p
+
+          b-in : b ∈ mods γ
+          b-in = go i
+            where
+              go : (i : Bool) → b ∈ mods (word (right Y i))
+              go false = alone-in b Y ob
+              go true = there (alone-in b Y ob)
+
+          a-in : a ∈ mods (word X)
+          a-in = alone-in a X oa
+
+          -- 大きい組を 1 度導く
+          once : (k l : 𝔅) (j : Bool) → k ∈ mods (word X) → l ∈ mods γ → TBC (cmp k l j)
+              → Tree M (Q + grow t * br l * br k) (word k) (word (right l j))
+          once k l j m m' e =
+              ih t k l j (letter k m) (left-bound k m) (right-bound l m')
+                (le_trans
+                  (add-le-add (le_trans (std.Nat.le_step (le_refl (br k))) (br-word k X m))
+                    (br-in-right l Y i m'))
+                  hS)
+                e
+
+          -- 小さい番号を含む組は安く、(a, b) は big で
+          split : (P : 𝔅 → 𝔅 → Type 0) (k l : 𝔅) → k ∈ mods (word X) → l ∈ mods γ
+              → (Small k ⊎ Small l → P k l)
+              → P a b
+              → P k l
+          split P k l m m' s big = elim (which k) [
+            | inr p ↦ s (inl p)
+            | inl p ↦ elim (which l) [
+              | inr q ↦ s (inr q)
+              | inl q ↦
+                  subst (λ k. P k l) (sym (only-a k m p)) (
+                    subst (λ l. P a l) (sym (only-b l m' q)) big)
+            ]
+          ]
+
+          case-once : ¬ (Lt b a) → Goal
+          case-once u =
+              plain (grow t) 0 (le_refl (grow t))
+                (λ k l m m' e. (e.0, elim (which k) [
+                  | inr p ↦ small-pair (grow t) k l e.0 m m' (inl p) e.1
+                  | inl p ↦ once k l e.0 m m' e.1
+                ]))
+                (λ k l m m' e.
+                  split (λ k l. Lt l k → Tree M (Q + 0 * br l * br k) (word k) (word (right l true)))
+                    k l m m' (λ s e. small-pair 0 k l true m m' s e) (λ e. absurd (u e)) e)
+
+          case-bridge : (c : 𝔅) → c ∈ mods γ → Le c a → Lt b c → Goal
+          case-bridge c m p q =
+              let small-c : Small c = elim (which c) [
+                | inr r ↦ r
+                | inl r ↦ absurd (B-irreflexive b (subst (λ c. Lt b c) (only-b c m r) q))
+              ] in
+              let t0 =
+                bridge a b c small-c (up (left-bound a a-in)) (up (right-bound b b-in))
+                  (up (right-bound c m)) p q in
+              let t1 : Tree M (Q + 0 * br b * br a) (word a) (word (right b true)) =
+                lift M (le-add_right Q (0 * br b * br a)) t0 in
+              plain 0 0 zero-le
+                (λ k l n n' e.
+                  split
+                    (λ k l. Le l k
+                      → (j : Bool) × Tree M (Q + 0 * br l * br k) (word k) (word (right l j)))
+                    k l n n' (λ s e. (e.0, small-pair 0 k l e.0 n n' s e.1)) (λ e. (true, t1)) e)
+                (λ k l n n' e.
+                  split (λ k l. Lt l k → Tree M (Q + 0 * br l * br k) (word k) (word (right l true)))
+                    k l n n' (λ s e. small-pair 0 k l true n n' s e) (λ e. t1) e)
+
+          -- 場合 2:s = ()b
+          abbrev s : 𝔅
+          s = right b true
+
+          abbrev X' : Spf 𝔅
+          X' = ren (swap s) (word X)
+
+          s-bound : Bounded s
+          s-bound = le_trans (br-right b true) (suc-le-suc (right-bound b b-in))
+
+          -- X' の番号は、X の小さい文字か s
+          origin : (k : 𝔅) → k ∈ mods X' → ((k ∈ mods (word X)) × Small k) ⊎ (k ≡ s)
+          origin k m =
+              let o = ren-mods s (word X) k m in
+              elim (which o.0) [
+                | inl p ↦ inr (o.2 ∙ swap-large s o.0 p)
+                | inr p ↦
+                    let e : o.0 ≡ k = sym (o.2 ∙ swap-small s o.0 p) in
+                    inl (subst (λ k. k ∈ mods (word X)) e o.1, subst Small e p)
+              ]
+
+          axiom-s : Tree M Q (word s) (word (right b true))
+          axiom-s = record {
+            der = BC.Id;
+            steps = lin [ Z ] (cn 1) (cn 20 ⊕ 2 ⊛ v 0) refl;
+            under = (fits-word b true (up (right-bound b b-in)),
+              fits-word b true (up (right-bound b b-in)));
+          }
+
+          -- X' と γ の番号の組はどれも安い
+          new-pair : (P : 𝔅 → 𝔅 → Type 0) (k l : 𝔅) → k ∈ mods X' → l ∈ mods γ
+              → ((k l : 𝔅) → Small k ⊎ Small l → Bounded k → Bounded l → P k l)
+              → P s b
+              → P k l
+          new-pair P k l m m' small same = elim (origin k m) [
+            | inl p ↦ small k l (inl p.1) (up (left-bound k p.0)) (up (right-bound l m'))
+            | inr e ↦
+                subst (λ k. P k l) (sym e) (elim (which l) [
+                  | inr q ↦ small s l (inr q) s-bound (up (right-bound l m'))
+                  | inl q ↦ subst (λ l. P s l) (sym (only-b l m' q)) same
+                ])
+          ]
+
+          wide' : width X' γ ≤ M
+          wide' =
+              given (ren-bsize s a X pa oa) (
+                given (std.Nat.le_of_eq (bsize-word X)) (
+                  given (br-right b true) (
+                    given (right-bound b b-in) (
+                      given (std.Nat.le_of_eq (bsize-word (right Y i))) (
+                        given (std.Nat.le_of_eq (bsize-word (right Y i))) (
+                          given (br-right Y i) (
+                            given (br-right Y i) (
+                              given nX (
+                                given nY (
+                                  given nY (
+                                    lin
+                                      (bsize X'
+                                        ∷ bsize γ
+                                        ∷ bsize (word X)
+                                        ∷ br s
+                                        ∷ br X
+                                        ∷ br b
+                                        ∷ n
+                                        ∷ br (right Y i)
+                                        ∷ [ br Y ])
+                                      ((v 0 ⊕ 2 ⊛ v 1 ⊕ cn 1)
+                                        ⊕ (v 2 ⊕ v 3)
+                                        ⊕ (v 4 ⊕ cn 1)
+                                        ⊕ (v 5 ⊕ cn 1)
+                                        ⊕ v 6
+                                        ⊕ (v 7 ⊕ cn 1)
+                                        ⊕ (v 7 ⊕ cn 1)
+                                        ⊕ (v 8 ⊕ cn 1)
+                                        ⊕ (v 8 ⊕ cn 1)
+                                        ⊕ v 6
+                                        ⊕ v 6
+                                        ⊕ v 6)
+                                      ((4 ⊛ v 6 ⊕ cn 10)
+                                        ⊕ v 0
+                                        ⊕ v 2
+                                        ⊕ v 3
+                                        ⊕ v 5
+                                        ⊕ v 1
+                                        ⊕ v 1
+                                        ⊕ v 7
+                                        ⊕ v 7
+                                        ⊕ v 4
+                                        ⊕ v 8
+                                        ⊕ v 8)
+                                      refl)))))))))))
+
+          -- γ の番号は、a との比較と s との比較で区別がつかない
+          keeps : ((c : 𝔅) → c ∈ mods γ → Le c a → Lt b c → ⊥)
+              → (l : 𝔅) → l ∈ mods γ → (k : 𝔅) → k ∈ mods (word X)
+              → (Lt l k → Lt l (swap s k)) × (Le l k → Le l (swap s k))
+          keeps none l m k m' = elim (which k) [
+            | inr p ↦
+                (subst (λ j. Lt l k → Lt l j) (sym (swap-small s k p)) (λ e. e),
+                  subst (λ j. Le l k → Le l j) (sym (swap-small s k p)) (λ e. e))
+            | inl p ↦
+                let e : Lt l k → Lt l s = λ h. new (true, h) p in
+                (subst (λ j. Lt l k → Lt l j) (sym (swap-large s k p)) (λ h. new (lt-to-le k l h) p),
+                  subst (λ j. Le l k → Le l j) (sym (swap-large s k p))
+                    (λ h. lt-to-le s l (new h p)))
+          ]
+            where
+              below-s : Lt b s
+              below-s = BC.Id
+              new : Le l k → Large k → Lt l s
+              new h p =
+                  let h' : Le l a = subst (λ k. Le l k) (only-a k m' p) h in
+                  elim (B-trichotomy b l) [
+                    | inl q ↦ lt-le s b l q (lt-to-le s b below-s)
+                    | inr q ↦ elim q [
+                      | inl r ↦ le-lt s b l (false, r.0) below-s
+                      | inr r ↦ absurd (none l m h' r)
+                    ]
+                  ]
+
+          case-swap : Lt b a → ((c : 𝔅) → c ∈ mods γ → Le c a → Lt b c → ⊥) → Goal
+          case-swap e none =
+              let t1 = once a b true a-in b-in e in
+              let q1 : bsize (word X) + br s ≤ M =
+                given (std.Nat.le_of_eq (bsize-word X)) (
+                  given s-bound (
+                    given nX (
+                      lin (bsize (word X) ∷ br s ∷ br X ∷ [ n ])
+                        ((v 0 ⊕ v 1) ⊕ (v 2 ⊕ cn 1) ⊕ (v 3 ⊕ cn 1) ⊕ v 3)
+                        ((4 ⊛ v 3 ⊕ cn 10) ⊕ v 0 ⊕ v 1 ⊕ v 2) refl))) in
+              let t2 = to-swapped s M (Q + grow t * br b * br a) a X pa oa q1 t1 in
+              let d' : BC X' γ = relabel (swap s) (word X) γ (keeps none) d in
+              let t3 =
+                step-by M Q 0 0 X' γ wide'
+                  (λ k l m m' q e.
+                    new-pair
+                      (λ k l. Le l k
+                        → (j : Bool) × Tree M (Q + 0 * br l * br k) (word k) (word (right l j)))
+                      k l m m' (λ k l u bk bl e. (e.0, free k l e.0 0 (cheap k l e.0 u bk bl e.1)))
+                      (λ e. (true, lift M (le-add_right Q (0 * br b * br s)) axiom-s)) e)
+                  (λ k l m m' q e.
+                    new-pair
+                      (λ k l. Lt l k → Tree M (Q + 0 * br l * br k) (word k) (word (right l true)))
+                      k l m m' (λ k l u bk bl e. free k l true 0 (cheap k l true u bk bl e))
+                      (λ e. lift M (le-add_right Q (0 * br b * br s)) axiom-s) e)
+                  d' in
+              let zero-left : (p q : ℕ) → 0 * p * q ≤ 0 =
+                λ p q. std.Nat.le_of_eq (
+                  ap (λ t. t * q) (std.Nat.zero-mul p) ∙ std.Nat.zero-mul q) in
+              let same-pairs : Q * cnt X' * cnt γ ≤ Q * cnt (word X) * cnt γ =
+                std.Nat.le_of_eq (ap (λ t. Q * t * cnt γ) (ren-cnt s (word X))) in
+              let same-main : 37 * size X' * size γ ≤ 37 * size (word X) * size γ =
+                std.Nat.le_of_eq (ap (λ t. 37 * t * size γ) (ren-size s (word X))) in
+              let inner : grow t * br b * br a ≤ grow t * brs (word X) * brs γ =
+                le_trans (std.Nat.le_of_eq (std.Nat.mul_right_comm (grow t) (br b) (br a)))
+                  (times-both (times-right (grow t) (mods-brs (word X) a a-in))
+                    (mods-brs γ b b-in)) in
+              record {
+                der = BC.Cut t2.der t3.der;
+                steps =
+                  le_trans
+                    (given t2.steps (
+                      given t3.steps (
+                        given same-main (
+                          given same-pairs (
+                            given same-pairs (
+                              given (zero-left (brs X') (brs γ)) (
+                                given (zero-left (brs X') (brs γ)) (
+                                  given inner (
+                                    lin
+                                      (tsize t2.der
+                                        ∷ tsize t3.der
+                                        ∷ cnt (word X)
+                                        ∷ Q
+                                        ∷ grow t * br b * br a
+                                        ∷ 37 * size X' * size γ
+                                        ∷ Q * cnt X' * cnt γ
+                                        ∷ 0 * brs X' * brs γ
+                                        ∷ 37 * size (word X) * size γ
+                                        ∷ Q * cnt (word X) * cnt γ
+                                        ∷ grow t * brs (word X) * brs γ
+                                        ∷ [ 0 * brs (word X) * brs γ ])
+                                      ((v 0 ⊕ v 1 ⊕ cn 1)
+                                        ⊕ (2 ⊛ v 2 ⊕ (v 3 ⊕ v 4))
+                                        ⊕ (v 5 ⊕ ((v 6 ⊕ v 7) ⊕ (v 6 ⊕ v 7)))
+                                        ⊕ v 8
+                                        ⊕ v 9
+                                        ⊕ v 9
+                                        ⊕ cn 0
+                                        ⊕ cn 0
+                                        ⊕ v 10)
+                                      (((2 ⊛ v 2 ⊕ cn 2 ⊕ v 3)
+                                          ⊕ (v 8 ⊕ ((v 9 ⊕ v 10) ⊕ (v 9 ⊕ v 11))))
+                                        ⊕ v 0
+                                        ⊕ v 1
+                                        ⊕ v 5
+                                        ⊕ v 6
+                                        ⊕ v 6
+                                        ⊕ v 7
+                                        ⊕ v 7
+                                        ⊕ v 4)
+                                      refl)))))))))
+                    (total (grow t) 0 (le_refl (grow t)));
+                under =
+                  ((fits-word X false (up nX), fits-word Y i (up nY)), (t2.under, t3.under));
+              }
+
+          case-single : Goal
+          case-single = elim (decidable (word a) (word (right b true))) [
+            | no u ↦ case-once u
+            | yes e ↦ elim (search a b γ) [
+              | inl f ↦ case-bridge f.0 f.1 f.2 f.3
+              | inr none ↦ case-swap e none
+            ]
+          ]
+
+        level-one : Goal
+        level-one = elim (kind X) [
+          | inl f ↦ case-small λ k l m m'. inl (f k m)
+          | inr f ↦ elim f [
+            | inr g ↦ case-double λ k l m m'.
+                given (g.1 k m) (
+                  given (br-in-right l Y i m') (
+                    lin (br k ∷ br l ∷ K ∷ br X ∷ [ br Y ])
+                      (((v 0 ⊕ v 1 ⊕ v 2) ⊕ v 3) ⊕ v 4) (((v 3 ⊕ v 4) ⊕ (v 0 ⊕ v 2)) ⊕ v 1) refl))
+            | inl g ↦ elim (kind Y) [
+              | inl f' ↦ case-small λ k l m m'. inr (small-right i f' l m')
+              | inr f' ↦ elim f' [
+                | inr g' ↦ case-double λ k l m m'.
+                    given (le_trans (std.Nat.le_step (le_refl (br k))) (br-word k X m)) (
+                      given (light-right i g' l m') (
+                        lin (br k ∷ br l ∷ K ∷ br X ∷ [ br Y ])
+                          (((v 0 ⊕ v 1 ⊕ v 2) ⊕ v 3) ⊕ v 4) (((v 3 ⊕ v 4) ⊕ v 0) ⊕ (v 1 ⊕ v 2))
+                          refl))
+                | inl g' ↦ case-single g.0 g'.0 g.1 g.2 g'.1 g'.2
+              ]
+            ]
+          ]
+        ]
+          where
+            small-right : (i : Bool) → ((k : 𝔅) → k ∈ mods (word Y) → Small k)
+                → (l : 𝔅) → l ∈ mods (word (right Y i))
+                → Small l
+            small-right false f l m = f l m
+            small-right true f _ here = small-top
+            small-right true f l (there m) = f l m
+            light-right : (i : Bool)
+                → (K ≤ br Y) × ((k : 𝔅) → k ∈ mods (word Y) → br k + K ≤ br Y)
+                → (l : 𝔅) → l ∈ mods (word (right Y i))
+                → br l + K ≤ br Y
+            light-right false g l m = g.1 l m
+            light-right true g _ here = le_trans (std.Nat.le_of_eq (std.Nat.zero-add K)) g.0
+            light-right true g l (there m) = g.1 l m
+
+    big : (h : ℕ) → Claim h
+    big h t 𝔅.⊤ y i hX nX nY hS d =
+        free 𝔅.⊤ y i (grow t) (cheap 𝔅.⊤ y i (inl small-top) zero-le (std.Nat.le_step nY) d)
+    big h t (𝔅.⟨◌⟩◌ y0 x0) 𝔅.⊤ i hX nX nY hS d =
+        free (𝔅.⟨◌⟩◌ y0 x0) 𝔅.⊤ i (grow t)
+          (cheap (𝔅.⟨◌⟩◌ y0 x0) 𝔅.⊤ i (inr small-top) (std.Nat.le_step nX) zero-le d)
+    big zero t (𝔅.⟨◌⟩◌ y0 x0) (𝔅.⟨◌⟩◌ z0 c0) i hX nX nY hS d = absurd (not-suc-le-zero hX)
+    big (suc h) t (𝔅.⟨◌⟩◌ y0 x0) (𝔅.⟨◌⟩◌ z0 c0) i hX nX nY hS d =
+        level-one h (big h) t y0 x0 z0 c0 i hX nX nY hS d
+
+    -- φ ⊢ ψ 自身。すべての番号の組を big で導く
+    root : (t : ℕ) (φ ψ : Spf 𝔅)
+        → bsize φ + bsize ψ ≤ n
+        → n ≤ t * K + K
+        → BC φ ψ
+        → Tree M
+          (37 * size φ * size ψ
+            + ((Q * cnt φ * cnt ψ + grow t * brs φ * brs ψ)
+              + (Q * cnt φ * cnt ψ + grow t * brs φ * brs ψ)))
+          φ ψ
+    root t φ ψ hn hK d =
+        let get : (k l : 𝔅) (j : Bool) → k ∈ mods φ → l ∈ mods ψ → TBC (cmp k l j)
+            → Tree M (Q + grow t * br l * br k) (word k) (word (right l j)) =
+          λ k l j m m' e.
+            let both : br k + br l ≤ n =
+              given (mods-bsize φ k m) (
+                given (mods-bsize ψ l m') (
+                  given hn (
+                    lin (br k ∷ br l ∷ bsize φ ∷ bsize ψ ∷ [ n ])
+                      (((v 0 ⊕ v 1) ⊕ v 2) ⊕ v 3 ⊕ v 4)
+                      ((v 4 ⊕ (v 0 ⊕ cn 2)) ⊕ (v 1 ⊕ cn 2) ⊕ (v 2 ⊕ v 3)) refl))) in
+            big (br k) t k l j (le_refl (br k)) (le_trans (le-add_right (br k) (br l)) both)
+              (le_trans (le-add_left (br l) (br k)) both) (le_trans both hK) e in
+        step-by M Q (grow t) (grow t) φ ψ
+          (given hn (
+            given hn (
+              lin (bsize φ ∷ bsize ψ ∷ [ n ])
+                ((v 0 ⊕ 2 ⊛ v 1 ⊕ cn 1) ⊕ v 2 ⊕ v 2)
+                (((4 ⊛ v 2 ⊕ cn 10) ⊕ (v 0 ⊕ v 1)) ⊕ (v 0 ⊕ v 1)) refl)))
+          (λ k l m m' q e. (e.0, get k l e.0 m m' e.1)) (λ k l m m' q e. get k l true m m' e) d
+
+-- ------------------------------------------------------------ 定理
+
+grow-pow : (K : ℕ) (pK : 1 ≤ K) (n t : ℕ) → grow K pK n t ≡ 20 * Q K pK n * 2 ^ t
+grow-pow K pK n zero = sym (std.Nat.mul-one (20 * Q K pK n))
+grow-pow K pK n (suc t) =
+    ap₂ (λ s t. s + t) (grow-pow K pK n t) (grow-pow K pK n t)
+    ∙ sym (std.Nat.mul-add (20 * Q K pK n) (2 ^ t) (2 ^ t))
+    ∙ ap (λ s. 20 * Q K pK n * s) (sym (std.Nat.two-pow-succ t))
+
+-- W = 2^K (n + 1)² とすると Q ≤ 290 W
+Q-pow : (K : ℕ) (pK : 1 ≤ K) (n : ℕ) → Q K pK n ≤ 290 * (2 ^ K * (suc n * suc n))
+Q-pow K pK n =
+    let S : ℕ = suc n * suc n in
+    let one : 1 ≤ 2 ^ K * S =
+      times-both (std.Nat.one-le-pow K 2 (suc-le-suc zero-le))
+        (times-both {a = 1} {c = 1} (suc-le-suc zero-le) (suc-le-suc zero-le)) in
+    let z : level K * S ≤ 135 * (2 ^ K * S) =
+      std.Nat.le_of_eq (ap (λ t. t * S) (level-pow K) ∙ std.Nat.mul_assoc 135 (2 ^ K) S) in
+    given (times-right 20 one) (
+      given z (
+        given z (
+          lin (level K * S ∷ [ 2 ^ K * S ]) (((cn 20 ⊕ 2 ⊛ v 0) ⊕ 20 ⊛ v 1) ⊕ 135 ⊛ v 1 ⊕ 135 ⊛ v 1)
+            (((290 ⊛ v 1 ⊕ 20 ⊛ cn 1) ⊕ v 0) ⊕ v 0) refl)))
+
+-- 計算量のノートの Thm 6.20。n = ‖φ‖ + ‖ψ‖ ≤ r² とする。歩数は 17400 · 2^(2r) (n + 1)² ‖φ‖ ‖ψ‖ 以下、
+-- どの式も大きさ 4n + 10 以下で、記号の数は 2 (4n + 10) 倍以下。r = ⌈√n⌉ とすれば 2^O(√n)
+pub subexp : (r : ℕ) (φ ψ : Spf 𝔅)
+    → bsize φ + bsize ψ ≤ r * r
+    → BC φ ψ
+    → (let n = bsize φ + bsize ψ in
+      let s = 17400 * (2 ^ (r + r) * (suc n * suc n)) * (bsize φ * bsize ψ) in
+      (π : BC φ ψ) × (tsize π ≤ s) × All-under (4 * n + 10) π
+      × (tsymbols π ≤ s * ((4 * n + 10) + (4 * n + 10))))
+subexp zero φ ψ h d =
+    absurd (not-suc-le-zero (le_trans (pos-b φ) (le_trans (le-add_right (bsize φ) (bsize ψ)) h)))
+subexp (suc t) φ ψ h d =
+    let K : ℕ = suc t in
+    let pK : 1 ≤ K = suc-le-suc zero-le in
+    let n : ℕ = bsize φ + bsize ψ in
+    let S : ℕ = suc n * suc n in
+    let P : ℕ = bsize φ * bsize ψ in
+    let q : ℕ = Q K pK n in
+    let g : ℕ = grow K pK n t in
+    let tr =
+      root K pK n t φ ψ (le_refl n) (le_trans h (std.Nat.le_of_eq (std.Nat.suc-mul t (suc t)))) d in
+    let size-le : (φ : Spf 𝔅) → size φ ≤ bsize φ =
+      λ φ. le_trans (le-add_right (size φ) (brs φ)) (std.Nat.le_of_eq (parts φ)) in
+    let brs-le : (φ : Spf 𝔅) → brs φ ≤ bsize φ =
+      λ φ. le_trans (le-add_left (brs φ) (size φ)) (std.Nat.le_of_eq (parts φ)) in
+    let triple : (k a b : ℕ) → a ≤ bsize φ → b ≤ bsize ψ → k * a * b ≤ k * P =
+      λ k a b u w.
+        le_trans (std.Nat.le_of_eq (std.Nat.mul_assoc k a b)) (times-right k (times-both u w)) in
+    let main = triple 37 (size φ) (size ψ) (size-le φ) (size-le ψ) in
+    let pairs =
+      triple q (cnt φ) (cnt ψ) (le_trans (cnt-size φ) (size-le φ))
+        (le_trans (cnt-size ψ) (size-le ψ)) in
+    let deep = triple g (brs φ) (brs ψ) (brs-le φ) (brs-le ψ) in
+    let q20 : 20 * P ≤ q * P = times-both (q-big K pK n) (le_refl P) in
+    let g20 : 20 * (q * P) ≤ g * P =
+      le_trans (std.Nat.le_of_eq (sym (std.Nat.mul_assoc 20 q P)))
+        (times-both (grow-big K pK n t) (le_refl P)) in
+    let W : ℕ = 2 ^ K * S in
+    -- 3 g ≤ 60 q 2^t ≤ 17400 W 2^t
+    let g-pow : g ≤ 5800 * (2 ^ (K + K) * S) =
+      le_trans (std.Nat.le_of_eq (grow-pow K pK n t))
+        (le_trans
+          (times-both
+            (le_trans (times-right 20 (Q-pow K pK n))
+              (std.Nat.le_of_eq (sym (std.Nat.mul_assoc 20 290 W))))
+            (std.Nat.pow-le-pow_right {n = 2} (suc-le-suc zero-le) (std.Nat.le_step (le_refl t))))
+          (std.Nat.le_of_eq (
+            std.Nat.mul_assoc (20 * 290) W (2 ^ K)
+            ∙ ap (λ s. 5800 * s)
+              (std.Nat.mul_right_comm (2 ^ K) S (2 ^ K)
+                ∙ ap (λ s. s * S) (sym (std.Nat.pow-add 2 K K)))))) in
+    let bound : ℕ = 2 ^ (K + K) * S in
+    let g-all : g * P ≤ 5800 * (bound * P) =
+      le_trans (times-both g-pow (le_refl P)) (std.Nat.le_of_eq (std.Nat.mul_assoc 5800 bound P)) in
+    let count =
+      le_trans tr.steps
+        (le_trans
+          (given main (
+            given pairs (
+              given pairs (
+                given deep (
+                  given deep (
+                    given (times-right 2 q20) (
+                      given g20 (
+                        given g-all (
+                          given g-all (
+                            given g-all (
+                              lin
+                                (37 * size φ * size ψ
+                                  ∷ q * cnt φ * cnt ψ
+                                  ∷ g * brs φ * brs ψ
+                                  ∷ P
+                                  ∷ q * P
+                                  ∷ g * P
+                                  ∷ [ bound * P ])
+                                ((v 0 ⊕ ((v 1 ⊕ v 2) ⊕ (v 1 ⊕ v 2)))
+                                  ⊕ 37 ⊛ v 3
+                                  ⊕ v 4
+                                  ⊕ v 4
+                                  ⊕ v 5
+                                  ⊕ v 5
+                                  ⊕ 2 ⊛ v 4
+                                  ⊕ v 5
+                                  ⊕ 5800 ⊛ v 6
+                                  ⊕ 5800 ⊛ v 6
+                                  ⊕ 5800 ⊛ v 6)
+                                (17400 ⊛ v 6
+                                  ⊕ v 0
+                                  ⊕ v 1
+                                  ⊕ v 1
+                                  ⊕ v 2
+                                  ⊕ v 2
+                                  ⊕ 2 ⊛ (20 ⊛ v 3)
+                                  ⊕ 20 ⊛ v 4
+                                  ⊕ v 5
+                                  ⊕ v 5
+                                  ⊕ v 5)
+                                refl)))))))))))
+          (std.Nat.le_of_eq (sym (std.Nat.mul_assoc 17400 bound P)))) in
+    (tr.der, count, tr.under,
+      le_trans (tsymbols-bound (4 * n + 10) tr.der tr.under)
+        (times-both count (le_refl ((4 * n + 10) + (4 * n + 10)))))

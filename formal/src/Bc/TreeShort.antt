@@ -15,10 +15,10 @@ from wormlab.Bc.Counting use
     msum-pairs, nest-right, nest-word, no-top, parts, size-left, size-right, width, width-le, width-mods, width-one, width-word,
     word-size
 from wormlab.Bc.Dag use tsymbols
-from wormlab.Bc.Derivation use BC, Main, TBC, Theory
+from wormlab.Bc.Derivation use BC, Le, Lt, Main, TBC, Theory
 from wormlab.Bc.FamilyH use bsize-word
 from wormlab.Bc.Nesting use max-left
-from wormlab.Bc.Short use Sides, Weight, msum, short, tally
+from wormlab.Bc.Short use Sides, Weight, at-root, msum, short, tally
 from wormlab.Bc.Size use Each, Under, br, bsize
 from wormlab.Bc.Syntactic use mods
 from wormlab.Bc.Syntax use cmp, nest, right, word
@@ -106,15 +106,15 @@ unfold-once k a p c q s t c' X Y hk hs ht hc hX hY =
                           refl))))))))))
 
 -- 深さ h の副条件の係数
-abbrev level : ℕ → ℕ
+abbrev pub level : ℕ → ℕ
 level zero = 135
 level (suc h) = level h + level h
 
-level-big : (h : ℕ) → 135 ≤ level h
+pub level-big : (h : ℕ) → 135 ≤ level h
 level-big zero = le_refl 135
 level-big (suc h) = le_trans (level-big h) (le-add_right (level h) (level h))
 
-level-pow : (h : ℕ) → level h ≡ 135 * 2 ^ h
+pub level-pow : (h : ℕ) → level h ≡ 135 * 2 ^ h
 level-pow zero = refl
 level-pow (suc h) =
     ap₂ (λ s t. s + t) (level-pow h) (level-pow h)
@@ -124,7 +124,7 @@ level-pow (suc h) =
 -- ------------------------------------------------------------ 木の導出
 
 -- 副条件の導出も含め、現れる式がすべて ‖·‖ ≤ M
-abbrev Pair-under : ℕ → Spf 𝔅 → Spf 𝔅 → Type 0
+abbrev pub Pair-under : ℕ → Spf 𝔅 → Spf 𝔅 → Type 0
 Pair-under M φ ψ = (bsize φ ≤ M) × (bsize ψ ≤ M)
 
 abbrev pub All-under : (M : ℕ) {φ ψ : Spf 𝔅} → BC φ ψ → Type 0
@@ -149,7 +149,7 @@ two : (B j k s t : ℕ) → s ≤ j * B → t ≤ k * B → s + t ≤ (j + k) * 
 two B j k s t p q = subst (λ u. s + t ≤ u) (sym (std.Nat.add-mul j k B)) (add-le-add p q)
 
 mod _ (M : ℕ) where
-  tsymbols-bound : {φ ψ : Spf 𝔅} (d : BC φ ψ)
+  pub tsymbols-bound : {φ ψ : Spf 𝔅} (d : BC φ ψ)
       → All-under M d
       → tsymbols d ≤ tsize d * (M + M)
   tsymbols-bound BC.Id f = leaf (M + M) _ (add-le-add f.0 f.1)
@@ -178,10 +178,10 @@ mod _ (M : ℕ) where
   abbrev by-size : Weight Derived
   by-size σ s = tsize s.0
 
-  record Tree (n : ℕ) (φ ψ : Spf 𝔅) : Type 0 where
-    der : BC φ ψ
-    steps : tsize der ≤ n
-    under : All-under M der
+  pub record Tree (n : ℕ) (φ ψ : Spf 𝔅) : Type 0 where
+    pub der : BC φ ψ
+    pub steps : tsize der ≤ n
+    pub under : All-under M der
 
   plug : {φ ψ : Spf 𝔅} (d : Main Derived φ ψ)
       → Each (Under M) d
@@ -209,7 +209,48 @@ mod _ (M : ℕ) where
   same-side : (k : 𝔅) → bsize (word k) ≤ M → (s : Derived (cmp k k false)) × (by-size (cmp k k false) s ≤ 1)
   same-side k p = ((BC.Id, (p, p)), le_refl 1)
 
-  -- 主部を 1 段導き、副条件は IH で導く
+  pub lift : {m n : ℕ} {φ ψ : Spf 𝔅} → m ≤ n → Tree m φ ψ → Tree n φ ψ
+  lift p t = record { der = t.der; steps = le_trans t.steps p; under = t.under }
+
+  -- 主部を 1 段導き、副条件は与えられた木で導く。番号の出現の組 (k, l) の費用は、(Mon) が c + Km br l br k、(J) が c + Kj br l br k
+  pub step-by : (c Km Kj : ℕ) (φ ψ : Spf 𝔅)
+      → bsize φ + 2 * bsize ψ + 1 ≤ M
+      → ((k l : 𝔅) → k ∈ mods φ → l ∈ mods ψ → br k + 2 * br l + 6 ≤ M → Le l k
+          → (i : Bool) × Tree (c + Km * br l * br k) (word k) (word (right l i)))
+      → ((k l : 𝔅) → k ∈ mods φ → l ∈ mods ψ → br k + 2 * br l + 6 ≤ M → Lt l k
+          → Tree (c + Kj * br l * br k) (word k) (word (right l true)))
+      → BC φ ψ
+      → Tree
+        (37 * size φ * size ψ
+          + ((c * cnt φ * cnt ψ + Km * brs φ * brs ψ) + (c * cnt φ * cnt ψ + Kj * brs φ * brs ψ)))
+        φ ψ
+  step-by c Km Kj φ ψ r hm hj d =
+      let Pm : 𝔅 → 𝔅 → ℕ = λ k l. c + Km * br l * br k in
+      let Pj : 𝔅 → 𝔅 → ℕ = λ k l. c + Kj * br l * br k in
+      let room : (k l : 𝔅) → k ∈ mods φ → l ∈ mods ψ → br k + 2 * br l + 6 ≤ M =
+        λ k l m n. le_trans (width-mods φ ψ k l m n) r in
+      let sides : Sides Derived by-size φ ψ Pm Pj = record {
+        same = λ k m.
+          same-side k
+            (le_trans (std.Nat.le_of_eq (bsize-word k))
+              (le_trans (std.Nat.le_step (le_refl (suc (br k)))) (le_trans (width-one φ ψ k m) r)));
+        mon = λ k l m n e. let t = hm k l m n (room k l m n) e in (t.0, (t.1.der, t.1.under), t.1.steps);
+        jj = λ k l m n e. let t = hj k l m n (room k l m n) e in ((t.der, t.under), t.steps);
+      } in
+      let s = short φ ψ sides M r (at-root φ ψ d) in
+      let p = plug s.tree s.fits in
+      record {
+        der = p.0;
+        steps =
+          le_trans (std.Nat.le_of_eq p.1) (
+            le_trans s.count (
+              add-le-add (le_refl (37 * size φ * size ψ))
+                (le_trans
+                  (msum-add (λ l. msum (λ k. Pm k l) φ) (λ l. msum (λ k. Pj k l) φ) ψ)
+                  (add-le-add (msum-pairs c Km φ ψ) (msum-pairs c Kj φ ψ)))));
+        under = p.2;
+      }
+
   tree-step : (K : ℕ) (φ ψ : Spf 𝔅)
       → bsize φ + 2 * bsize ψ + 1 ≤ M
       → ((k l : 𝔅) (i : Bool) → k ∈ mods φ → l ∈ mods ψ → br k + 2 * br l + 6 ≤ M
@@ -217,43 +258,14 @@ mod _ (M : ℕ) where
       → BC φ ψ
       → Tree (37 * size φ * size ψ + 2 * (4 * cnt φ * cnt ψ + K * brs φ * brs ψ)) φ ψ
   tree-step K φ ψ r ih d =
-      let P : 𝔅 → 𝔅 → ℕ = λ k l. 4 + K * br l * br k in
-      let room : (k l : 𝔅) → k ∈ mods φ → l ∈ mods ψ → br k + 2 * br l + 6 ≤ M =
-        λ k l m n. le_trans (width-mods φ ψ k l m n) r in
-      let sides : Sides Derived by-size φ ψ P P = record {
-        same = λ k m.
-          same-side k
-            (le_trans (std.Nat.le_of_eq (bsize-word k))
-              (le_trans (std.Nat.le_step (le_refl (suc (br k)))) (le_trans (width-one φ ψ k m) r)));
-        mon = λ k l m n e. let t = ih k l e.0 m n (room k l m n) e.1 in (e.0, (t.der, t.under), t.steps);
-        jj = λ k l m n e. let t = ih k l true m n (room k l m n) e in ((t.der, t.under), t.steps);
-      } in
-      let s = short φ ψ sides M r d in
-      let p = plug s.tree s.fits in
-      let sum : msum (λ l. msum (λ k. P k l) φ) ψ ≤ 4 * cnt φ * cnt ψ + K * brs φ * brs ψ =
-        msum-pairs 4 K φ ψ in
-      record {
-        der = p.0;
-        steps =
-          le_trans (std.Nat.le_of_eq p.1) (
-            le_trans s.count (
-              add-le-add (le_refl (37 * size φ * size ψ)) (
-                le_trans
-                  (msum-add (λ l. msum (λ k. P k l) φ) (λ l. msum (λ k. P k l) φ) ψ)
-                  (given sum (
-                    given sum (
-                      lin
-                        (msum (λ l. msum (λ k. P k l) φ) ψ
-                          ∷ [ 4 * cnt φ * cnt ψ + K * brs φ * brs ψ ])
-                        (v 0 ⊕ v 0 ⊕ v 1 ⊕ v 1) (2 ⊛ v 1 ⊕ v 0 ⊕ v 0) refl))))));
-        under = p.2;
-      }
-
-  lift : {m n : ℕ} {φ ψ : Spf 𝔅} → m ≤ n → Tree m φ ψ → Tree n φ ψ
-  lift p t = record { der = t.der; steps = le_trans t.steps p; under = t.under }
+      lift
+        (add-le-add (le_refl (37 * size φ * size ψ))
+          (std.Nat.le_of_eq (sym (std.Nat.two-mul (4 * cnt φ * cnt ψ + K * brs φ * brs ψ)))))
+        (step-by 4 K K φ ψ r (λ k l m n q e. (e.0, ih k l e.0 m n q e.1))
+          (λ k l m n q e. ih k l true m n q e) d)
 
   -- 語の比較。深さ h についての再帰
-  words : (h : ℕ) (x y : 𝔅) (i : Bool)
+  pub words : (h : ℕ) (x y : 𝔅) (i : Bool)
       → (nest x ≤ h) ⊎ (nest y ≤ h)
       → br x + 2 * br y + 6 ≤ M
       → TBC (cmp x y i)

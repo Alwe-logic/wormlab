@@ -1,0 +1,81 @@
+-- 番号の付け替え。計算量のノートの Thm 6.20 の証明の場合 2 で使う。
+--   relabel :φ の番号 k を m k に替えても、ψ の番号 l との比較 l ◁ k、l ⊴ k が保たれるなら、φ ⊢ ψ から φ[m] ⊢ ψ が出る
+-- φ の木の点を番号だけ替えて写し、ψ の真を移す(ノートでは「証人がそのまま証人になる」)。
+from std.List use [], ◌∷◌
+from std.Path use refl, subst, ◌≡◌
+from wormlab.Bc.Derivation use BC, Le, Lt
+from wormlab.Bc.Short use Good, at, at-root, edge-mods, frame, from-root, val
+from wormlab.Bc.Syntactic use mods
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Rc.Bound use Ext, Ext1, Fac, World, here, left, right, step, stop
+from wormlab.Rc.Kripke use Forces
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Wc.Basic use in-left, in-right
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+mod _ (m : 𝔅 → 𝔅) where
+  abbrev pub ren : Spf 𝔅 → Spf 𝔅
+  ren ⊤ = ⊤
+  ren (atom p) = atom p
+  ren (a ⋏ b) = ren a ⋏ ren b
+  ren (⟨ k ⟩ a) = ⟨ m k ⟩ ren a
+
+  abbrev ren-w : World 𝔅 → World 𝔅
+  ren-w [] = []
+  ren-w (e ∷ x) = (m e.0, ren e.1) ∷ ren-w x
+
+  ren-fac : {θ a : Spf 𝔅} → Fac θ a → Fac (ren θ) (ren a)
+  ren-fac here = here
+  ren-fac (left f) = left (ren-fac f)
+  ren-fac (right f) = right (ren-fac f)
+
+  mod _ (φ : Spf 𝔅) where
+    at-ren : (x : World 𝔅) → ren (at φ x) ≡ at (ren φ) (ren-w x)
+    at-ren [] = refl
+    at-ren (e ∷ x) = refl
+
+    good-ren : (x : World 𝔅) → Good φ x → Good (ren φ) (ren-w x)
+    good-ren [] g = tt
+    good-ren (e ∷ x) g =
+        (subst (λ a. Fac (⟨ m e.0 ⟩ ren e.1) a) (at-ren x) (ren-fac g.0), good-ren x g.1)
+
+    mod _ {P P' : 𝔅 → Type 0} (h : (k : 𝔅) → k ∈ mods φ → P k → P' (m k)) where
+      ext-ren : {a x : World 𝔅} → Ext P a x → Good φ x → Ext P' (ren-w a) (ren-w x)
+      ext-ren stop g = stop
+      ext-ren (step {x} {k} {c} p e) g =
+          step (h k (edge-mods φ (k, c) x g) p) (ext-ren e g.1)
+
+      ext1-ren : {a : World 𝔅} (x : World 𝔅) → Ext1 P a x → Good φ x → Ext1 P' (ren-w a) (ren-w x)
+      ext1-ren [] e g = e
+      ext1-ren (u ∷ x) e g = (h u.0 (edge-mods φ u x g) e.0, ext-ren e.1 g.1)
+
+    -- l ◁ k、l ⊴ k を保つ
+    abbrev pub Keeps : 𝔅 → Type 0
+    Keeps l =
+        (k : 𝔅) → k ∈ mods φ → (Lt l k → Lt l (m k)) × (Le l k → Le l (m k))
+
+    forces-ren : (χ : Spf 𝔅)
+        → ((l : 𝔅) → l ∈ mods χ → Keeps l)
+        → (x : World 𝔅) → Good φ x
+        → Forces (frame φ) (val φ) x χ
+        → Forces (frame (ren φ)) (val (ren φ)) (ren-w x) χ
+    forces-ren ⊤ h x g s = tt
+    forces-ren (atom p) h x g s = subst (λ a. Fac (atom p) a) (at-ren x) (ren-fac s)
+    forces-ren (a ⋏ b) h x g s =
+        (forces-ren a (λ l n. h l (in-left (mods b) n)) x g s.0,
+          forces-ren b (λ l n. h l (in-right (mods a) n)) x g s.1)
+    forces-ren (⟨ l ⟩ χ) h x g s =
+        let y : World 𝔅 = s.0 in
+        let gy : Good φ y = s.1.0 in
+        let q = s.1.1 in
+        (ren-w y,
+          (good-ren y gy,
+            (ren-w q.0, ext-ren (λ k n. (h l here k n).0) q.1 g,
+              ext1-ren (λ k n. (h l here k n).1) y q.2 gy)),
+          forces-ren χ (λ j n. h j (there n)) y gy s.2)
+
+    pub relabel : (ψ : Spf 𝔅)
+        → ((l : 𝔅) → l ∈ mods ψ → Keeps l)
+        → BC φ ψ
+        → BC (ren φ) ψ
+    relabel ψ h d = from-root (ren φ) ψ (forces-ren ψ h [] tt (at-root φ ψ d))
