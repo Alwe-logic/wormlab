@@ -1,4 +1,4 @@
--- 閉包モデル M_T(φ):式 φ の木の上の最小の T-フレーム。論文 Prop 5.2 の、語の連言の場合を含む形。
+-- 閉包モデル M_T(φ):式 φ の木の上の最小の T-フレーム。論文 Prop 5.4 の、語の連言の場合を含む形。
 -- φ は連言・変数・⟨a⟩ を自由に入れ子にした式でよい。φ が語なら道、語の連言なら根から出る何本かの道になる。
 -- 点は Rc.Tree の Node φ(根と、φ の中の ⟨a⟩ の出現)。
 from std.Bool use Bool, true
@@ -159,7 +159,7 @@ hom F G V U f h g (atom p) x s = g x p s
 hom F G V U f h g (a ⋏ b) x s = (hom F G V U f h g a x s.0, hom F G V U f h g b x s.1)
 hom F G V U f h g (⟨ l ⟩ c) x s = (f s.0, h l x s.0 s.1, hom F G V U f h g c s.0 s.2)
 
--- 論文 Prop 5.2 の一般形:φ ⊢ ψ がすべての T-フレームで妥当 ⟺ M_T(φ) の根で ψ が真
+-- 論文 Prop 5.4 の一般形:φ ⊢ ψ がすべての T-フレームで妥当 ⟺ M_T(φ) の根で ψ が真
 pub spec : (T : Theory) (φ ψ : Spf 𝔅)
     → Forces (closure T φ) (least T φ) root ψ ↔ ((F : Frame 𝔅) → IsT T F → Validates F φ ψ)
 spec T φ ψ =

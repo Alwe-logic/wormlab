@@ -1,4 +1,4 @@
--- 論文 Thm 3.6 (i) ⇔ (ii) を強めたもの(論文にはない)。
+-- 論文 Thm 3.8 (i) ⇔ (ii) を強めたもの(論文にはない)。
 -- φ ⊢ ψ の導出の副条件は、「左が φ の番号、右が ψ の番号」の比較と、φ の番号 k の k ⊢ k だけでよい。
 from std.Bool use Bool, false
 from std.Logic use inl, inr, ◌↔◌, ◌⊎◌

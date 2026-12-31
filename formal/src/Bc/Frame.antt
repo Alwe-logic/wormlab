@@ -1,4 +1,4 @@
--- BC-フレーム・T-フレーム・Ψ(仕様)。論文 Def 2.4・2.5。フレーム・Forces・Validates は Rc.Kripke のもの(番号は括弧語)。
+-- BC-フレーム・T-フレーム・Ψ(仕様)。論文 Def 2.8・2.9。フレーム・Forces・Validates は Rc.Kripke のもの(番号は括弧語)。
 from std.Bool use Bool, true
 from wormlab.Bc.Derivation use Le, Lt, Theory
 from wormlab.Bc.Syntax use Cmp, cmp, right, word

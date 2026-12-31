@@ -1,4 +1,4 @@
--- BC の導出の検査器。枠は Cert、ここにあるのは 1 行の検査とその正しさだけ。規則は論文 Def 2.2。
+-- BC の導出の検査器。枠は Cert、ここにあるのは 1 行の検査とその正しさだけ。規則は論文 Def 2.3。
 -- Mon・Trans・J の副条件は、語 a, b と形 i を行に書き、導出は行の番号で引く:
 --   i = false なら a ⊢ b、i = true なら a ⊢ ()b(Bc.Syntax の right b i)
 from std.Bool use Bool, false, false≢true, true, ◌&&◌

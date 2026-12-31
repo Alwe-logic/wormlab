@@ -1,4 +1,4 @@
--- 入れ子の深さ N と順序。論文 Prop 4.1(μ_n ⊬ ()μ_n)と Prop 4.2(深さと ◁・⊴)。
+-- 入れ子の深さ N と順序。論文 Prop 4.2(μ_n ⊬ ()μ_n)と Prop 4.3(深さと ◁・⊴)。
 from std.Bool use false
 from std.Logic use inl, inr, ◌⊎◌
 from std.Nat use
@@ -95,7 +95,7 @@ mod _ (D : Direct) where
   two-bc : (m : 𝔅) → IsBC (two m)
   two-bc m = record { b1 = two-b1 m; b2 = two-b2 m; b3 = two-b3 m }
 
-  -- 論文 Prop 4.1:μ_n ⊬ ()μ_n
+  -- 論文 Prop 4.2:μ_n ⊬ ()μ_n
   pub mu-irrefl : (n : ℕ) → ¬ (Lt (μ n) (μ n))
   mu-irrefl zero d = go (D.sound (word ⊤) (word (⟨ ⊤ ⟩ ⊤)) d F c V tt tt)
     where
@@ -137,7 +137,7 @@ mod _ (D : Direct) where
       go f g (inr p) = D.le-trans (⟨ x ⟩ c) c (μ (suc n)) (g p)
           (D.lt-to-le (⟨ x ⟩ c) c (D.prefix-lt x ⊤ c))
 
-  -- 論文 Prop 4.2
+  -- 論文 Prop 4.3
   pub nest-lt : (c d : 𝔅) → nest c < nest d → Lt c d
   nest-lt c d h = D.lt-le d (μ (nest d)) c (below-mu (nest d) c h) (mu-below (nest d) d (le_refl (nest d)))
 

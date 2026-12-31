@@ -1,5 +1,5 @@
 -- WC の短い証明(二次の上界):a ⊢ b が WC(= RC)で成り立てば、10 (|a| + 1) |b| + 1 歩以下の木の導出がある。
--- 出典:claude/complexity-note.tex の定理 C の、導出の大きさの部分(Theorem 5.7)。Bound の三次の上界を強めたもの。
+-- 出典:claude/complexity-note.tex の定理 C の、導出の大きさの部分(Theorem 5.13)。Bound の三次の上界を強めたもの。
 --   prove x y  :x ⊢ y の導出。10 (|a| + 1) |y| − 1 歩以下(y ≠ ⊤)、1 歩(y = ⊤)
 --   lt w v t   :v t ⊢ k w の導出(k は w, v の文字)。5 (2 |w| + 1)(|a| + 1) + 5 |v| 歩以下
 -- t は比較に使わない末尾。末尾を持ち運ぶので、末尾を切り落とす歩数が要らない。

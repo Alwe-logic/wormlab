@@ -1,4 +1,4 @@
--- Bracket Calculus の導出(仕様)。論文 Def 2.2 = [FDHR22, Def 27](arXiv:2008.13445)。
+-- Bracket Calculus の導出(仕様)。論文 Def 2.3 = [FDHR22, Def 27](arXiv:2008.13445)。
 -- 規則の名前は論文に合わせた。wormlab の bc.rs では Mon = R3a、Trans = R3b、J = R4。
 from std.Bool use Bool, true
 from wormlab.Bc.Syntax use Cmp, cmp, right, word

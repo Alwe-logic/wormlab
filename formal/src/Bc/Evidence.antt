@@ -249,7 +249,7 @@ mod _ (S : System) (goal : 𝔅 → 𝔅 → S.Jud) where
         go (inr (inr q)) l = absurd (O.linear.irrefl (O.cls x)
           (O.linear.trans (O.cls x) (O.cls y) (O.cls x) l ((good e h cs p y x v u).0 q)))
 
-    -- 表に載る番号だけの式 φ, ψ の導出は、番号を順位に直した RC の導出になる(論文 Prop 6.5 lem:cons)
+    -- 表に載る番号だけの式 φ, ψ の導出は、番号を順位に直した RC の導出になる(論文 Prop 6.6 lem:cons)
     pub ranked : (e : List S.Jud) → Ok S.Der e → (cs : List Class) → table? cs e ≡ true
         → (φ ψ : Spf 𝔅) → covers cs φ ≡ true → covers cs ψ ≡ true
         → Der O.lt (rename O.cls φ) (rename O.cls ψ) → rename (rank cs) φ ⊢ rename (rank cs) ψ

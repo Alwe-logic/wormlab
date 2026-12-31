@@ -1,4 +1,4 @@
--- 真偽値の strict weak order を「比較不能」で割ると線形順序になる。論文 Prop 6.8・Def 6.9 の「類の順序」に使う道具で、BC には依らない。
+-- 真偽値の strict weak order を「比較不能」で割ると線形順序になる。論文 Prop 6.9・Def 6.10 の「類の順序」に使う道具で、BC には依らない。
 --   Λ = X / Inc、[x] < [y] :⟺ less x y ≡ true。真偽値は集合なので、順序は商にそのまま持ち上がる。
 --   effective:[x] ≡ [y] ⟺ x と y は比較不能。選択公理も排中律も使わない。
 from std.Bool use Bool, Bool-set, false, true, true≢false

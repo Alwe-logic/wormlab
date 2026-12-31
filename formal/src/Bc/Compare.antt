@@ -330,7 +330,7 @@ normal-equal a =
     in-bc (normal a) a mid
       (at-limit n (normal a) a (normal-bnd n a) (bnd-nest a) mid (to-class n a))
 
--- 同値な語は入れ子の深さが等しい(論文 Prop 4.2)
+-- 同値な語は入れ子の深さが等しい(論文 Prop 4.3)
 same-nest : (a b : 𝔅) → Equal a b → nest a ≡ nest b
 same-nest a b e = elim (nat-tri (nest a) (nest b)) [
   | inl h ↦ absurd (((B-incomparable a b).1 e).1 (nest-lt D a b h))

@@ -1,4 +1,4 @@
--- 括弧語の訳 a^τ(論文 Def 6.7)を worm として見る。文字の写像 f : 𝔅 → Λ を 1 つ固定するたびに訳が決まる。
+-- 括弧語の訳 a^τ(論文 Def 6.8)を worm として見る。文字の写像 f : 𝔅 → Λ を 1 つ固定するたびに訳が決まる。
 from std.List use [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, subst₂, ◌≡◌
@@ -26,7 +26,7 @@ spf-letters f 𝔅.⊤ = refl
 spf-letters f (𝔅.⟨◌⟩◌ x c) = ap (λ (t : Spf _). ⟨ f x ⟩ t) (spf-letters f c)
 
 mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (lin : IsLinear lt) (f : 𝔅 → Λ) where
-  -- 論文 Fact 6.3・6.4 を、訳した形で
+  -- 論文 Fact 6.4・6.5 を、訳した形で
   pub tr-irrefl : (a : 𝔅) (n : Λ) → ¬ (Der lt (tr f a) (⟨ n ⟩ tr f a))
   tr-irrefl a n =
       subst (λ (t : Spf Λ). ¬ (Der lt t (⟨ n ⟩ t))) (spf-letters f a) (irreflexive lin (letters f a) n)

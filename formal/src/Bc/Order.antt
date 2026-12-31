@@ -1,4 +1,4 @@
--- 論文 §6.2 の順序 Λ の性質(Cor 6.10 (★) と最小元)をまとめたもの。これを満たす構成は Bc.Lambda(論文 Def 6.7・6.9)。
+-- 論文 §6.2 の順序 Λ の性質(Cor 6.11 (★) と最小元)をまとめたもの。これを満たす構成は Bc.Lambda(論文 Def 6.8・6.10)。
 from std.Logic use ◌↔◌
 from std.Path use ◌≡◌
 from wormlab.Bc.Syntax use word

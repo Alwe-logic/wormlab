@@ -114,7 +114,7 @@ mod _ (F : Frame 𝔅) where
     reach-out (⟨ ⟨ y ⟩ d ⟩ c) f x s = absurd f
 
 mod _ (D : Direct) where
-  -- 論文 Lemma 4.3:深さ D 未満の左辺をもつ T の元がみな T_BC に入るなら、BC-フレームの切り詰めは T-フレーム
+  -- 論文 Lemma 4.5:深さ D 未満の左辺をもつ T の元がみな T_BC に入るなら、BC-フレームの切り詰めは T-フレーム
   pub trunc-isT : (T : Theory) (k : ℕ) (F : Frame 𝔅) → IsBC F
       → ((σ : Cmp) → T σ → nest σ.src < k → TBC σ) → IsT T (truncate k F)
   trunc-isT T k F bc h = record {
@@ -185,7 +185,7 @@ mod _ (D : Direct) where
       b3 ⊤ b x y z l p q = absurd (no-nest ⊤ b (le-nest D ⊤ (⟨ ⊤ ⟩ b) (false, l)))
       b3 (⟨ u ⟩ c) b x y z l p q = absurd p
 
-  -- 深さ 1 以下では、T_BC の元は T によらずすべてのフレームで妥当。Thm 4.4 (iii) の n = 1 の場合
+  -- 深さ 1 以下では、T_BC の元は T によらずすべてのフレームで妥当。Thm 4.6 (iii) の n = 1 の場合
   pub shallow : (σ : Cmp) → nest σ.src ≤ suc zero → TBC σ
       → (F : Frame 𝔅) → Validates F (word σ.src) (word (right σ.tgt σ.strict))
   shallow σ h d F V x s = reach-out F V b (flat b (le_trans (right-nest σ d) h)) x
@@ -194,7 +194,7 @@ mod _ (D : Direct) where
       b : 𝔅
       b = right σ.tgt σ.strict
 
-  -- 論文 Thm 4.4 (i):T_BC は Ψ の最小の前不動点
+  -- 論文 Thm 4.6 (i):T_BC は Ψ の最小の前不動点
   pub lfp : (T : Theory) → ((σ : Cmp) → Ψ T σ → T σ) → (σ : Cmp) → TBC σ → T σ
   lfp T h σ d = h σ (D.rel-sound T (word σ.src) (word (right σ.tgt σ.strict)) (go d))
     where
@@ -211,11 +211,11 @@ mod _ (D : Direct) where
       go (BC.Trans {a} {b} i e s) = Main.Trans i (go e) (side a b i (go s))
       go (BC.J {a} {b} s) = Main.J (side a b true (go s))
 
-  -- 論文 Thm 4.4 (ii):Ψ(T_BC) = T_BC
+  -- 論文 Thm 4.6 (ii):Ψ(T_BC) = T_BC
   pub fixed : (σ : Cmp) → Ψ TBC σ ↔ TBC σ
   fixed σ = (down TBC σ (λ τ t p. t), λ d. D.rel-sound TBC (word σ.src) (word (right σ.tgt σ.strict)) (to-main d))
 
-  -- 論文 Thm 4.5(余帰納法の原理):T ⊆ Ψ(T) なら T ⊆ T_BC
+  -- 論文 Thm 4.7(余帰納法の原理):T ⊆ Ψ(T) なら T ⊆ T_BC
   pub unique : (T : Theory) → ((σ : Cmp) → T σ → Ψ T σ) → (σ : Cmp) → T σ → TBC σ
   unique T h σ t = go (suc (nest σ.src)) σ (le_refl (suc (nest σ.src))) t
     where
@@ -223,7 +223,7 @@ mod _ (D : Direct) where
       go zero σ p t = absurd (not-suc-le-zero p)
       go (suc n) σ p t = down T σ (λ τ s q. go n τ (le_trans q (le_of_suc-le-suc p)) s) (h σ t)
 
-  -- 論文 Thm 4.5:T_BC は Ψ のただ 1 つの不動点
+  -- 論文 Thm 4.7:T_BC は Ψ のただ 1 つの不動点
   pub only : (T : Theory) → ((σ : Cmp) → T σ ↔ Ψ T σ) → (σ : Cmp) → T σ ↔ TBC σ
   only T h σ = (unique T (λ τ. (h τ).0) σ, lfp T (λ τ. (h τ).1) σ)
 
@@ -239,7 +239,7 @@ mod _ (D : Direct) where
   grow T (suc n) σ p d = (Ψ₀-spec (iter (suc n) T) σ).1 (up (iter (suc n) T) σ
       (λ c e i m k s. grow T n (cmp c e i) (le_of_suc-le-suc (le_trans (letter-nest σ d c m) p)) s) d)
 
-  -- 論文 Thm 4.4 (iii)
+  -- 論文 Thm 4.6 (iii)
   pub stage : (n : ℕ) → zero < n → (σ : Cmp) → nest σ.src ≤ n → nest σ.tgt ≤ n → TBC σ → iter n Empty σ
   stage zero z σ p q d = absurd (not-suc-le-zero z)
   stage (suc n) z σ p q d = grow Empty n σ p d
@@ -249,12 +249,12 @@ mod _ (D : Direct) where
   iter-sound (suc n) σ t =
       down (iter n Empty) σ (λ τ s q. iter-sound n τ s) ((Ψ₀-spec (iter n Empty) σ).0 t)
 
-  -- 論文 Thm 4.4 (iv):T_BC = ⋃ Ψ^n(∅)
+  -- 論文 Thm 4.6 (iv):T_BC = ⋃ Ψ^n(∅)
   pub union : (σ : Cmp) → TBC σ ↔ ((n : ℕ) × iter n Empty σ)
   union σ = (λ d. (suc (nest σ.src), grow Empty (nest σ.src) σ (le-suc (nest σ.src)) d),
       λ t. iter-sound t.0 σ t.1)
 
-  -- 論文 Thm 4.6(収束)
+  -- 論文 Thm 4.8(収束)
   pub converge : (T : Theory) (n : ℕ) (σ : Cmp) → nest σ.src < n → iter n T σ ↔ TBC σ
   converge T zero σ p = absurd (not-suc-le-zero p)
   converge T (suc n) σ p = (sink T (suc n) σ p, grow T n σ (le_of_suc-le p))
@@ -263,13 +263,13 @@ mod _ (D : Direct) where
   iter-all zero σ d = tt
   iter-all (suc n) σ d = (Ψ₀-spec (iter n All) σ).1 (up (iter n All) σ (λ c e i m k s. iter-all n (cmp c e i) s) d)
 
-  -- 論文 Thm 4.6:T_BC = ⋂ Ψ^n(すべて)
+  -- 論文 Thm 4.8:T_BC = ⋂ Ψ^n(すべて)
   pub intersection : (σ : Cmp) → TBC σ ↔ ((n : ℕ) → iter n All σ)
   intersection σ = (λ d n. iter-all n σ d,
       λ h. sink All (suc (nest σ.src)) σ (le_refl (suc (nest σ.src))) (h (suc (nest σ.src))))
 
--- 論文 Remark 4.7(段数の評価は最良):N(μ_m) = m で、(μ_m, μ_m, 狭義) は Ψ^m(すべて) に残る。
--- mu-irrefl により T_BC には入らないので、Thm 4.6 の条件 N(a) < n は N(a) ≤ n に弱められない
+-- 論文 Prop 4.9 (i)(段数の評価は最良):N(μ_m) = m で、(μ_m, μ_m, 狭義) は Ψ^m(すべて) に残る。
+-- mu-irrefl により T_BC には入らないので、Thm 4.8 の条件 N(a) < n は N(a) ≤ n に弱められない
 pub nest-mu : (n : ℕ) → nest (μ n) ≡ n
 nest-mu zero = refl
 nest-mu (suc n) = ap suc (nest-mu n)

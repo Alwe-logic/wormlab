@@ -1,4 +1,4 @@
--- BC と RC_Λ の同値、BC の番号の線形性。論文 §6.3(Thm 6.11・Lemma 6.12・Theorem B)。
+-- BC と RC_Λ の同値、BC の番号の線形性。論文 §6.3(Thm 6.13・Lemma 6.15・Theorem B)。
 -- 前半は任意の O : WordOrder で、最後の節は O := order(Bc.Lambda)で述べる。
 -- 論文は (⇐) で、𝔅 の上の T_RC-フレームから Λ の上のフレームを R_[a] := R_a で作る。単調性 m < n ⇒ R_n ⊆ R_m に、
 -- 番号 m の代表の語が要る。WordOrder は [·] の全射性を含まず、商でも「代表がある」だけで選べない。ここでは降ろさずに、Rc.Transport と同じ作り方をする:
@@ -59,7 +59,7 @@ mod _ (O : WordOrder) where
   leq-lt l m n (inl p) h = subst (λ k. O.lt k n) (sym p) h
   leq-lt l m n (inr q) h = O.linear.trans l m n q h
 
-  -- 副条件の読み替え:a^τ ⊢ b^τ か a^τ ⊢ ⟨0⟩b^τ なら [b] ≤ [a]。論文 Thm 6.11 (⇒) の要
+  -- 副条件の読み替え:a^τ ⊢ b^τ か a^τ ⊢ ⟨0⟩b^τ なら [b] ≤ [a]。論文 Thm 6.13 (⇒) の要
   pub side : (a b : 𝔅) (i : Bool) → TRC (cmp a b i) → Leq (O.cls b) (O.cls a)
   side a b true d = inr ((O.star a b).1 d)
   side a b false d = go (O.linear.tri (O.cls b) (O.cls a))
@@ -79,7 +79,7 @@ mod _ (O : WordOrder) where
   leq-mono m n α (inl p) = subst (λ k. Der O.lt (⟨ k ⟩ α) (⟨ m ⟩ α)) p Der.Id
   leq-mono m n α (inr h) = Der.Mono h
 
-  -- 論文 Thm 6.11 (⇒)
+  -- 論文 Thm 6.13 (⇒)
   pub to-rc : (φ ψ : Spf 𝔅) → BC φ ψ → Der O.lt (τ φ) (τ ψ)
   to-rc _ _ BC.Id = Der.Id
   to-rc _ _ BC.Top = Der.Top
@@ -95,7 +95,7 @@ mod _ (O : WordOrder) where
         (Der.Cut Der.Four (Der.Nec (to-rc φ ψ d)))
   to-rc _ _ (BC.J {a} {b} s) = Der.J ((O.star a b).1 (to-rc (word a) (word (right b true)) s))
 
-  -- 論文 Lemma 6.12 の形を変えたもの:T_RC-フレームでは、RC_Λ で導けるシーケントが(番号が 𝔅 のまま)妥当
+  -- 論文 Lemma 6.15 の形を変えたもの:T_RC-フレームでは、RC_Λ で導けるシーケントが(番号が 𝔅 のまま)妥当
   mod _ (F : Frame 𝔅) (t : IsT TRC F) (V : Valuation F) (φ ψ : Spf 𝔅) where
     abbrev T : F.World → Spf 𝔅 → Type 0
     T x β = Forces F V x β
@@ -186,7 +186,7 @@ mod _ (O : WordOrder)
   pub trc-to-tbc : (σ : Cmp) → TRC O σ → TBC σ
   trc-to-tbc = unique (TRC O) (rc-post O)
 
-  -- 論文 Thm 6.11 (⇐)
+  -- 論文 Thm 6.13 (⇐)
   pub from-rc : (φ ψ : Spf 𝔅) → Der O.lt (τ O φ) (τ O ψ) → BC φ ψ
   from-rc φ ψ d =
       let k : Canon φ ψ = canon φ ψ in
@@ -194,7 +194,7 @@ mod _ (O : WordOrder)
         (validates-rc O k.frame (isT-anti trc-to-tbc k.frame (bc-to-tbc k.frame k.isBC)) φ ψ d
           k.val k.root k.forces)))
 
-  -- 論文 Thm 6.11
+  -- 論文 Thm 6.13
   pub bc-iff-rc : (φ ψ : Spf 𝔅) → BC φ ψ ↔ Der O.lt (τ O φ) (τ O ψ)
   bc-iff-rc φ ψ = (to-rc O φ ψ, from-rc φ ψ)
 
