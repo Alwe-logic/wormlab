@@ -1,0 +1,236 @@
+-- 変数のない式は、どれも worm と同値。[FD, Cor 3.18](arXiv:1605.08867)。文字は式に現れる番号だけ。
+-- 要は 2 つの worm の連言:いちばん小さい文字 n で w = h t(h の文字は n より大きく、t は空か n で始まる)と分けると、
+-- 頭どうしの連言は長さの帰納法で worm になり、尾どうしは比べて大きいほうだけ残せばよい。
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use suc, zero, ℕ
+from std.Path use subst, sym
+from wormlab.Order use IsLinear
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Rc.Transport use Occurs
+from wormlab.Wc.Basic use Above, Over, in-left, in-right, in-split, prefix, refl⊢, suffix
+from wormlab.Wc.Compare use
+    Short, Split, Tail, body, compare, least, none, parts, short-head, short-left, short-self,
+    split
+from wormlab.Wc.Derivation use A1, A2, Cut, Nec, WDer
+from wormlab.Wc.Syntax use Worm, spf, there, ◌∈◌
+from wormlab.Wc.ToRc use to-rc
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  -- a ∧ b と同値な worm
+  pub record Meet (a b : Worm Λ) : Type 0 where
+    pub word : Worm Λ
+    pub left : WDer lt word a
+    pub right : WDer lt word b
+    pub from-both : Der lt (spf a ⋏ spf b) (spf word)
+    pub letters : (x : Λ) → x ∈ word → (x ∈ a) ⊎ (x ∈ b)
+
+  -- 尾どうしの連言。結果も n についての尾
+  record Meet-tail (n : Λ) (s t : Worm Λ) : Type 0 where
+    word : Worm Λ
+    tail : Tail n word
+    left : WDer lt word s
+    right : WDer lt word t
+    from-both : Der lt (spf s ⋏ spf t) (spf word)
+    letters : (x : Λ) → x ∈ word → (x ∈ s) ⊎ (x ∈ t)
+
+  tails : (n : Λ) (s t : Worm Λ)
+      → Tail n s
+      → Tail n t
+      → Above lt n s
+      → Above lt n t
+      → Meet-tail n s t
+  tails n _ t none kt az at = record {
+    word = t;
+    tail = kt;
+    left = A1;
+    right = refl⊢ t;
+    from-both = Der.∧E2;
+    letters = λ x m. inr m;
+  }
+  tails n s _ ks none az at = record {
+    word = s;
+    tail = ks;
+    left = refl⊢ s;
+    right = A1;
+    from-both = Der.∧E1;
+    letters = λ x m. inl m;
+  }
+  tails n _ _ (body c) (body d) az at =
+      elim (compare L n c d (λ x m. az x (there m)) (λ x m. at x (there m))) [
+        | inl p ↦ record {
+          word = n ∷ d;
+          tail = body d;
+          left = Cut (Nec p) A2;
+          right = refl⊢ (n ∷ d);
+          from-both = Der.∧E2;
+          letters = λ x m. inr m;
+        }
+        | inr (inl e) ↦ record {
+          word = n ∷ d;
+          tail = body d;
+          left = Nec e.0;
+          right = refl⊢ (n ∷ d);
+          from-both = Der.∧E2;
+          letters = λ x m. inr m;
+        }
+        | inr (inr p) ↦ record {
+          word = n ∷ c;
+          tail = body c;
+          left = refl⊢ (n ∷ c);
+          right = Cut (Nec p) A2;
+          from-both = Der.∧E1;
+          letters = λ x m. inl m;
+        }
+      ]
+
+  to-tail : (n : Λ) (h t : Worm Λ) → Over lt n h → Tail n t → WDer lt (h ++ t) t
+  to-tail n h _ o none = A1
+  to-tail n h _ o (body c) = suffix h c λ x m. inl (o x m)
+
+  -- 頭と尾をつなぐ
+  glue : (n : Λ) (h s k t : Worm Λ)
+      → Over lt n h
+      → Over lt n k
+      → Tail n s
+      → Tail n t
+      → Meet h k
+      → Meet-tail n s t
+      → Meet (h ++ s) (k ++ t)
+  glue n h s k t oh ok ks kt m r = record {
+    word = m.word ++ r.word;
+    left =
+      wormlab.Wc.Compare.join L h oh ks (Cut (prefix m.word r.word) m.left)
+        (Cut (to-tail n m.word r.word over r.tail) r.left);
+    right =
+      wormlab.Wc.Compare.join L k ok kt (Cut (prefix m.word r.word) m.right)
+        (Cut (to-tail n m.word r.word over r.tail) r.right);
+    from-both =
+      Der.Cut
+        (Der.∧I
+          (Der.Cut
+            (Der.∧I (Der.Cut Der.∧E1 (to-rc (prefix h s))) (Der.Cut Der.∧E2 (to-rc (prefix k t))))
+            m.from-both)
+          (Der.Cut
+            (Der.∧I (Der.Cut Der.∧E1 (to-rc (to-tail n h s oh ks)))
+              (Der.Cut Der.∧E2 (to-rc (to-tail n k t ok kt))))
+            r.from-both))
+        (put r.word r.tail);
+    letters = λ x p. elim (in-split m.word p) [
+      | inl q ↦ elim (m.letters x q) [ inl u ↦ inl (in-left s u) | inr u ↦ inr (in-left t u) ]
+      | inr q ↦ elim (r.letters x q) [ inl u ↦ inl (in-right h u) | inr u ↦ inr (in-right k u) ]
+    ];
+  }
+    where
+      over : Over lt n m.word
+      over x p = elim (m.letters x p) [ inl u ↦ oh x u | inr u ↦ ok x u ]
+
+      put : (w : Worm Λ) → Tail n w → Der lt (spf m.word ⋏ spf w) (spf (m.word ++ w))
+      put _ none =
+          subst (λ z. Der lt (spf m.word ⋏ ⊤) (spf z)) (sym (std.List.append-nil m.word)) Der.∧E1
+      put _ (body c) = wormlab.Wc.ToRc.join m.word n c over
+
+  meet-short : (i j : ℕ) (a b : Worm Λ) → Short i a → Short j b → Meet a b
+  meet-short i j [] b s t = record {
+    word = b;
+    left = A1;
+    right = refl⊢ b;
+    from-both = Der.∧E2;
+    letters = λ x m. inr m;
+  }
+  meet-short i j (x ∷ a) [] s t = record {
+    word = x ∷ a;
+    left = refl⊢ (x ∷ a);
+    right = A1;
+    from-both = Der.∧E1;
+    letters = λ y m. inl m;
+  }
+  meet-short zero j (x ∷ a) (y ∷ b) s t = elim s [ ]
+  meet-short (suc i) zero (x ∷ a) (y ∷ b) s t = elim t [ ]
+  meet-short (suc i) (suc j) (x ∷ a) (y ∷ b) s t =
+      let r = least L x (a ++ (y ∷ b)) in
+      let aw : Above lt r.0 (x ∷ a) = λ z m. r.2 z (in-left (y ∷ b) m) in
+      let av : Above lt r.0 (y ∷ b) = λ z m. r.2 z (in-right (x ∷ a) m) in
+      step r.0 aw av (in-split (x ∷ a) r.1) s t (λ c d p q. meet-short i (suc j) c d p q)
+        (λ c d p q. meet-short (suc i) j c d p q) (split L r.0 (x ∷ a) aw)
+        (split L r.0 (y ∷ b) av)
+    where
+      step : {w v : Worm Λ} (n : Λ)
+          → Above lt n w
+          → Above lt n v
+          → (n ∈ w) ⊎ (n ∈ v)
+          → Short (suc i) w
+          → Short (suc j) v
+          → ((a b : Worm Λ) → Short i a → Short (suc j) b → Meet a b)
+          → ((a b : Worm Λ) → Short (suc i) a → Short j b → Meet a b)
+          → Split lt n w
+          → Split lt n v
+          → Meet w v
+      step n aw av m sw sv ri rj (parts h s oh ks) (parts k t ok kt) =
+          glue n h s k t oh ok ks kt (heads ks kt m sw sv)
+            (tails n s t ks kt (λ x q. aw x (in-right h q)) (λ x q. av x (in-right k q)))
+        where
+          heads : {s t : Worm Λ}
+              → Tail n s
+              → Tail n t
+              → (n ∈ h ++ s) ⊎ (n ∈ k ++ t)
+              → Short (suc i) (h ++ s)
+              → Short (suc j) (k ++ t)
+              → Meet h k
+          heads (body b) l m sw sv = ri h k (short-head h sw) (short-left k sv)
+          heads none (body b) m sw sv = rj h k (short-left h sw) (short-head k sv)
+          heads none none m sw sv = absurd (
+              L.irrefl n (elim m [
+                | inl p ↦ elim (in-split h p) [ inl q ↦ oh n q | inr q ↦ elim q [ ] ]
+                | inr p ↦ elim (in-split k p) [ inl q ↦ ok n q | inr q ↦ elim q [ ] ]
+              ]))
+
+  pub meet : (a b : Worm Λ) → Meet a b
+  meet a b = let s = short-self a in let t = short-self b in meet-short s.0 t.0 a b s.1 t.1
+
+-- 変数のない式
+abbrev pub Closed : {Λ : Type 0} → Spf Λ → Type 0
+Closed ⊤ = Unit {0}
+Closed (atom p) = ⊥
+Closed (a ⋏ b) = Closed a × Closed b
+Closed (⟨ n ⟩ a) = Closed a
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  pub record Normal (φ : Spf Λ) : Type 0 where
+    pub word : Worm Λ
+    pub to : Der lt φ (spf word)
+    pub back : Der lt (spf word) φ
+    pub letters : (x : Λ) → x ∈ word → Occurs x φ
+
+  pub worm-of : (φ : Spf Λ) → Closed φ → Normal φ
+  worm-of ⊤ c = record {
+    word = [];
+    to = Der.Id;
+    back = Der.Id;
+    letters = λ x m. elim m [ ];
+  }
+  worm-of (atom p) c = absurd c
+  worm-of (a ⋏ b) c =
+      let p = worm-of a c.0 in
+      let q = worm-of b c.1 in
+      let m = meet L p.word q.word in
+      record {
+        word = m.word;
+        to = Der.Cut (Der.∧I (Der.Cut Der.∧E1 p.to) (Der.Cut Der.∧E2 q.to)) m.from-both;
+        back = Der.∧I (Der.Cut (to-rc m.left) p.back) (Der.Cut (to-rc m.right) q.back);
+        letters = λ x k. elim (m.letters x k) [
+          | inl u ↦ Occurs.left (p.letters x u)
+          | inr u ↦ Occurs.right (q.letters x u)
+        ];
+      }
+  worm-of (⟨ n ⟩ a) c =
+      let p = worm-of a c in
+      record {
+        word = n ∷ p.word;
+        to = Der.Nec p.to;
+        back = Der.Nec p.back;
+        letters =
+          wormlab.Wc.Basic.each (λ x. Occurs x (⟨ n ⟩ a)) Occurs.here
+            (λ x k. Occurs.under (p.letters x k));
+      }

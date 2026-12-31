@@ -10,6 +10,8 @@ pub mod Tree
 pub mod Complete
 pub mod Decide
 pub mod Transport
+pub mod Worms
+pub mod Dag
 pub mod Size
 pub mod Bound
 pub mod Horn

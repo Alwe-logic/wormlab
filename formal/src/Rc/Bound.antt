@@ -42,17 +42,17 @@ conj (a ⋏ b) = suc (conj a + conj b)
 conj (⟨ k ⟩ a) = 1
 
 -- 因子 θ を含む ∧ の数
-abbrev gap : {Λ : Type 0} {θ a : Spf Λ} → Fac θ a → ℕ
+abbrev pub gap : {Λ : Type 0} {θ a : Spf Λ} → Fac θ a → ℕ
 gap here = zero
 gap (left f) = suc (gap f)
 gap (right f) = suc (gap f)
 
-gap-size : {Λ : Type 0} {θ a : Spf Λ} (f : Fac θ a) → size θ + gap f ≤ size a
+pub gap-size : {Λ : Type 0} {θ a : Spf Λ} (f : Fac θ a) → size θ + gap f ≤ size a
 gap-size here = le_refl _
 gap-size (left {a} {b} f) = suc-le-suc (le_trans (gap-size f) (le-add_right (size a) (size b)))
 gap-size (right {a} {b} f) = suc-le-suc (le_trans (gap-size f) (le-add_left (size b) (size a)))
 
-fac-size : {Λ : Type 0} {θ a : Spf Λ} → Fac θ a → size θ ≤ size a
+pub fac-size : {Λ : Type 0} {θ a : Spf Λ} → Fac θ a → size θ ≤ size a
 fac-size here = le_refl _
 fac-size (left {a} {b} p) = le_step (le_trans (fac-size p) (le-add_right (size a) (size b)))
 fac-size (right {a} {b} p) = le_step (le_trans (fac-size p) (le-add_left (size b) (size a)))
@@ -70,19 +70,19 @@ pub data Ext {Λ : Type 0} (P : Λ → Type 0) : World Λ → World Λ → Type 
   stop : {x : World Λ} → Ext P x x
   step : {a x : World Λ} {k : Λ} {c : Spf Λ} → P k → Ext P a x → Ext P a ((k, c) ∷ x)
 
-ext-map : {Λ : Type 0} {P P' : Λ → Type 0}
+pub ext-map : {Λ : Type 0} {P P' : Λ → Type 0}
     → ((k : Λ) → P k → P' k)
     → {a x : World Λ} → Ext P a x
     → Ext P' a x
 ext-map h stop = stop
 ext-map h (step {k} p e) = step (h k p) (ext-map h e)
 
-ext-comp : {Λ : Type 0} {P : Λ → Type 0} {a b x : World Λ} → Ext P a b → Ext P b x → Ext P a x
+pub ext-comp : {Λ : Type 0} {P : Λ → Type 0} {a b x : World Λ} → Ext P a b → Ext P b x → Ext P a x
 ext-comp e stop = e
 ext-comp e (step p f) = step p (ext-comp e f)
 
 -- 同じ点の祖先どうしは比べられる
-ext-split : {Λ : Type 0} {P P' : Λ → Type 0} {a b x : World Λ}
+pub ext-split : {Λ : Type 0} {P P' : Λ → Type 0} {a b x : World Λ}
     → Ext P a x
     → Ext P' b x
     → Ext P a b ⊎ Ext P' b a
@@ -95,21 +95,21 @@ abbrev pub Ext1 : {Λ : Type 0} → (Λ → Type 0) → World Λ → World Λ �
 Ext1 P a [] = ⊥
 Ext1 P a (e ∷ x) = P e.0 × Ext P a x
 
-ext1-comp : {Λ : Type 0} {P : Λ → Type 0} {a b : World Λ} (x : World Λ)
+pub ext1-comp : {Λ : Type 0} {P : Λ → Type 0} {a b : World Λ} (x : World Λ)
     → Ext P a b
     → Ext1 P b x
     → Ext1 P a x
 ext1-comp [] e f = f
 ext1-comp (u ∷ x) e f = (f.0, ext-comp e f.1)
 
-ext1-map : {Λ : Type 0} {P P' : Λ → Type 0}
+pub ext1-map : {Λ : Type 0} {P P' : Λ → Type 0}
     → ((k : Λ) → P k → P' k)
     → {a : World Λ} (x : World Λ) → Ext1 P a x
     → Ext1 P' a x
 ext1-map h [] f = f
 ext1-map h (u ∷ x) f = (h u.0 f.0, ext-map h f.1)
 
-ext1-ext : {Λ : Type 0} {P : Λ → Type 0} {a : World Λ} (x : World Λ) → Ext1 P a x → Ext P a x
+pub ext1-ext : {Λ : Type 0} {P : Λ → Type 0} {a : World Λ} (x : World Λ) → Ext1 P a x → Ext P a x
 ext1-ext [] f = absurd f
 ext1-ext (u ∷ x) f = step f.0 f.1
 

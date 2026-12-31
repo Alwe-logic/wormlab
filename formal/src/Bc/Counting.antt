@@ -1,0 +1,293 @@
+-- BC の導出の大きさの計算(Bc.TreeShort と Bc.Shared で使う)。
+-- brs φ は番号の括弧の対の数の和、cnt φ は番号の個数。‖φ‖ = |φ| + brs φ、語 x では cnt + brs = br x。
+from std.Bool use Bool, false, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    add-le-add, le-add_left, le-add_right, le_refl, le_trans, suc, suc-le-suc, zero-le,
+    ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from wormlab.Bc.Basic use empty, empty-bc, sound
+from wormlab.Bc.Derivation use BC
+from wormlab.Bc.FamilyH use bsize-word
+from wormlab.Bc.Nesting use max-left, nest-letter, occ-letter
+from wormlab.Bc.Short use msum
+from wormlab.Bc.Size use br, bsize
+from wormlab.Bc.Syntactic use mods, mods-occ
+from wormlab.Bc.Syntax use nest, right, word
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Lin use cn, given, lin, times-right, v, ◌⊕◌, ◌⊛◌
+from wormlab.Rc.Size use size
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Wc.Basic use in-left, in-right, in-split
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+-- ------------------------------------------------------------ 番号の和
+
+-- 番号の括弧の対の数の和と、番号の個数。‖φ‖ = |φ| + brs φ
+abbrev pub brs : Spf 𝔅 → ℕ
+brs = msum br
+
+abbrev pub cnt : Spf 𝔅 → ℕ
+cnt = msum (λ k. 1)
+
+pub parts : (φ : Spf 𝔅) → size φ + brs φ ≡ bsize φ
+parts ⊤ = refl
+parts (atom p) = refl
+parts (a ⋏ b) =
+    std.Nat.le_antisymm
+      (given (std.Nat.le_of_eq (parts a)) (
+        given (std.Nat.le_of_eq (parts b)) (
+          lin (size a ∷ size b ∷ brs a ∷ brs b ∷ bsize a ∷ [ bsize b ])
+            ((v 0 ⊕ v 1 ⊕ cn 1) ⊕ (v 2 ⊕ v 3) ⊕ v 4 ⊕ v 5)
+            ((v 4 ⊕ v 5 ⊕ cn 1) ⊕ (v 0 ⊕ v 2) ⊕ (v 1 ⊕ v 3)) refl)))
+      (given (std.Nat.le_of_eq (sym (parts a))) (
+        given (std.Nat.le_of_eq (sym (parts b))) (
+          lin (size a ∷ size b ∷ brs a ∷ brs b ∷ bsize a ∷ [ bsize b ])
+            ((v 4 ⊕ v 5 ⊕ cn 1) ⊕ (v 0 ⊕ v 2) ⊕ (v 1 ⊕ v 3))
+            ((v 0 ⊕ v 1 ⊕ cn 1) ⊕ (v 2 ⊕ v 3) ⊕ v 4 ⊕ v 5) refl)))
+parts (⟨ k ⟩ a) =
+    std.Nat.le_antisymm
+      (given (std.Nat.le_of_eq (parts a)) (
+        lin (size a ∷ br k ∷ brs a ∷ [ bsize a ]) ((v 0 ⊕ cn 1) ⊕ (v 1 ⊕ v 2) ⊕ v 3)
+          (((v 1 ⊕ cn 1) ⊕ v 3) ⊕ (v 0 ⊕ v 2)) refl))
+      (given (std.Nat.le_of_eq (sym (parts a))) (
+        lin (size a ∷ br k ∷ brs a ∷ [ bsize a ]) (((v 1 ⊕ cn 1) ⊕ v 3) ⊕ (v 0 ⊕ v 2))
+          ((v 0 ⊕ cn 1) ⊕ (v 1 ⊕ v 2) ⊕ v 3) refl))
+
+pub cnt-size : (φ : Spf 𝔅) → cnt φ ≤ size φ
+cnt-size ⊤ = zero-le
+cnt-size (atom p) = zero-le
+cnt-size (a ⋏ b) = std.Nat.le_step (add-le-add (cnt-size a) (cnt-size b))
+cnt-size (⟨ k ⟩ a) =
+    given (cnt-size a) (lin [ cnt a, size a ] ((cn 1 ⊕ v 0) ⊕ v 1) ((v 1 ⊕ cn 1) ⊕ v 0) refl)
+
+pub msum-add : (f g : 𝔅 → ℕ) (a : Spf 𝔅) → msum (λ k. f k + g k) a ≤ msum f a + msum g a
+msum-add f g ⊤ = zero-le
+msum-add f g (atom p) = zero-le
+msum-add f g (a ⋏ b) =
+    given (msum-add f g a) (
+      given (msum-add f g b) (
+        lin
+          (msum f a
+            ∷ msum f b
+            ∷ msum g a
+            ∷ msum g b
+            ∷ msum (λ k. f k + g k) a
+            ∷ [ msum (λ k. f k + g k) b ])
+          (((v 4 ⊕ v 5) ⊕ (v 0 ⊕ v 2)) ⊕ (v 1 ⊕ v 3)) (((v 0 ⊕ v 1) ⊕ (v 2 ⊕ v 3)) ⊕ v 4 ⊕ v 5)
+          refl))
+msum-add f g (⟨ k ⟩ a) =
+    given (msum-add f g a)
+      (lin (f k ∷ g k ∷ msum f a ∷ msum g a ∷ [ msum (λ k. f k + g k) a ])
+        (((v 0 ⊕ v 1) ⊕ v 4) ⊕ (v 2 ⊕ v 3)) (((v 0 ⊕ v 2) ⊕ (v 1 ⊕ v 3)) ⊕ v 4) refl)
+
+-- 項ごとの上界
+pub msum-mono : (f g : 𝔅 → ℕ) (φ : Spf 𝔅)
+    → ((k : 𝔅) → k ∈ mods φ → f k ≤ g k)
+    → msum f φ ≤ msum g φ
+msum-mono f g ⊤ h = zero-le
+msum-mono f g (atom p) h = zero-le
+msum-mono f g (a ⋏ b) h =
+    add-le-add (msum-mono f g a λ k m. h k (in-left (mods b) m))
+      (msum-mono f g b λ k m. h k (in-right (mods a) m))
+msum-mono f g (⟨ k ⟩ a) h = add-le-add (h k here) (msum-mono f g a λ l m. h l (there m))
+
+-- Σ (c + K br k) = c cnt + K brs
+pub msum-linear : (c K : ℕ) (φ : Spf 𝔅) → msum (λ k. c + K * br k) φ ≤ c * cnt φ + K * brs φ
+msum-linear c K ⊤ = zero-le
+msum-linear c K (atom p) = zero-le
+msum-linear c K (a ⋏ b) =
+    given (msum-linear c K a) (
+      given (msum-linear c K b) (
+        given (std.Nat.le_of_eq (sym (std.Nat.mul-add c (cnt a) (cnt b)))) (
+          given (std.Nat.le_of_eq (sym (std.Nat.mul-add K (brs a) (brs b)))) (
+            lin
+              (msum (λ k. c + K * br k) a
+                ∷ msum (λ k. c + K * br k) b
+                ∷ c * cnt a
+                ∷ c * cnt b
+                ∷ K * brs a
+                ∷ K * brs b
+                ∷ c * (cnt a + cnt b)
+                ∷ [ K * (brs a + brs b) ])
+              ((v 0 ⊕ v 1) ⊕ (v 2 ⊕ v 4) ⊕ (v 3 ⊕ v 5) ⊕ v 6 ⊕ v 7)
+              ((v 6 ⊕ v 7) ⊕ v 0 ⊕ v 1 ⊕ (v 2 ⊕ v 3) ⊕ (v 4 ⊕ v 5)) refl))))
+msum-linear c K (⟨ k ⟩ a) =
+    given (msum-linear c K a) (
+      given (std.Nat.le_of_eq (sym (std.Nat.mul-add c 1 (cnt a)))) (
+        given (std.Nat.le_of_eq (sym (std.Nat.mul-add K (br k) (brs a)))) (
+          lin
+            (msum (λ k. c + K * br k) a
+              ∷ c * cnt a
+              ∷ K * br k
+              ∷ K * brs a
+              ∷ c
+              ∷ c * (1 + cnt a)
+              ∷ [ K * (br k + brs a) ])
+            (((v 4 ⊕ v 2) ⊕ v 0) ⊕ (v 1 ⊕ v 3) ⊕ v 5 ⊕ v 6)
+            ((v 5 ⊕ v 6) ⊕ v 0 ⊕ ((cn 0 ⊕ v 4) ⊕ v 1) ⊕ (v 2 ⊕ v 3)) refl)))
+
+-- Σ_l Σ_k (c + K br l br k) ≤ c cnt φ cnt ψ + K brs φ brs ψ
+pub msum-pairs : (c K : ℕ) (φ ψ : Spf 𝔅)
+    → msum (λ l. msum (λ k. c + K * br l * br k) φ) ψ
+      ≤ c * cnt φ * cnt ψ + K * brs φ * brs ψ
+msum-pairs c K φ ψ =
+    le_trans
+      (msum-mono (λ l. msum (λ k. c + K * br l * br k) φ) (λ l. c * cnt φ + K * brs φ * br l) ψ
+        λ l m. le_trans (msum-linear c (K * br l) φ)
+          (add-le-add (le_refl (c * cnt φ)) (std.Nat.le_of_eq (std.Nat.mul_right_comm K (br l) (brs φ)))))
+      (msum-linear (c * cnt φ) (K * brs φ) ψ)
+
+-- ------------------------------------------------------------ 語
+
+pub len-word : (x : 𝔅) → suc (cnt (word x)) ≡ size (word x)
+len-word 𝔅.⊤ = refl
+len-word (𝔅.⟨◌⟩◌ y c) = ap suc (std.Nat.add_comm 1 (cnt (word c)) ∙ len-word c)
+
+pub word-size : (x : 𝔅) → cnt (word x) + brs (word x) ≡ br x
+word-size x =
+    let e : suc (cnt (word x) + brs (word x)) ≡ suc (br x) =
+      sym (std.Nat.suc-add (cnt (word x)) (brs (word x))) ∙ ap (λ t. t + brs (word x)) (len-word x)
+      ∙ parts (word x) ∙ bsize-word x in
+    std.Nat.suc_inj e
+
+-- ⊤ ⊢ (y)c は導けない
+pub no-top : (y c : 𝔅) → BC ⊤ (word (𝔅.⟨◌⟩◌ y c)) → ⊥
+no-top y c d =
+    (sound _ _ d (empty (Unit {0})) (empty-bc Unit) (λ x p. Unit) tt tt).1
+
+-- ------------------------------------------------------------ 計算
+
+pub cross : (a b c d : ℕ) → (a * b) * (c * d) ≡ (a * c) * (b * d)
+cross a b c d =
+    std.Nat.mul_assoc a b (c * d)
+    ∙ ap (λ t. a * t)
+      (sym (std.Nat.mul_assoc b c d) ∙ ap (λ t. t * d) (std.Nat.mul_comm b c)
+        ∙ std.Nat.mul_assoc c b d)
+    ∙ sym (std.Nat.mul_assoc a c (b * d))
+
+-- (a + p)(c + q) ≥ ac + pq
+pub corners : (a p c q : ℕ) → a * c + p * q ≤ (a + p) * (c + q)
+corners a p c q =
+    le_trans
+      (add-le-add (times-right a (le-add_right c q)) (times-right p (le-add_left q c)))
+      (std.Nat.le_of_eq (sym (std.Nat.add-mul a p (c + q))))
+
+-- ------------------------------------------------------------ 番号とその語
+
+pub pos-b : (a : Spf 𝔅) → 1 ≤ bsize a
+pos-b ⊤ = le_refl 1
+pos-b (atom p) = le_refl 1
+pos-b (a ⋏ b) = suc-le-suc zero-le
+pos-b (⟨ k ⟩ a) = le_trans (pos-b a) (le-add_left (bsize a) (suc (br k)))
+
+pub mods-bsize : (φ : Spf 𝔅) (k : 𝔅) → k ∈ mods φ → br k + 2 ≤ bsize φ
+mods-bsize ⊤ k m = elim m [ ]
+mods-bsize (atom p) k m = elim m [ ]
+mods-bsize (a ⋏ b) k m = elim (in-split (mods a) m) [
+  | inl n ↦ le_trans (mods-bsize a k n) (std.Nat.le_step (le-add_right (bsize a) (bsize b)))
+  | inr n ↦ le_trans (mods-bsize b k n) (std.Nat.le_step (le-add_left (bsize b) (bsize a)))
+]
+mods-bsize (⟨ l ⟩ a) _ here = add-le-add (le_refl (suc (br l))) (pos-b a)
+mods-bsize (⟨ l ⟩ a) k (there m) =
+    le_trans (mods-bsize a k m) (le-add_left (bsize a) (suc (br l)))
+
+-- 語 x の文字の深さは x の深さより小さい
+pub nest-word : (k x : 𝔅) → k ∈ mods (word x) → suc (nest k) ≤ nest x
+nest-word k x m = nest-letter k x (occ-letter k x (mods-occ (word x) m))
+
+pub nest-right : (l z c : 𝔅) (i : Bool)
+    → l ∈ mods (word (right (𝔅.⟨◌⟩◌ z c) i))
+    → suc (nest l) ≤ nest (𝔅.⟨◌⟩◌ z c)
+nest-right l z c false m = nest-word l (𝔅.⟨◌⟩◌ z c) m
+nest-right _ z c true here = le_trans (suc-le-suc zero-le) (max-left (suc (nest z)) (nest c))
+nest-right l z c true (there m) = nest-word l (𝔅.⟨◌⟩◌ z c) m
+
+-- 空でない語の大きさを、文字の数 cnt と、文字の中の括弧の数 brs で
+pub size-left : (y c : 𝔅)
+    → size (word (𝔅.⟨◌⟩◌ y c)) ≤ 2 * cnt (word (𝔅.⟨◌⟩◌ y c))
+size-left y c =
+    given (std.Nat.le_of_eq (sym (len-word c))) (
+      lin (size (word c) ∷ [ cnt (word c) ]) ((v 0 ⊕ cn 1) ⊕ (v 1 ⊕ cn 1)) (2 ⊛ (cn 1 ⊕ v 1) ⊕ v 0)
+        refl)
+
+pub size-right : (z c : 𝔅) (i : Bool)
+    → size (word (right (𝔅.⟨◌⟩◌ z c) i)) ≤ 3 * cnt (word (𝔅.⟨◌⟩◌ z c))
+size-right z c false =
+    given (std.Nat.le_of_eq (sym (len-word c))) (
+      lin (size (word c) ∷ [ cnt (word c) ]) ((v 0 ⊕ cn 1) ⊕ (v 1 ⊕ cn 1)) (3 ⊛ (cn 1 ⊕ v 1) ⊕ v 0)
+        refl)
+size-right z c true =
+    given (std.Nat.le_of_eq (sym (len-word c))) (
+      lin (size (word c) ∷ [ cnt (word c) ]) ((v 0 ⊕ cn 1 ⊕ cn 1) ⊕ (v 1 ⊕ cn 1))
+        (3 ⊛ (cn 1 ⊕ v 1) ⊕ v 0) refl)
+
+pub cnt-right : (z c : 𝔅) (i : Bool)
+    → cnt (word (right (𝔅.⟨◌⟩◌ z c) i)) ≤ 2 * cnt (word (𝔅.⟨◌⟩◌ z c))
+cnt-right z c false = lin [ cnt (word c) ] (cn 1 ⊕ v 0) (2 ⊛ (cn 1 ⊕ v 0)) refl
+cnt-right z c true = lin [ cnt (word c) ] (cn 1 ⊕ (cn 1 ⊕ v 0)) (2 ⊛ (cn 1 ⊕ v 0)) refl
+
+pub brs-right : (y : 𝔅) (i : Bool) → cnt (word y) + brs (word (right y i)) ≤ br y
+brs-right y false = std.Nat.le_of_eq (word-size y)
+brs-right y true =
+    le_trans (lin [ cnt (word y), brs (word y) ] (v 0 ⊕ (cn 0 ⊕ v 1)) (v 0 ⊕ v 1) refl)
+      (std.Nat.le_of_eq (word-size y))
+
+pub br-right : (y : 𝔅) (i : Bool) → br (right y i) ≤ br y + 1
+br-right y false = le-add_right (br y) 1
+br-right y true = lin [ br y ] (cn 0 ⊕ v 0 ⊕ cn 1) (v 0 ⊕ cn 1) refl
+
+-- 式の大きさの上界 M = ‖φ‖ + 2‖ψ‖ + 1 と、1 歩の記号の数 2M ≤ 4n
+abbrev pub width : Spf 𝔅 → Spf 𝔅 → ℕ
+width φ ψ = bsize φ + 2 * bsize ψ + 1
+
+pub width-le : (φ ψ : Spf 𝔅) → width φ ψ + width φ ψ ≤ 4 * (bsize φ + bsize ψ)
+width-le φ ψ =
+    given (pos-b φ) (
+      given (pos-b φ) (
+        lin [ bsize φ, bsize ψ ] ((v 0 ⊕ 2 ⊛ v 1 ⊕ cn 1) ⊕ (v 0 ⊕ 2 ⊛ v 1 ⊕ cn 1) ⊕ v 0 ⊕ v 0)
+          (4 ⊛ (v 0 ⊕ v 1) ⊕ cn 1 ⊕ cn 1) refl))
+
+-- 副条件のシーケント a ⊢ b、a ⊢ ()b の幅
+pub width-word : (a b : 𝔅) (i : Bool)
+    → width (word a) (word (right b i)) ≤ br a + 2 * br b + 6
+width-word a b i =
+    given (std.Nat.le_of_eq (bsize-word a)) (
+      given (std.Nat.le_of_eq (bsize-word (right b i))) (
+        given (std.Nat.le_of_eq (bsize-word (right b i))) (
+          given (br-right b i) (
+            given (br-right b i) (
+              lin
+                (br a ∷ br b ∷ bsize (word a) ∷ bsize (word (right b i)) ∷ [ br (right b i) ])
+                ((v 2 ⊕ 2 ⊛ v 3 ⊕ cn 1)
+                  ⊕ (v 0 ⊕ cn 1)
+                  ⊕ (v 4 ⊕ cn 1)
+                  ⊕ (v 4 ⊕ cn 1)
+                  ⊕ (v 1 ⊕ cn 1)
+                  ⊕ (v 1 ⊕ cn 1))
+                ((v 0 ⊕ 2 ⊛ v 1 ⊕ cn 6) ⊕ v 2 ⊕ v 3 ⊕ v 3 ⊕ v 4 ⊕ v 4) refl)))))
+
+-- 番号の組の副条件の幅は、親のシーケントの幅以下
+pub width-mods : (φ ψ : Spf 𝔅) (k l : 𝔅)
+    → k ∈ mods φ
+    → l ∈ mods ψ
+    → br k + 2 * br l + 6 ≤ width φ ψ
+width-mods φ ψ k l m n =
+    given (mods-bsize φ k m) (
+      given (mods-bsize ψ l n) (
+        given (mods-bsize ψ l n) (
+          lin (br k ∷ br l ∷ bsize φ ∷ [ bsize ψ ]) (v 0 ⊕ 2 ⊛ v 1 ⊕ cn 6 ⊕ v 2 ⊕ v 3 ⊕ v 3)
+            (v 2 ⊕ 2 ⊛ v 3 ⊕ cn 1 ⊕ (v 0 ⊕ cn 2) ⊕ (v 1 ⊕ cn 2) ⊕ (v 1 ⊕ cn 2)) refl)))
+
+pub width-one : (φ ψ : Spf 𝔅) (k : 𝔅)
+    → (k ∈ mods φ) ⊎ (k ∈ mods ψ)
+    → br k + 2 ≤ width φ ψ
+width-one φ ψ k (inl m) =
+    given (mods-bsize φ k m) (
+      lin (br k ∷ bsize φ ∷ [ bsize ψ ]) (v 0 ⊕ cn 2 ⊕ v 1) (v 1 ⊕ 2 ⊛ v 2 ⊕ cn 1 ⊕ (v 0 ⊕ cn 2))
+        refl)
+width-one φ ψ k (inr m) =
+    given (mods-bsize ψ k m) (
+      lin (br k ∷ bsize φ ∷ [ bsize ψ ]) (v 0 ⊕ cn 2 ⊕ v 2) (v 1 ⊕ 2 ⊛ v 2 ⊕ cn 1 ⊕ (v 0 ⊕ cn 2))
+        refl)

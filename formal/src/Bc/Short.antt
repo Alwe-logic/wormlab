@@ -1,0 +1,823 @@
+-- BC の主部の短い導出。計算量のノートの Prop 4.7・Lemma 6.12。Rc.Bound の構成を、前順序 ⊴ の番号のまま行う。
+--   副条件は集合 T から取り、T の要素 s を使うと費用 w s がかかる
+--   tally w d :主部 d の歩数に、使った副条件の費用を足したもの
+--   short     :φ ⊢ ψ が成り立てば、tally が 37 |φ| |ψ| + Σ (Mc k l + Jc k l) 以下の主部がある。
+--              和は φ の番号の出現 k と ψ の番号の出現 l の組の全体。Mc は (Mon)、Jc は (J) の副条件の費用の上界
+-- つまり、番号の出現の組ごとに (Mon) も (J) も高々 1 回(同じ番号どうしの副条件 k ⊢ k は別に数えて 1 歩ずつ)。
+-- 式の大きさ(番号の括弧も数える)は ‖φ‖ + 2‖ψ‖ + 1 以下。歩数は番号を 1 記号と数えた |φ|, |ψ| で測る。
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    add-le-add, le-add_left, le-add_right, le_refl, le_step, le_trans, suc, suc-le-suc, zero,
+    zero-le, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use refl, sym
+from wormlab.Bc.Basic use le-lt, le-trans, lt-le, lt-to-le, sound
+from wormlab.Bc.Derivation use BC, Le, Lt, Main, Theory
+from wormlab.Bc.Frame use IsBC
+from wormlab.Bc.Size use Each, Under, br, bsize, steps
+from wormlab.Bc.Syntactic use mods
+from wormlab.Bc.Syntax use Cmp, cmp
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Lin use cn, given, lin, v, ◌⊕◌, ◌⊛◌
+from wormlab.Rc.Bound use Ext, Ext1, Fac, World, gap, gap-size, here, left, len, pos, right, step, stop, times-mono
+from wormlab.Rc.Kripke use Forces, Frame, Valuation
+from wormlab.Rc.Size use down, size
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Wc.Basic use in-left, in-right
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+-- ------------------------------------------------------------ 数え方
+
+abbrev pub Weight : Theory → Type 0
+Weight T = (σ : Cmp) → T σ → ℕ
+
+abbrev pub tally : {T : Theory} (w : Weight T) {φ ψ : Spf 𝔅} → Main T φ ψ → ℕ
+tally w Main.Id = 1
+tally w Main.Top = 1
+tally w Main.∧E1 = 1
+tally w Main.∧E2 = 1
+tally w (Main.∧I d e) = suc (tally w d + tally w e)
+tally w (Main.Cut d e) = suc (tally w d + tally w e)
+tally w (Main.Mon i d s) = suc (tally w d + w _ s)
+tally w (Main.Trans i d s) = suc (tally w d + w _ s)
+tally w (Main.J s) = suc (w _ s)
+
+pub steps-tally : {T : Theory} (w : Weight T) {φ ψ : Spf 𝔅} (d : Main T φ ψ) → steps d ≤ tally w d
+steps-tally w Main.Id = le_refl 1
+steps-tally w Main.Top = le_refl 1
+steps-tally w Main.∧E1 = le_refl 1
+steps-tally w Main.∧E2 = le_refl 1
+steps-tally w (Main.∧I d e) = suc-le-suc (add-le-add (steps-tally w d) (steps-tally w e))
+steps-tally w (Main.Cut d e) = suc-le-suc (add-le-add (steps-tally w d) (steps-tally w e))
+steps-tally w (Main.Mon i d s) =
+    suc-le-suc (le_trans (steps-tally w d) (le-add_right (tally w d) (w _ s)))
+steps-tally w (Main.Trans i d s) =
+    suc-le-suc (le_trans (steps-tally w d) (le-add_right (tally w d) (w _ s)))
+steps-tally w (Main.J s) = suc-le-suc zero-le
+
+ends : {T : Theory} {M : ℕ} {φ ψ : Spf 𝔅} (d : Main T φ ψ)
+    → Each (Under M) d
+    → (bsize φ ≤ M) × (bsize ψ ≤ M)
+ends Main.Id f = f
+ends Main.Top f = f
+ends Main.∧E1 f = f
+ends Main.∧E2 f = f
+ends (Main.∧I d e) f = f.0
+ends (Main.Cut d e) f = f.0
+ends (Main.Mon i d s) f = f.0
+ends (Main.Trans i d s) f = f.0
+ends (Main.J s) f = f
+
+-- ------------------------------------------------------------ 組み立ての道具
+
+pub record Sz (T : Theory) (w : Weight T) (M n : ℕ) (φ ψ : Spf 𝔅) : Type 0 where
+  pub tree : Main T φ ψ
+  pub count : tally w tree ≤ n
+  pub fits : Each (Under M) tree
+
+mod _ {T : Theory} {w : Weight T} {M : ℕ} where
+  lhs : {n : ℕ} {a b : Spf 𝔅} → Sz T w M n a b → bsize a ≤ M
+  lhs d = (ends d.tree d.fits).0
+
+  rhs : {n : ℕ} {a b : Spf 𝔅} → Sz T w M n a b → bsize b ≤ M
+  rhs d = (ends d.tree d.fits).1
+
+  more : {m n : ℕ} {a b : Spf 𝔅} → m ≤ n → Sz T w M m a b → Sz T w M n a b
+  more p d = record { tree = d.tree; count = le_trans d.count p; fits = d.fits }
+
+  id! : {a : Spf 𝔅} → bsize a ≤ M → Sz T w M 1 a a
+  id! p = record { tree = Main.Id; count = le_refl 1; fits = (p, p) }
+
+  top! : {a : Spf 𝔅} → bsize a ≤ M → 1 ≤ M → Sz T w M 1 a ⊤
+  top! p q = record { tree = Main.Top; count = le_refl 1; fits = (p, q) }
+
+  fst! : {a b : Spf 𝔅} → bsize (a ⋏ b) ≤ M → Sz T w M 1 (a ⋏ b) a
+  fst! {a} {b} p = record {
+    tree = Main.∧E1;
+    count = le_refl 1;
+    fits = (p, le_trans (le-add_right (bsize a) (bsize b)) (down p));
+  }
+
+  snd! : {a b : Spf 𝔅} → bsize (a ⋏ b) ≤ M → Sz T w M 1 (a ⋏ b) b
+  snd! {a} {b} p = record {
+    tree = Main.∧E2;
+    count = le_refl 1;
+    fits = (p, le_trans (le-add_left (bsize b) (bsize a)) (down p));
+  }
+
+  pair! : {m n : ℕ} {a b d : Spf 𝔅}
+      → bsize (b ⋏ d) ≤ M
+      → Sz T w M m a b
+      → Sz T w M n a d
+      → Sz T w M (suc (m + n)) a (b ⋏ d)
+  pair! p d e = record {
+    tree = Main.∧I d.tree e.tree;
+    count = suc-le-suc (add-le-add d.count e.count);
+    fits = ((lhs d, p), (d.fits, e.fits));
+  }
+
+  cut! : {m n : ℕ} {a b d : Spf 𝔅} → Sz T w M m a b → Sz T w M n b d → Sz T w M (suc (m + n)) a d
+  cut! d e = record {
+    tree = Main.Cut d.tree e.tree;
+    count = suc-le-suc (add-le-add d.count e.count);
+    fits = ((lhs d, rhs e), (d.fits, e.fits));
+  }
+
+  mon! : {n r : ℕ} {k l : 𝔅} {a b : Spf 𝔅} (i : Bool)
+      → (s : T (cmp k l i)) → w _ s ≤ r
+      → bsize (⟨ k ⟩ a) ≤ M
+      → bsize (⟨ l ⟩ b) ≤ M
+      → Sz T w M n a b
+      → Sz T w M (suc (n + r)) (⟨ k ⟩ a) (⟨ l ⟩ b)
+  mon! i s t p q d = record {
+    tree = Main.Mon i d.tree s;
+    count = suc-le-suc (add-le-add d.count t);
+    fits = ((p, q), d.fits);
+  }
+
+  j! : {r : ℕ} {m k : 𝔅} {a b : Spf 𝔅}
+      → (s : T (cmp k m true)) → w _ s ≤ r
+      → bsize (⟨ k ⟩ a ⋏ ⟨ m ⟩ b) ≤ M
+      → Sz T w M (suc r) (⟨ k ⟩ a ⋏ ⟨ m ⟩ b) (⟨ k ⟩ (a ⋏ ⟨ m ⟩ b))
+  j! {m} {k} {a} {b} s t p = record {
+    tree = Main.J s;
+    count = suc-le-suc t;
+    fits = (p,
+        le_trans
+          (lin (br k ∷ bsize a ∷ br m ∷ [ bsize b ])
+            ((v 0 ⊕ cn 1) ⊕ ((v 1 ⊕ ((v 2 ⊕ cn 1) ⊕ v 3)) ⊕ cn 1))
+            ((((v 0 ⊕ cn 1) ⊕ v 1) ⊕ ((v 2 ⊕ cn 1) ⊕ v 3)) ⊕ cn 1) refl)
+          p);
+  }
+
+fac-bsize : {θ a : Spf 𝔅} → Fac θ a → bsize θ ≤ bsize a
+fac-bsize here = le_refl _
+fac-bsize (left {a} {b} p) = le_step (le_trans (fac-bsize p) (le-add_right (bsize a) (bsize b)))
+fac-bsize (right {a} {b} p) = le_step (le_trans (fac-bsize p) (le-add_left (bsize b) (bsize a)))
+
+fac-mods : {θ a : Spf 𝔅} → Fac θ a → (k : 𝔅) → k ∈ mods θ → k ∈ mods a
+fac-mods here k m = m
+fac-mods (left {a} {b} f) k m = in-left (mods b) (fac-mods f k m)
+fac-mods (right {a} {b} f) k m = in-right (mods a) (fac-mods f k m)
+
+-- 番号の出現についての和
+abbrev pub msum : (𝔅 → ℕ) → Spf 𝔅 → ℕ
+msum f ⊤ = zero
+msum f (atom p) = zero
+msum f (a ⋏ b) = msum f a + msum f b
+msum f (⟨ k ⟩ a) = f k + msum f a
+
+msum-fac : (f : 𝔅 → ℕ) {θ a : Spf 𝔅} → Fac θ a → msum f θ ≤ msum f a
+msum-fac f here = le_refl _
+msum-fac f (left {a} {b} p) = le_trans (msum-fac f p) (le-add_right (msum f a) (msum f b))
+msum-fac f (right {a} {b} p) = le_trans (msum-fac f p) (le-add_left (msum f b) (msum f a))
+
+-- 道の辺の番号についての和
+abbrev wsum : (𝔅 → ℕ) → World 𝔅 → ℕ
+wsum f [] = zero
+wsum f (e ∷ x) = f e.0 + wsum f x
+
+mod _ (φ : Spf 𝔅) where
+  abbrev pub at : World 𝔅 → Spf 𝔅
+  at [] = φ
+  at (e ∷ x) = e.1
+
+  abbrev pub Good : World 𝔅 → Type 0
+  Good [] = Unit {0}
+  Good (e ∷ x) = Fac (⟨ e.0 ⟩ e.1) (at x) × Good x
+
+  -- 深さ + その点の式の大きさ ≤ |φ|
+  room-at : (x : World 𝔅) → Good x → len x + size (at x) ≤ size φ
+  room-at [] g = std.Nat.le_of_eq (std.Nat.zero-add (size φ))
+  room-at (e ∷ x) g = given (room-at x g.1) (
+      given (wormlab.Rc.Bound.fac-size g.0) (
+        lin (len x ∷ size (at x) ∷ size φ ∷ [ size e.1 ]) (v 0 ⊕ cn 1 ⊕ v 3 ⊕ v 2 ⊕ v 1)
+          (v 2 ⊕ (v 0 ⊕ v 1) ⊕ (v 3 ⊕ cn 1)) refl))
+
+  at-bsize : (x : World 𝔅) → Good x → bsize (at x) ≤ bsize φ
+  at-bsize [] g = le_refl _
+  at-bsize (e ∷ x) g =
+      le_trans (le-add_left (bsize e.1) (suc (br e.0))) (le_trans (fac-bsize g.0) (at-bsize x g.1))
+
+  at-mods : (x : World 𝔅) → Good x → (k : 𝔅) → k ∈ mods (at x) → k ∈ mods φ
+  at-mods [] g k m = m
+  at-mods (e ∷ x) g k m = at-mods x g.1 k (fac-mods g.0 k (there m))
+
+  edge-mods : (e : 𝔅 × Spf 𝔅) (x : World 𝔅) → Good (e ∷ x) → e.0 ∈ mods φ
+  edge-mods e x g = at-mods x g.1 e.0 (fac-mods g.0 e.0 here)
+
+  -- 道の上の和は、φ 全体の和以下
+  wsum-le : (f : 𝔅 → ℕ) (x : World 𝔅) → Good x → wsum f x + msum f (at x) ≤ msum f φ
+  wsum-le f [] g = std.Nat.le_of_eq (std.Nat.zero-add (msum f φ))
+  wsum-le f (e ∷ x) g =
+      given (wsum-le f x g.1) (
+        given (msum-fac f g.0) (
+          lin (f e.0 ∷ wsum f x ∷ msum f e.1 ∷ msum f φ ∷ [ msum f (at x) ])
+            ((((v 0 ⊕ v 1) ⊕ v 2) ⊕ v 3) ⊕ v 4) ((v 3 ⊕ (v 1 ⊕ v 4)) ⊕ (v 0 ⊕ v 2)) refl))
+
+  -- ---------------------------------------------------------------- 閉包の明示式のフレーム
+
+  abbrev pub Wit : 𝔅 → World 𝔅 → World 𝔅 → Type 0
+  Wit m x y = (a : World 𝔅) × Ext (λ k. Lt m k) a x × Ext1 (λ k. Le m k) a y
+
+  abbrev pub frame : Frame 𝔅
+  frame = record { World = World 𝔅; Rel = λ m x y. Good y × Wit m x y }
+
+  wit-trans : (m : 𝔅) (x y z : World 𝔅) → Wit m x y → Wit m y z → Wit m x z
+  wit-trans m x y z p q =
+      elim (wormlab.Rc.Bound.ext-split (wormlab.Rc.Bound.ext1-ext y p.2) q.1) [
+        | inl e ↦ (p.0, p.1, wormlab.Rc.Bound.ext1-comp z e q.2)
+        | inr e ↦ (q.0, wormlab.Rc.Bound.ext-comp e p.1, q.2)
+      ]
+
+  -- m ◁ k ⊴ l なら m ◁ l
+  below : (m k l : 𝔅) → Lt m k → Le k l → Lt m l
+  below m k l h r = lt-le l k m h r
+
+  wit-j : (m k : 𝔅) (x y z : World 𝔅) → Lt m k → Wit k x y → Wit m x z → Wit m y z
+  wit-j m k x y z h p q = elim (wormlab.Rc.Bound.ext-split p.1 q.1) [
+    | inl e ↦ (p.0,
+        wormlab.Rc.Bound.ext-map (λ l r. below m k l h r) (wormlab.Rc.Bound.ext1-ext y p.2),
+        wormlab.Rc.Bound.ext1-comp z
+          (wormlab.Rc.Bound.ext-map (λ l r. lt-to-le l m (below m k l h (lt-to-le l k r))) e) q.2)
+    | inr e ↦ (q.0,
+        wormlab.Rc.Bound.ext-comp e
+          (wormlab.Rc.Bound.ext-map (λ l r. below m k l h r) (wormlab.Rc.Bound.ext1-ext y p.2)),
+        q.2)
+  ]
+
+  pub frame-bc : IsBC frame
+  frame-bc = record {
+    b1 = λ m x y z p q. (q.0, wit-trans m x y z p.1 q.1);
+    b2 = λ k m x y h p. (p.0, (p.1.0,
+        wormlab.Rc.Bound.ext-map (λ l r. le-lt l k m h r) p.1.1,
+        wormlab.Rc.Bound.ext1-map (λ l r. le-trans l k m h r) y p.1.2));
+    b3 = λ k m x y z h p q. (q.0, wit-j m k x y z h p.1 q.1);
+  }
+
+  abbrev pub val : Valuation frame
+  val x p = Fac (atom p) (at x)
+
+  pub forces-at : (a : Spf 𝔅) (x : World 𝔅)
+      → Good x
+      → ((θ : Spf 𝔅) → Fac θ a → Fac θ (at x))
+      → Forces frame val x a
+  forces-at ⊤ x g h = tt
+  forces-at (atom p) x g h = h (atom p) here
+  forces-at (a ⋏ b) x g h =
+      (forces-at a x g λ θ f. h θ (left f), forces-at b x g λ θ f. h θ (right f))
+  forces-at (⟨ k ⟩ d) x g h =
+      let y : World 𝔅 = (k, d) ∷ x in
+      let gy : Good y = (h (⟨ k ⟩ d) here, g) in
+      (y, (gy, (x, stop, ((false, BC.Id), stop))), forces-at d y gy λ θ f. f)
+
+-- ------------------------------------------------------------ 構成
+
+-- 副条件の与え方。同じ番号どうしは費用 1、φ の番号 k と ψ の番号 l は費用 Mc k l・Jc k l
+pub record Sides (T : Theory) (w : Weight T) (φ ψ : Spf 𝔅) (Mc Jc : 𝔅 → 𝔅 → ℕ) : Type 0 where
+  pub same : (k : 𝔅) → (k ∈ mods φ) ⊎ (k ∈ mods ψ) → (s : T (cmp k k false)) × (w _ s ≤ 1)
+  pub mon : (k l : 𝔅)
+      → k ∈ mods φ
+      → l ∈ mods ψ
+      → Le l k
+      → (i : Bool) × (s : T (cmp k l i)) × (w _ s ≤ Mc k l)
+  pub jj : (k l : 𝔅)
+      → k ∈ mods φ
+      → l ∈ mods ψ
+      → Lt l k
+      → (s : T (cmp k l true)) × (w _ s ≤ Jc k l)
+
+mod _ {T : Theory} {w : Weight T} {φ ψ : Spf 𝔅} {Mc Jc : 𝔅 → 𝔅 → ℕ} (S : Sides T w φ ψ Mc Jc)
+    (M : ℕ) where
+  proj : {θ a : Spf 𝔅} (f : Fac θ a) → bsize a ≤ M → Sz T w M (2 * gap f + 1) a θ
+  proj here p = id! p
+  proj (left {a} {b} f) p =
+      more (lin [ gap f ] (cn 1 ⊕ (2 ⊛ v 0 ⊕ cn 1) ⊕ cn 1) (2 ⊛ (v 0 ⊕ cn 1) ⊕ cn 1) refl)
+        (cut! (fst! p) (proj f (le_trans (le_step (le-add_right (bsize a) (bsize b))) p)))
+  proj (right {a} {b} f) p =
+      more (lin [ gap f ] (cn 1 ⊕ (2 ⊛ v 0 ⊕ cn 1) ⊕ cn 1) (2 ⊛ (v 0 ⊕ cn 1) ⊕ cn 1) refl)
+        (cut! (snd! p) (proj f (le_trans (le_step (le-add_left (bsize b) (bsize a))) p)))
+
+  -- 同じ番号の (Mon)・(Trans)
+  nec! : {n : ℕ} {k : 𝔅} {a b : Spf 𝔅}
+      → k ∈ mods φ
+      → bsize (⟨ k ⟩ a) ≤ M
+      → bsize (⟨ k ⟩ b) ≤ M
+      → Sz T w M n a b
+      → Sz T w M (n + 2) (⟨ k ⟩ a) (⟨ k ⟩ b)
+  nec! {k = k} m p q d = let s = S.same k (inl m) in mon! false s.0 s.1 p q d
+
+  four! : {l : 𝔅} {a : Spf 𝔅} → l ∈ mods ψ → bsize (⟨ l ⟩ ⟨ l ⟩ a) ≤ M → Sz T w M 3 (⟨ l ⟩ ⟨ l ⟩ a) (⟨ l ⟩ a)
+  four! {l} {a} m p =
+      let s = S.same l (inr m) in
+      let q : bsize (⟨ l ⟩ a) ≤ M = le_trans (le-add_left (bsize (⟨ l ⟩ a)) (suc (br l))) p in
+      let r : bsize a ≤ M = le_trans (le-add_left (bsize a) (suc (br l))) q in
+      record {
+        tree = Main.Trans false Main.Id s.0;
+        count = suc-le-suc (add-le-add (le_refl 1) s.1);
+        fits = ((p, q), (r, r));
+      }
+
+  -- 辺 k に沿って下ろせる式と、それを ⟨k⟩ の中に入れるときの費用(load)
+  abbrev Low : 𝔅 → Spf 𝔅 → Type 0
+  Low k ⊤ = Unit {0}
+  Low k (atom p) = ⊥
+  Low k (a ⋏ b) = Low k a × Low k b
+  Low k (⟨ m ⟩ a) = (s : T (cmp k m true)) × (w _ s ≤ Jc k m)
+
+  abbrev load : 𝔅 → Spf 𝔅 → ℕ
+  load k ⊤ = 23
+  load k (atom p) = 23
+  load k (a ⋏ b) = 23 + (load k a + load k b)
+  load k (⟨ m ⟩ a) = 23 + Jc k m
+
+  -- J のくり返し
+  push : (k : 𝔅) (c γ : Spf 𝔅)
+      → k ∈ mods φ
+      → Low k γ
+      → br k + bsize c + bsize γ + 2 ≤ M
+      → Sz T w M (load k γ) (⟨ k ⟩ c ⋏ γ) (⟨ k ⟩ (c ⋏ γ))
+  push k c ⊤ mk h p =
+      let env : List ℕ = br k ∷ [ bsize c ] in
+      let all = v 0 ⊕ v 1 ⊕ cn 1 ⊕ cn 2 in
+      let q : bsize (⟨ k ⟩ c ⋏ ⊤) ≤ M =
+        le_trans (lin env (((v 0 ⊕ cn 1) ⊕ v 1) ⊕ cn 1 ⊕ cn 1) all refl) p in
+      let q1 : bsize (⟨ k ⟩ c) ≤ M = le_trans (lin env ((v 0 ⊕ cn 1) ⊕ v 1) all refl) p in
+      let q2 : bsize (⟨ k ⟩ (c ⋏ ⊤)) ≤ M =
+        le_trans (lin env ((v 0 ⊕ cn 1) ⊕ (v 1 ⊕ cn 1 ⊕ cn 1)) all refl) p in
+      let q3 : bsize (c ⋏ ⊤) ≤ M = le_trans (lin env (v 1 ⊕ cn 1 ⊕ cn 1) all refl) p in
+      let q4 : bsize c ≤ M = le_trans (lin env (v 1) all refl) p in
+      let q5 : 1 ≤ M = le_trans (lin env (cn 1) all refl) p in
+      more (lin [] (cn 7) (cn 23) refl)
+        (cut! (fst! q) (nec! mk q1 q2 (pair! q3 (id! q4) (top! q4 q5))))
+  push k c (atom p) mk h q = absurd h
+  push k c (γ ⋏ δ) mk h p =
+      let e : List ℕ = br k ∷ bsize c ∷ bsize γ ∷ [ bsize δ ] in
+      let all = v 0 ⊕ v 1 ⊕ (v 2 ⊕ v 3 ⊕ cn 1) ⊕ cn 2 in
+      let h1 : bsize (⟨ k ⟩ c ⋏ (γ ⋏ δ)) ≤ M =
+        le_trans (lin e (((v 0 ⊕ cn 1) ⊕ v 1) ⊕ (v 2 ⊕ v 3 ⊕ cn 1) ⊕ cn 1) all refl) p in
+      let h2 : bsize (γ ⋏ δ) ≤ M = le_trans (lin e (v 2 ⊕ v 3 ⊕ cn 1) all refl) p in
+      let h3 : bsize (⟨ k ⟩ c ⋏ γ) ≤ M =
+        le_trans (lin e (((v 0 ⊕ cn 1) ⊕ v 1) ⊕ v 2 ⊕ cn 1) all refl) p in
+      let h4 : bsize (⟨ k ⟩ (c ⋏ γ) ⋏ δ) ≤ M =
+        le_trans (lin e (((v 0 ⊕ cn 1) ⊕ (v 1 ⊕ v 2 ⊕ cn 1)) ⊕ v 3 ⊕ cn 1) all refl) p in
+      let h5 : bsize (⟨ k ⟩ ((c ⋏ γ) ⋏ δ)) ≤ M =
+        le_trans (lin e ((v 0 ⊕ cn 1) ⊕ ((v 1 ⊕ v 2 ⊕ cn 1) ⊕ v 3 ⊕ cn 1)) all refl) p in
+      let h5' : bsize ((c ⋏ γ) ⋏ δ) ≤ M =
+        le_trans (lin e ((v 1 ⊕ v 2 ⊕ cn 1) ⊕ v 3 ⊕ cn 1) all refl) p in
+      let h6 : bsize (⟨ k ⟩ (c ⋏ (γ ⋏ δ))) ≤ M =
+        le_trans (lin e ((v 0 ⊕ cn 1) ⊕ (v 1 ⊕ (v 2 ⊕ v 3 ⊕ cn 1) ⊕ cn 1)) all refl) p in
+      let h6' : bsize (c ⋏ (γ ⋏ δ)) ≤ M =
+        le_trans (lin e (v 1 ⊕ (v 2 ⊕ v 3 ⊕ cn 1) ⊕ cn 1) all refl) p in
+      let h7 : bsize (c ⋏ γ) ≤ M = le_trans (lin e (v 1 ⊕ v 2 ⊕ cn 1) all refl) p in
+      let one =
+        cut! (pair! h3 (fst! h1) (cut! (snd! h1) (fst! h2)))
+          (push k c γ mk h.0 (le_trans (lin e (v 0 ⊕ v 1 ⊕ v 2 ⊕ cn 2) all refl) p)) in
+      let two =
+        push k (c ⋏ γ) δ mk h.1
+          (le_trans (lin e (v 0 ⊕ (v 1 ⊕ v 2 ⊕ cn 1) ⊕ v 3 ⊕ cn 2) all refl) p) in
+      let three = nec! {k = k} mk h5 h6 (
+        pair! h6' (cut! (fst! h5') (fst! h7))
+          (pair! h2 (cut! (fst! h5') (snd! h7)) (snd! h5'))) in
+      more
+        (lin (load k γ ∷ [ load k δ ])
+          ((((cn 5 ⊕ v 0 ⊕ cn 1) ⊕ cn 3 ⊕ cn 1) ⊕ (v 1 ⊕ cn 11 ⊕ cn 1)) ⊕ cn 1)
+          (cn 23 ⊕ (v 0 ⊕ v 1)) refl)
+        (cut! (pair! h4 one (cut! (snd! h1) (snd! h2))) (cut! two three))
+  push k c (⟨ m ⟩ δ) mk h p =
+      more (lin [ Jc k m ] (v 0 ⊕ cn 1) (cn 23 ⊕ v 0) refl) (
+        j! h.0 h.1 (
+          le_trans
+            (lin (br k ∷ bsize c ∷ br m ∷ [ bsize δ ])
+              (((v 0 ⊕ cn 1) ⊕ v 1) ⊕ ((v 2 ⊕ cn 1) ⊕ v 3) ⊕ cn 1)
+              (v 0 ⊕ v 1 ⊕ ((v 2 ⊕ cn 1) ⊕ v 3) ⊕ cn 2) refl)
+            p))
+
+  -- 点 x で β が言えること。u は途中の γ の大きさ + 1 の上界。n は、歩数と費用に load を足した合計の上界
+  abbrev Rep : ℕ → World 𝔅 → ℕ → Spf 𝔅 → Type 0
+  Rep u [] n β = Sz T w M n φ β
+  Rep u (e ∷ x) n β =
+      (γ : Spf 𝔅) × Low e.0 γ
+      × (suc (bsize γ) ≤ u)
+      × (n1 : ℕ) × (n2 : ℕ) × (n1 + n2 + load e.0 γ ≤ n)
+      × Rep u x n1 γ
+      × Sz T w M n2 (e.1 ⋏ γ) β
+
+  -- ‖φ‖ + u + 1 ≤ M
+  abbrev Room : ℕ → Type 0
+  Room u = bsize φ + u + 1 ≤ M
+
+  enough : {n m : ℕ} (u : ℕ) (x : World 𝔅) (β : Spf 𝔅) → n ≤ m → Rep u x n β → Rep u x m β
+  enough u [] β p r = more p r
+  enough u (e ∷ x) β p r = (r.0, r.1, r.2, r.3, r.4, le_trans r.5 p, r.6, r.7)
+
+  widen : {u u' : ℕ} (x : World 𝔅) {n : ℕ} (β : Spf 𝔅) → u ≤ u' → Rep u x n β → Rep u' x n β
+  widen [] β p r = r
+  widen (e ∷ x) β p r = (r.0, r.1, le_trans r.2 p, r.3, r.4, r.5, widen x r.0 p r.6, r.7)
+
+  -- 辺 (k, c) のまわりの式は M に入る
+  fits : (u : ℕ) (e : 𝔅 × Spf 𝔅) (x : World 𝔅) (g : ℕ) → Room u → Good φ (e ∷ x)
+      → suc g ≤ u
+      → br e.0 + bsize e.1 + g + 2 ≤ M
+  fits u e x g r p q =
+      le_trans
+        (given (le_trans (fac-bsize p.0) (at-bsize φ x p.1)) (
+          given q (
+            lin (bsize φ ∷ u ∷ br e.0 ∷ bsize e.1 ∷ [ g ])
+              (v 2 ⊕ v 3 ⊕ v 4 ⊕ cn 2 ⊕ v 0 ⊕ v 1)
+              (v 0 ⊕ v 1 ⊕ cn 1 ⊕ ((v 2 ⊕ cn 1) ⊕ v 3) ⊕ (v 4 ⊕ cn 1)) refl)))
+        r
+
+  top-rep : (x : World 𝔅) → Good φ x → Room 2 → Rep 2 x (24 * len x + 1) ⊤
+  top-rep [] g r =
+      top! (le_trans (le-add_right (bsize φ) 3) r) (le_trans (le-add_left 1 (bsize φ + 2)) r)
+  top-rep (e ∷ x) g r =
+      let q = fits 2 e x 1 r g (le_refl 2) in
+      let q1 : bsize (e.1 ⋏ ⊤) ≤ M =
+        le_trans (lin (br e.0 ∷ [ bsize e.1 ]) (v 1 ⊕ cn 1 ⊕ cn 1) (v 0 ⊕ v 1 ⊕ cn 1 ⊕ cn 2) refl)
+          q in
+      (⊤, tt, le_refl 2, 24 * len x + 1, 1,
+        lin [ len x ] (24 ⊛ v 0 ⊕ cn 1 ⊕ cn 1 ⊕ cn 23) (24 ⊛ (v 0 ⊕ cn 1) ⊕ cn 1) refl,
+        top-rep x g.1 r,
+        top! q1 (le_trans (lin (br e.0 ∷ [ bsize e.1 ]) (cn 1) (v 0 ⊕ v 1 ⊕ cn 1 ⊕ cn 2) refl) q))
+
+  atom-rep : (p : ℕ) (x : World 𝔅)
+      → Good φ x
+      → Fac (atom p) (at φ x)
+      → Room 2
+      → Rep 2 x (27 * size φ) (atom p)
+  atom-rep p [] g f r =
+      more
+        (given (times-mono 2 (gap-size f)) (
+          lin (gap f ∷ [ size φ ]) (2 ⊛ v 0 ⊕ cn 1 ⊕ 2 ⊛ v 1) (27 ⊛ v 1 ⊕ 2 ⊛ (cn 1 ⊕ v 0)) refl))
+        (proj f (le_trans (le-add_right (bsize φ) 3) r))
+  atom-rep p (e ∷ x) g f r =
+      let q = fits 2 e x 1 r g (le_refl 2) in
+      let env : List ℕ = br e.0 ∷ [ bsize e.1 ] in
+      let q1 : bsize (e.1 ⋏ ⊤) ≤ M =
+        le_trans (lin env (v 1 ⊕ cn 1 ⊕ cn 1) (v 0 ⊕ v 1 ⊕ cn 1 ⊕ cn 2) refl) q in
+      let q2 : bsize e.1 ≤ M = le_trans (lin env (v 1) (v 0 ⊕ v 1 ⊕ cn 1 ⊕ cn 2) refl) q in
+      (⊤, tt, le_refl 2, 24 * len x + 1, suc (1 + (2 * gap f + 1)),
+        given (times-mono 24 (room-at φ (e ∷ x) g)) (
+          given (times-mono 24 (gap-size f)) (
+            lin (len x ∷ gap f ∷ size e.1 ∷ [ size φ ])
+              ((24 ⊛ v 0 ⊕ cn 1) ⊕ (cn 1 ⊕ (2 ⊛ v 1 ⊕ cn 1) ⊕ cn 1) ⊕ cn 23 ⊕ 24 ⊛ v 3 ⊕ 24 ⊛ v 2)
+              (27 ⊛ v 3 ⊕ 24 ⊛ ((v 0 ⊕ cn 1) ⊕ v 2) ⊕ 24 ⊛ (cn 1 ⊕ v 1)) refl)),
+        top-rep x g.1 r, cut! (fst! q1) (proj f q2))
+
+  -- 連言。1 段につき 13 歩と、load 23
+  both : (u u' : ℕ) (x : World 𝔅)
+      → Good φ x
+      → Room (u + u')
+      → (m m' : ℕ) (β β' : Spf 𝔅) → bsize (β ⋏ β') ≤ M
+      → Rep u x m β
+      → Rep u' x m' β'
+      → Rep (u + u') x (m + m' + 36 * len x + 1) (β ⋏ β')
+  both u u' [] g r m m' β β' p s t = pair! p s t
+  both u u' (e ∷ x) g r m m' β β' p s t =
+      let nar : suc (bsize (s.0 ⋏ t.0)) ≤ u + u' = given s.2 (
+        given t.2 (
+          lin (bsize s.0 ∷ bsize t.0 ∷ u ∷ [ u' ]) (v 0 ⊕ v 1 ⊕ cn 2 ⊕ v 2 ⊕ v 3)
+            (v 2 ⊕ v 3 ⊕ (v 0 ⊕ cn 1) ⊕ (v 1 ⊕ cn 1)) refl)) in
+      let q = fits (u + u') e x (bsize (s.0 ⋏ t.0)) r g nar in
+      let env : List ℕ = bsize e.1 ∷ bsize s.0 ∷ bsize t.0 ∷ [ br e.0 ] in
+      let all = v 3 ⊕ v 0 ⊕ (v 1 ⊕ v 2 ⊕ cn 1) ⊕ cn 2 in
+      let h1 : bsize (e.1 ⋏ (s.0 ⋏ t.0)) ≤ M =
+        le_trans (lin env (v 0 ⊕ (v 1 ⊕ v 2 ⊕ cn 1) ⊕ cn 1) all refl) q in
+      let h2 : bsize (s.0 ⋏ t.0) ≤ M = le_trans (lin env (v 1 ⊕ v 2 ⊕ cn 1) all refl) q in
+      let h3 : bsize (e.1 ⋏ s.0) ≤ M = le_trans (lin env (v 0 ⊕ v 1 ⊕ cn 1) all refl) q in
+      let h4 : bsize (e.1 ⋏ t.0) ≤ M = le_trans (lin env (v 0 ⊕ v 2 ⊕ cn 1) all refl) q in
+      (s.0 ⋏ t.0, (s.1, t.1), nar, s.3 + t.3 + 36 * len x + 1,
+        suc (suc (5 + s.4) + suc (5 + t.4)),
+        given s.5 (
+          given t.5 (
+            lin (s.3 ∷ s.4 ∷ t.3 ∷ t.4 ∷ m ∷ m' ∷ len x ∷ load e.0 s.0 ∷ [ load e.0 t.0 ])
+              ((v 0 ⊕ v 2 ⊕ 36 ⊛ v 6 ⊕ cn 1)
+                ⊕ ((cn 5 ⊕ v 1 ⊕ cn 1) ⊕ (cn 5 ⊕ v 3 ⊕ cn 1) ⊕ cn 1)
+                ⊕ (cn 23 ⊕ (v 7 ⊕ v 8))
+                ⊕ v 4
+                ⊕ v 5)
+              (v 4
+                ⊕ v 5
+                ⊕ 36 ⊛ (v 6 ⊕ cn 1)
+                ⊕ cn 1
+                ⊕ (v 0 ⊕ v 1 ⊕ v 7)
+                ⊕ (v 2 ⊕ v 3 ⊕ v 8))
+              refl)),
+        both u u' x g.1 r s.3 t.3 s.0 t.0 h2 s.6 t.6,
+        pair! p (cut! (pair! h3 (fst! h1) (cut! (snd! h1) (fst! h2))) s.7)
+          (cut! (pair! h4 (fst! h1) (cut! (snd! h1) (snd! h2))) t.7))
+
+  -- 結論を変える
+  then : (u : ℕ) (x : World 𝔅) (m m' : ℕ) (β δ : Spf 𝔅)
+      → Rep u x m β
+      → Sz T w M m' β δ
+      → Rep u x (suc (m + m')) δ
+  then u [] m m' β δ r d = cut! r d
+  then u (e ∷ x) m m' β δ r d = (r.0, r.1, r.2, r.3, suc (r.4 + m'),
+      given r.5 (
+        lin (r.3 ∷ r.4 ∷ m ∷ m' ∷ [ load e.0 r.0 ]) (v 0 ⊕ (v 1 ⊕ v 3 ⊕ cn 1) ⊕ v 4 ⊕ v 2)
+          (v 2 ⊕ v 3 ⊕ cn 1 ⊕ (v 0 ⊕ v 1 ⊕ v 4)) refl),
+      r.6, cut! r.7 d)
+
+  -- 点の式の因子 θ を添える
+  adjoin : (u : ℕ) (x : World 𝔅)
+      → Good φ x
+      → Room u
+      → (m : ℕ) (θ δ : Spf 𝔅) (f : Fac θ (at φ x)) → bsize (θ ⋏ δ) ≤ M
+      → Rep u x m δ
+      → Rep u x (m + 2 * gap f + 4) (θ ⋏ δ)
+  adjoin u [] g r m θ δ f p t =
+      more (lin (m ∷ [ gap f ]) ((2 ⊛ v 1 ⊕ cn 1) ⊕ v 0 ⊕ cn 1) (v 0 ⊕ 2 ⊛ v 1 ⊕ cn 4) refl) (
+        pair! p (proj f (le_trans (le_trans (le-add_right (bsize φ) u) (le_step (le_refl _))) r)) t)
+  adjoin u (e ∷ x) g r m θ δ f p t = (t.0, t.1, t.2, t.3, suc (suc (1 + (2 * gap f + 1)) + t.4),
+      given t.5 (
+        lin (t.3 ∷ t.4 ∷ m ∷ gap f ∷ [ load e.0 t.0 ])
+          (v 0 ⊕ ((cn 1 ⊕ (2 ⊛ v 3 ⊕ cn 1) ⊕ cn 1) ⊕ v 1 ⊕ cn 1) ⊕ v 4 ⊕ v 2)
+          (v 2 ⊕ 2 ⊛ v 3 ⊕ cn 4 ⊕ (v 0 ⊕ v 1 ⊕ v 4)) refl),
+      t.6,
+      pair! p
+        (cut! (fst! (lhs t.7)) (
+          proj f (
+            le_trans (le_trans (le-add_right (bsize e.1) (bsize t.0)) (le_step (le_refl _)))
+              (lhs t.7))))
+        t.7)
+
+  -- 1 段上る費用。根まで足した rise は 2 |φ| + 11 (深さ) + Σ Mc 以下
+  abbrev Up : 𝔅 → {θ a : Spf 𝔅} (k : 𝔅) → Fac θ a → ℕ
+  Up l k f = 2 * gap f + 11 + Mc k l
+
+  abbrev rise : 𝔅 → (y : World 𝔅) → Good φ y → ℕ
+  rise l [] g = zero
+  rise l (e ∷ x) g = Up l e.0 g.0 + rise l x g.1
+
+  rise-le : (l : 𝔅) (y : World 𝔅) (g : Good φ y)
+      → rise l y g + 2 * size (at φ y) ≤ 2 * size φ + 11 * len y + wsum (λ k. Mc k l) y
+  rise-le l [] g = lin [ size φ ] (cn 0 ⊕ 2 ⊛ v 0) (2 ⊛ v 0 ⊕ cn 0 ⊕ cn 0) refl
+  rise-le l (e ∷ x) g = given (rise-le l x g.1) (
+      given (times-mono 2 (gap-size g.0)) (
+        lin
+          (gap g.0
+            ∷ rise l x g.1
+            ∷ size e.1
+            ∷ size φ
+            ∷ len x
+            ∷ size (at φ x)
+            ∷ Mc e.0 l
+            ∷ [ wsum (λ k. Mc k l) x ])
+          (((2 ⊛ v 0 ⊕ cn 11 ⊕ v 6) ⊕ v 1) ⊕ 2 ⊛ v 2 ⊕ (2 ⊛ v 3 ⊕ 11 ⊛ v 4 ⊕ v 7) ⊕ 2 ⊛ v 5)
+          (2 ⊛ v 3
+            ⊕ 11 ⊛ (v 4 ⊕ cn 1)
+            ⊕ (v 6 ⊕ v 7)
+            ⊕ (v 1 ⊕ 2 ⊛ v 5)
+            ⊕ 2 ⊛ ((v 2 ⊕ cn 1) ⊕ v 0))
+          refl))
+
+  mod _ (l : 𝔅) (ml : l ∈ mods ψ) where
+    -- 辺を 1 つ上る。(Mon) は k から l へ
+    raise : (u : ℕ) (k : 𝔅) (c : Spf 𝔅) (x : World 𝔅) (g : Good φ ((k, c) ∷ x))
+        → Room u
+        → Le l k
+        → (m : ℕ) (β : Spf 𝔅) → bsize (⟨ l ⟩ β) ≤ M
+        → Rep u ((k, c) ∷ x) m β
+        → Rep u x (m + 2 * gap g.0 + 7 + Mc k l) (⟨ l ⟩ β)
+    raise u k c x g r h m β p t =
+        let q = fits u (k, c) x (bsize t.0) r g t.2 in
+        let env : List ℕ = br k ∷ bsize c ∷ [ bsize t.0 ] in
+        let q' : bsize (⟨ k ⟩ c ⋏ t.0) ≤ M =
+          le_trans (lin env (((v 0 ⊕ cn 1) ⊕ v 1) ⊕ v 2 ⊕ cn 1) (v 0 ⊕ v 1 ⊕ v 2 ⊕ cn 2) refl) q in
+        let q'' : bsize (⟨ k ⟩ (c ⋏ t.0)) ≤ M =
+          le_trans (lin env ((v 0 ⊕ cn 1) ⊕ (v 1 ⊕ v 2 ⊕ cn 1)) (v 0 ⊕ v 1 ⊕ v 2 ⊕ cn 2) refl) q in
+        let mk = edge-mods φ (k, c) x g in
+        let s = S.mon k l mk ml h in
+        enough u x (⟨ l ⟩ β)
+          (given t.5 (
+            lin (t.3 ∷ t.4 ∷ m ∷ gap g.0 ∷ load k t.0 ∷ [ Mc k l ])
+              ((v 0 ⊕ 2 ⊛ v 3 ⊕ cn 4) ⊕ (v 4 ⊕ ((v 1 ⊕ v 5) ⊕ cn 1) ⊕ cn 1) ⊕ cn 1 ⊕ v 2)
+              (v 2 ⊕ 2 ⊛ v 3 ⊕ cn 7 ⊕ v 5 ⊕ (v 0 ⊕ v 1 ⊕ v 4)) refl))
+          (then u x (t.3 + 2 * gap g.0 + 4) (suc (load k t.0 + suc (t.4 + Mc k l))) (⟨ k ⟩ c ⋏ t.0)
+            (⟨ l ⟩ β) (adjoin u x g.1 r t.3 (⟨ k ⟩ c) t.0 g.0 q' t.6)
+            (cut! (push k c t.0 mk t.1 q) (mon! s.0 s.1 s.2 q'' p t.7)))
+
+    -- ノートの規則 (U) の 2 つの場合
+    up-new : (u : ℕ) (k : 𝔅) (c : Spf 𝔅) (x : World 𝔅) (g : Good φ ((k, c) ∷ x))
+        → Room u
+        → Le l k
+        → (m : ℕ) (β : Spf 𝔅) → bsize (⟨ l ⟩ β) ≤ M
+        → Rep u ((k, c) ∷ x) m β
+        → Rep u x (m + Up l k g.0) (⟨ l ⟩ β)
+    up-new u k c x g r h m β p t =
+        enough u x (⟨ l ⟩ β)
+          (lin (m ∷ gap g.0 ∷ [ Mc k l ]) (v 0 ⊕ 2 ⊛ v 1 ⊕ cn 7 ⊕ v 2)
+            (v 0 ⊕ (2 ⊛ v 1 ⊕ cn 11 ⊕ v 2)) refl)
+          (raise u k c x g r h m β p t)
+
+    up-old : (u : ℕ) (k : 𝔅) (c : Spf 𝔅) (x : World 𝔅) (g : Good φ ((k, c) ∷ x))
+        → Room u
+        → Le l k
+        → (m : ℕ) (β : Spf 𝔅) → bsize (⟨ l ⟩ ⟨ l ⟩ β) ≤ M
+        → Rep u ((k, c) ∷ x) m (⟨ l ⟩ β)
+        → Rep u x (m + Up l k g.0) (⟨ l ⟩ β)
+    up-old u k c x g r h m β p t =
+        enough u x (⟨ l ⟩ β)
+          (lin (m ∷ gap g.0 ∷ [ Mc k l ]) ((v 0 ⊕ 2 ⊛ v 1 ⊕ cn 7 ⊕ v 2) ⊕ cn 3 ⊕ cn 1)
+            (v 0 ⊕ (2 ⊛ v 1 ⊕ cn 11 ⊕ v 2)) refl)
+          (then u x (m + 2 * gap g.0 + 7 + Mc k l) 3 (⟨ l ⟩ ⟨ l ⟩ β) (⟨ l ⟩ β)
+            (raise u k c x g r h m (⟨ l ⟩ β) p t) (four! ml p))
+
+    -- 分岐点まで上る
+    climb : (u : ℕ) (β : Spf 𝔅)
+        → Room u
+        → bsize (⟨ l ⟩ ⟨ l ⟩ β) ≤ M
+        → {a : World 𝔅} (y : World 𝔅) → Ext (λ k. Le l k) a y
+        → (g : Good φ y) (m : ℕ) → Rep u y m (⟨ l ⟩ β)
+        → Rep u a (m + rise l y g) (⟨ l ⟩ β)
+    climb u β r p y stop g m t = enough u y (⟨ l ⟩ β) (le-add_right m (rise l y g)) t
+    climb u β r p _ (step {a} {x} {k} {c} h e) g m t =
+        enough u a (⟨ l ⟩ β)
+          (lin (m ∷ Up l k g.0 ∷ [ rise l x g.1 ]) ((v 0 ⊕ v 1) ⊕ v 2) (v 0 ⊕ (v 1 ⊕ v 2)) refl)
+          (climb u β r p x e g.1 (m + Up l k g.0) (up-old u k c x g r h m β p t))
+
+    -- x まで下る(ノートの規則 (D))
+    dive : (u : ℕ) (β : Spf 𝔅)
+        → Room u
+        → suc (bsize (⟨ l ⟩ β)) ≤ u
+        → {a : World 𝔅} (x : World 𝔅) → Ext (λ k. Lt l k) a x
+        → Good φ x
+        → (m : ℕ) → Rep u a m (⟨ l ⟩ β)
+        → Rep u x (m + 24 * len x + wsum (λ k. Jc k l) x) (⟨ l ⟩ β)
+    dive u β r p x stop g m t =
+        enough u x (⟨ l ⟩ β)
+          (lin (m ∷ len x ∷ [ wsum (λ k. Jc k l) x ]) (v 0) (v 0 ⊕ 24 ⊛ v 1 ⊕ v 2) refl) t
+    dive u β r p _ (step {x} {k} {c} h e) g m t =
+        let q = fits u (k, c) x (bsize (⟨ l ⟩ β)) r g p in
+        (⟨ l ⟩ β, S.jj k l (edge-mods φ (k, c) x g) ml h, p,
+          m + 24 * len x + wsum (λ k. Jc k l) x, 1,
+          lin (m ∷ len x ∷ Jc k l ∷ [ wsum (λ k. Jc k l) x ])
+            ((v 0 ⊕ 24 ⊛ v 1 ⊕ v 3) ⊕ cn 1 ⊕ (cn 23 ⊕ v 2))
+            (v 0 ⊕ 24 ⊛ (v 1 ⊕ cn 1) ⊕ (v 2 ⊕ v 3)) refl,
+          dive u β r p x e g.1 m t,
+          snd! {a = c} (
+            le_trans
+              (lin (br k ∷ bsize c ∷ [ bsize (⟨ l ⟩ β) ]) (v 1 ⊕ v 2 ⊕ cn 1)
+                (v 0 ⊕ v 1 ⊕ v 2 ⊕ cn 2) refl)
+              q))
+
+  -- ψ の番号の出現 l にかかる費用
+  abbrev Pair : 𝔅 → ℕ
+  Pair l = msum (λ k. Mc k l) φ + msum (λ k. Jc k l) φ
+
+  abbrev cost : Spf 𝔅 → ℕ
+  cost χ = 37 * size φ * size χ + msum Pair χ
+
+  mod _ (W : ℕ) (rW : Room W) where
+    room : (u : ℕ) → u ≤ W → Room u
+    room u p = le_trans (suc-le-suc (add-le-add (le_refl (bsize φ)) p)) rW
+
+    depth : (x : World 𝔅) → Good φ x → suc (len x) ≤ size φ
+    depth x g = given (room-at φ x g) (
+        given (pos (at φ x)) (
+          lin (len x ∷ size (at φ x) ∷ [ size φ ]) (v 0 ⊕ cn 1 ⊕ v 2 ⊕ v 1) (v 2 ⊕ (v 0 ⊕ v 1) ⊕ cn 1)
+            refl))
+
+    -- ⟨l⟩χ:証人 y で χ を言い、a まで上り、x まで下る
+    through : (l : 𝔅) (χ : Spf 𝔅)
+        → l ∈ mods ψ
+        → 2 * bsize (⟨ l ⟩ χ) ≤ W
+        → (x y : World 𝔅) → Good φ x
+        → Good φ y
+        → Wit φ l x y
+        → Rep (2 * bsize χ) y (cost χ) χ
+        → Rep (2 * bsize (⟨ l ⟩ χ)) x (cost (⟨ l ⟩ χ)) (⟨ l ⟩ χ)
+    through l χ ml p x [] g gy wit t = absurd wit.2
+    through l χ ml p x ((k, c) ∷ y) g gy wit t =
+        let u : ℕ = 2 * bsize (⟨ l ⟩ χ) in
+        let r : Room u = room u p in
+        let m : ℕ = cost χ in
+        let env : List ℕ = br l ∷ bsize χ ∷ W ∷ [ bsize φ ] in
+        let small : bsize (⟨ l ⟩ ⟨ l ⟩ χ) ≤ M =
+          le_trans
+            (given p (
+              lin env (((v 0 ⊕ cn 1) ⊕ ((v 0 ⊕ cn 1) ⊕ v 1)) ⊕ v 2)
+                (v 3 ⊕ v 2 ⊕ cn 1 ⊕ 2 ⊛ ((v 0 ⊕ cn 1) ⊕ v 1)) refl))
+            rW in
+        let small' : bsize (⟨ l ⟩ χ) ≤ M =
+          le_trans (le-add_left (bsize (⟨ l ⟩ χ)) (suc (br l))) small in
+        let wide : 2 * bsize χ ≤ u =
+          lin [ br l, bsize χ ] (2 ⊛ v 1) (2 ⊛ ((v 0 ⊕ cn 1) ⊕ v 1)) refl in
+        let narrow : suc (bsize (⟨ l ⟩ χ)) ≤ u =
+          lin [ br l, bsize χ ] (((v 0 ⊕ cn 1) ⊕ v 1) ⊕ cn 1) (2 ⊛ ((v 0 ⊕ cn 1) ⊕ v 1)) refl in
+        let t1 : Rep u ((k, c) ∷ y) m χ = widen ((k, c) ∷ y) χ wide t in
+        let t2 : Rep u y (m + Up l k gy.0) (⟨ l ⟩ χ) =
+          up-new l ml u k c y gy r wit.2.0 m χ small' t1 in
+        let t3 : Rep u wit.0 (m + Up l k gy.0 + rise l y gy.1) (⟨ l ⟩ χ) =
+          climb l ml u χ r small y wit.2.1 gy.1 (m + Up l k gy.0) t2 in
+        let t4 :
+          Rep u x (m + Up l k gy.0 + rise l y gy.1 + 24 * len x + wsum (λ k. Jc k l) x) (⟨ l ⟩ χ) =
+          dive l ml u χ r narrow x wit.1 g (m + Up l k gy.0 + rise l y gy.1) t3 in
+        enough u x (⟨ l ⟩ χ)
+          (given (rise-le l ((k, c) ∷ y) gy) (
+            given (times-mono 11 (depth ((k, c) ∷ y) gy)) (
+              given (times-mono 24 (depth x g)) (
+                given (wsum-le φ (λ k. Mc k l) ((k, c) ∷ y) gy) (
+                  given (wsum-le φ (λ k. Jc k l) x g) (
+                    lin
+                      (37 * size φ * size χ
+                        ∷ msum Pair χ
+                        ∷ Up l k gy.0
+                        ∷ rise l y gy.1
+                        ∷ len x
+                        ∷ wsum (λ k. Jc k l) x
+                        ∷ size φ
+                        ∷ len y
+                        ∷ size c
+                        ∷ Mc k l
+                        ∷ wsum (λ k. Mc k l) y
+                        ∷ msum (λ k. Mc k l) c
+                        ∷ msum (λ k. Mc k l) φ
+                        ∷ msum (λ k. Jc k l) (at φ x)
+                        ∷ [ msum (λ k. Jc k l) φ ])
+                      ((v 0 ⊕ v 1)
+                        ⊕ v 2
+                        ⊕ v 3
+                        ⊕ 24 ⊛ v 4
+                        ⊕ v 5
+                        ⊕ (2 ⊛ v 6 ⊕ 11 ⊛ (v 7 ⊕ cn 1) ⊕ (v 9 ⊕ v 10))
+                        ⊕ 11 ⊛ v 6
+                        ⊕ 24 ⊛ v 6
+                        ⊕ v 12
+                        ⊕ v 14)
+                      ((v 0 ⊕ 37 ⊛ v 6)
+                        ⊕ ((v 12 ⊕ v 14) ⊕ v 1)
+                        ⊕ ((v 2 ⊕ v 3) ⊕ 2 ⊛ v 8)
+                        ⊕ 11 ⊛ (v 7 ⊕ cn 1 ⊕ cn 1)
+                        ⊕ 24 ⊛ (v 4 ⊕ cn 1)
+                        ⊕ ((v 9 ⊕ v 10) ⊕ v 11)
+                        ⊕ (v 5 ⊕ v 13))
+                      refl))))))
+          t4
+
+    eval : (χ : Spf 𝔅)
+        → 2 * bsize χ ≤ W
+        → ((l : 𝔅) → l ∈ mods χ → l ∈ mods ψ)
+        → (x : World 𝔅) → Good φ x
+        → Forces (frame φ) (val φ) x χ
+        → Rep (2 * bsize χ) x (cost χ) χ
+    eval ⊤ p q x g s =
+        enough 2 x ⊤
+          (given (times-mono 24 (depth x g)) (
+            lin (len x ∷ [ size φ ]) (24 ⊛ v 0 ⊕ cn 1 ⊕ 24 ⊛ v 1)
+              ((cn 0 ⊕ 37 ⊛ v 1) ⊕ cn 0 ⊕ 24 ⊛ (v 0 ⊕ cn 1)) refl))
+          (top-rep x g (room 2 p))
+    eval (atom a) p q x g s =
+        enough 2 x (atom a) (lin [ size φ ] (27 ⊛ v 0) ((cn 0 ⊕ 37 ⊛ v 0) ⊕ cn 0) refl)
+          (atom-rep a x g s (room 2 p))
+    eval (a ⋏ b) p q x g s =
+        let env : List ℕ = [ bsize a, bsize b ] in
+        let ha : 2 * bsize a ≤ 2 * bsize (a ⋏ b) =
+          lin env (2 ⊛ v 0) (2 ⊛ (v 0 ⊕ v 1 ⊕ cn 1)) refl in
+        let hb : 2 * bsize b ≤ 2 * bsize (a ⋏ b) =
+          lin env (2 ⊛ v 1) (2 ⊛ (v 0 ⊕ v 1 ⊕ cn 1)) refl in
+        let hw : 2 * bsize a + 2 * bsize b ≤ 2 * bsize (a ⋏ b) =
+          lin env (2 ⊛ v 0 ⊕ 2 ⊛ v 1) (2 ⊛ (v 0 ⊕ v 1 ⊕ cn 1)) refl in
+        let hs : bsize (a ⋏ b) ≤ M =
+          le_trans
+            (given p (
+              lin (bsize a ∷ bsize b ∷ W ∷ [ bsize φ ]) (v 0 ⊕ v 1 ⊕ cn 1 ⊕ v 2)
+                (v 3 ⊕ v 2 ⊕ cn 1 ⊕ 2 ⊛ (v 0 ⊕ v 1 ⊕ cn 1)) refl))
+            rW in
+        enough (2 * bsize (a ⋏ b)) x (a ⋏ b)
+          (given (std.Nat.le_of_eq (sym (std.Nat.mul-add (37 * size φ) (size a) (size b)))) (
+            given (times-mono 36 (depth x g)) (
+              lin
+                (37 * size φ * size a
+                  ∷ 37 * size φ * size b
+                  ∷ 37 * size φ * (size a + size b)
+                  ∷ len x
+                  ∷ size φ
+                  ∷ msum Pair a
+                  ∷ [ msum Pair b ])
+                (((v 0 ⊕ v 5) ⊕ (v 1 ⊕ v 6) ⊕ 36 ⊛ v 3 ⊕ cn 1) ⊕ v 2 ⊕ 36 ⊛ v 4)
+                (((v 2 ⊕ 37 ⊛ v 4) ⊕ (v 5 ⊕ v 6)) ⊕ (v 0 ⊕ v 1) ⊕ 36 ⊛ (v 3 ⊕ cn 1)) refl)))
+          (widen x (a ⋏ b) hw (
+            both (2 * bsize a) (2 * bsize b) x g (room (2 * bsize a + 2 * bsize b) (le_trans hw p))
+              (cost a) (cost b) a b hs
+              (eval a (le_trans ha p) (λ l m. q l (in-left (mods b) m)) x g s.0)
+              (eval b (le_trans hb p) (λ l m. q l (in-right (mods a) m)) x g s.1)))
+    eval (⟨ l ⟩ χ) p q x g s =
+        through l χ (q l here) p x s.0 g s.1.0 s.1.1
+          (eval χ
+            (le_trans (lin [ br l, bsize χ ] (2 ⊛ v 1) (2 ⊛ ((v 0 ⊕ cn 1) ⊕ v 1)) refl) p)
+            (λ k m. q k (there m)) s.0 s.1.0 s.2)
+
+-- 主定理。M は ‖φ‖ + 2‖ψ‖ + 1 以上ならよい
+pub short : {T : Theory} {w : Weight T} (φ ψ : Spf 𝔅) {Mc Jc : 𝔅 → 𝔅 → ℕ}
+    → Sides T w φ ψ Mc Jc
+    → (M : ℕ) → bsize φ + 2 * bsize ψ + 1 ≤ M
+    → BC φ ψ
+    → Sz T w M
+      (37 * size φ * size ψ + msum (λ l. msum (λ k. Mc k l) φ + msum (λ k. Jc k l) φ) ψ) φ ψ
+short φ ψ S M r d =
+    let s = sound φ ψ d (frame φ) (frame-bc φ) (val φ) [] (forces-at φ φ [] tt λ θ f. f) in
+    eval S M (2 * bsize ψ) r ψ (le_refl _) (λ l m. m) [] tt s

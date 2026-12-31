@@ -1,0 +1,285 @@
+-- WC の導出(共有を許す)と、歩数・大きさの下界。計算量のノートの Def 2.4・Prop 7.1(WC)。
+-- o^k i ⊢ o^k(i ≠ o、o より小さい文字はない)の導出は、どれも k 歩以上、大きさ k²/2 以上。
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use le_refl, le_step, le_trans, suc, suc-le-suc, zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Dag use Proof, Sublist, append, len-append, many, none, step, total, total-append
+from wormlab.Wc.Basic use in-right
+from wormlab.Wc.Derivation use WDer
+from wormlab.Wc.Size use len, steps, symbols
+from wormlab.Wc.Syntax use Worm, here, there, ◌∈◌
+
+pub data Line {Λ : Type 0} (lt : Λ → Λ → Type 0) (l : List (Worm Λ × Worm Λ)) : Worm Λ → Worm Λ → Type 0 where
+  A1 : {a : Worm Λ} → Line lt l a []
+  A2 : {n : Λ} {a : Worm Λ} → Line lt l (n ∷ n ∷ a) (n ∷ a)
+  A3 : {m n : Λ} {a : Worm Λ} → lt m n → Line lt l (n ∷ a) (m ∷ a)
+  Cut : {a b c : Worm Λ} → (a, b) ∈ l → (b, c) ∈ l → Line lt l a c
+  Nec : {n : Λ} {a b : Worm Λ} → (a, b) ∈ l → Line lt l (n ∷ a) (n ∷ b)
+  R3 : {n : Λ} {a b c : Worm Λ} → (a, b) ∈ l → (a, n ∷ c) ∈ l
+      → ((x : Λ) → x ∈ b → lt n x) → Line lt l a (b ++ (n ∷ c))
+
+abbrev pub Dag : {Λ : Type 0} → (Λ → Λ → Type 0) → List (Worm Λ × Worm Λ) → Type 0
+Dag lt = Proof (Line lt)
+
+-- worm を式と見た大きさ
+abbrev pub wsize : {Λ : Type 0} → Worm Λ → ℕ
+wsize a = suc (len a)
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} where
+  line-der : (l : List (Worm Λ × Worm Λ))
+      → ((a b : Worm Λ) → (a, b) ∈ l → WDer lt a b)
+      → {a b : Worm Λ} → Line lt l a b
+      → WDer lt a b
+  line-der l h A1 = WDer.A1
+  line-der l h A2 = WDer.A2
+  line-der l h (A3 p) = WDer.A3 p
+  line-der l h (Cut m k) = WDer.Cut (h _ _ m) (h _ _ k)
+  line-der l h (Nec m) = WDer.Nec (h _ _ m)
+  line-der l h (R3 m k o) = WDer.R3 (h _ _ m) (h _ _ k) o
+
+  pub dag-sound : {l : List (Worm Λ × Worm Λ)} → Dag lt l → (a b : Worm Λ) → (a, b) ∈ l → WDer lt a b
+  dag-sound none a b m = elim m [ ]
+  dag-sound (step {l} r p) _ _ here = line-der l (dag-sound p) r
+  dag-sound (step r p) a b (there m) = dag-sound p a b m
+
+  line-mono : (l l' : List (Worm Λ × Worm Λ))
+      → Sublist l l'
+      → (a b : Worm Λ) → Line lt l a b
+      → Line lt l' a b
+  line-mono l l' h a _ A1 = A1
+  line-mono l l' h _ _ A2 = A2
+  line-mono l l' h _ _ (A3 p) = A3 p
+  line-mono l l' h a b (Cut m k) = Cut (h _ m) (h _ k)
+  line-mono l l' h _ _ (Nec m) = Nec (h _ m)
+  line-mono l l' h a _ (R3 m k o) = R3 (h _ m) (h _ k) o
+
+  -- 木を列に書き並べる
+  pub record Flat (a b : Worm Λ) (s t : ℕ) : Type 0 where
+    pub rows : List (Worm Λ × Worm Λ)
+    pub proof : Dag lt ((a, b) ∷ rows)
+    pub count : len ((a, b) ∷ rows) ≡ s
+    pub weight : total wsize ((a, b) ∷ rows) ≡ t
+
+  leaf : {a b : Worm Λ} → Line lt [] a b → Flat a b 1 (wsize a + wsize b)
+  leaf r = record { rows = []; proof = step r none; count = refl; weight = refl }
+
+  one : {a b α β : Worm Λ} {s t : ℕ}
+      → ((l : List (Worm Λ × Worm Λ)) → (a, b) ∈ l → Line lt l α β)
+      → Flat a b s t
+      → Flat α β (suc s) ((wsize α + wsize β) + t)
+  one {a} {b} {α} {β} r p = record {
+    rows = (a, b) ∷ p.rows;
+    proof = step (r ((a, b) ∷ p.rows) here) p.proof;
+    count = ap suc p.count;
+    weight = ap (λ t. (wsize α + wsize β) + t) p.weight;
+  }
+
+  two : {a b a' b' α β : Worm Λ} {s s' t t' : ℕ}
+      → ((l : List (Worm Λ × Worm Λ)) → (a, b) ∈ l → (a', b') ∈ l → Line lt l α β)
+      → Flat a b s t
+      → Flat a' b' s' t'
+      → Flat α β (suc (s + s')) ((wsize α + wsize β) + (t + t'))
+  two {a} {b} {a'} {b'} {α} {β} r p q = record {
+    rows = ((a, b) ∷ p.rows) ++ ((a', b') ∷ q.rows);
+    proof =
+      step (r (((a, b) ∷ p.rows) ++ ((a', b') ∷ q.rows)) here (in-right ((a, b) ∷ p.rows) here))
+        (append line-mono p.proof q.proof);
+    count =
+      ap suc
+        (len-append ((a, b) ∷ p.rows) ((a', b') ∷ q.rows) ∙ ap₂ (λ s t. s + t) p.count q.count);
+    weight =
+      ap (λ t. (wsize α + wsize β) + t)
+        (total-append wsize ((a, b) ∷ p.rows) ((a', b') ∷ q.rows)
+        ∙ ap₂ (λ s t. s + t) p.weight q.weight);
+  }
+
+  pub flatten : {a b : Worm Λ} (d : WDer lt a b) → Flat a b (steps d) (symbols d)
+  flatten WDer.A1 = leaf A1
+  flatten WDer.A2 = leaf A2
+  flatten (WDer.A3 p) = leaf (A3 p)
+  flatten (WDer.Cut d e) = two (λ l m k. Cut m k) (flatten d) (flatten e)
+  flatten (WDer.Nec d) = one (λ l m. Nec m) (flatten d)
+  flatten (WDer.R3 d e o) = two (λ l m k. R3 m k o) (flatten d) (flatten e)
+
+-- ------------------------------------------------------------ θ_j = o^j
+
+mod _ {Λ : Type 0} (o : Λ) where
+  -- o^j c
+  abbrev pub power : ℕ → Worm Λ → Worm Λ
+  power zero c = c
+  power (suc j) c = o ∷ power j c
+
+  -- b が a の末尾
+  abbrev End : Worm Λ → Worm Λ → Type 0
+  End b [] = [] ≡ b
+  End b (n ∷ a) = (n ∷ a ≡ b) ⊎ End b a
+
+  abbrev NonEmpty : Worm Λ → Type 0
+  NonEmpty [] = ⊥
+  NonEmpty (n ∷ a) = Unit {0}
+
+  abbrev first : Worm Λ → Λ → Λ
+  first [] z = z
+  first (n ∷ a) z = n
+
+  abbrev rest : Worm Λ → Worm Λ
+  rest [] = []
+  rest (n ∷ a) = a
+
+  empty-not : (j : ℕ) → ¬ ([] ≡ power (suc j) [])
+  empty-not j e = subst NonEmpty (sym e) tt
+
+  fresh : (i : Λ) → ¬ (i ≡ o) → (k j : ℕ) → ¬ (End (power (suc j) []) (power k [ i ]))
+  fresh i n zero j (inl e) = n (ap (λ t. first t o) e)
+  fresh i n zero j (inr e) = empty-not j e
+  fresh i n (suc k) j (inr h) = fresh i n k j h
+  fresh i n (suc k) zero (inl e) = no k (ap rest e)
+    where
+      no : (k : ℕ) → ¬ (power k [ i ] ≡ [])
+      no zero e = subst NonEmpty e tt
+      no (suc k) e = subst NonEmpty e tt
+  fresh i n (suc k) (suc j) (inl e) = fresh i n k j (self k (ap rest e))
+    where
+      self : (k : ℕ) → power k [ i ] ≡ power (suc j) [] → End (power (suc j) []) (power k [ i ])
+      self zero e = inl e
+      self (suc k) e = inl e
+
+  has : (k j : ℕ) → suc j ≤ k → End (power (suc j) []) (power k [])
+  has zero j h = elim h [ ]
+  has (suc k) j (suc-le-suc h) = go (λ p. has k j p) (std.Nat.dec_le (suc j) k)
+    where
+      go : (suc j ≤ k → End (power (suc j) []) (power k []))
+          → Dec (suc j ≤ k)
+          → (o ∷ power k [] ≡ o ∷ power j []) ⊎ End (power (suc j) []) (power k [])
+      go f (yes p) = inr (f p)
+      go f (no n) =
+          inl
+            (ap (λ t. o ∷ power t [])
+              (std.Nat.le_antisymm (std.Nat.le_of_suc-le-suc (std.Nat.lt_of_not-le n)) h))
+
+  mod _ (eq? : (n : Λ) → Dec (n ≡ o)) where
+    abbrev bump : ℕ → ℕ
+    bump zero = zero
+    bump (suc n) = suc (suc n)
+
+    abbrev if-yes : {A : Type 0} → Dec A → ℕ → ℕ
+    if-yes (yes p) n = bump n
+    if-yes (no q) n = zero
+
+    abbrev raw : Worm Λ → ℕ
+    raw [] = 1
+    raw (n ∷ a) = if-yes (eq? n) (raw a)
+
+    abbrev pred : ℕ → ℕ
+    pred zero = zero
+    pred (suc n) = n
+
+    abbrev code : Worm Λ → ℕ
+    code a = pred (raw a)
+
+    raw-θ : (j : ℕ) → raw (power j []) ≡ suc j
+    raw-θ zero = refl
+    raw-θ (suc j) = go (raw-θ j) (eq? o)
+      where
+        go : raw (power j []) ≡ suc j
+            → (d : Dec (o ≡ o)) → if-yes d (raw (power j [])) ≡ suc (suc j)
+        go h (yes p) = ap bump h
+        go h (no q) = absurd (q refl)
+
+    code-θ : (j : ℕ) → code (power j []) ≡ j
+    code-θ j = ap pred (raw-θ j)
+
+    bump-le : (m n : ℕ) → m ≤ n → bump m ≤ suc n
+    bump-le zero n h = zero-le
+    bump-le (suc m) n h = suc-le-suc h
+
+    raw-le : (a : Worm Λ) → raw a ≤ wsize a
+    raw-le [] = le_refl 1
+    raw-le (n ∷ a) = go (raw-le a) (eq? n)
+      where
+        go : raw a ≤ wsize a → (d : Dec (n ≡ o)) → if-yes d (raw a) ≤ suc (wsize a)
+        go h (yes p) = bump-le (raw a) (wsize a) h
+        go h (no q) = zero-le
+
+    pred-le : (n : ℕ) → pred n ≤ n
+    pred-le zero = zero-le
+    pred-le (suc n) = le_step (le_refl n)
+
+    code-le : (a : Worm Λ) → code a ≤ wsize a
+    code-le a = le_trans (pred-le (raw a)) (raw-le a)
+
+-- ------------------------------------------------------------ 下界
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (o : Λ) (least : (x : Λ) → ¬ (lt x o)) where
+  abbrev Hit : List (Worm Λ × Worm Λ) → ℕ → Type 0
+  Hit l j = (c : Worm Λ) × (c, power o (suc j) []) ∈ l
+
+  abbrev In : ℕ → Worm Λ → Type 0
+  In j a = End o (power o (suc j) []) a
+
+  later : {x : Worm Λ × Worm Λ} {l : List (Worm Λ × Worm Λ)} {j : ℕ} {A : Type 0}
+      → A ⊎ Hit l j
+      → A ⊎ Hit (x ∷ l) j
+  later (inl a) = inl a
+  later (inr h) = inr (h.0, there h.1)
+
+  map-left : {A B C : Type 0} → (A → B) → A ⊎ C → B ⊎ C
+  map-left f (inl a) = inl (f a)
+  map-left f (inr c) = inr c
+
+  itself : (l : List (Worm Λ × Worm Λ)) (j : ℕ) (a b : Worm Λ)
+      → b ≡ power o (suc j) []
+      → Hit ((a, b) ∷ l) j
+  itself l j a b e = (a, subst (λ z. (a, z) ∈ ((a, b) ∷ l)) e here)
+
+  -- 文字がすべて n より大きい b を前に付けても、o^j の末尾は増えない
+  skip : (j : ℕ) (n : Λ) (b c : Worm Λ)
+      → ((x : Λ) → x ∈ b → lt n x)
+      → In j (b ++ (n ∷ c))
+      → In j (n ∷ c)
+  skip j n [] c h t = t
+  skip j n (x ∷ b) c h (inl e) =
+      absurd (least n (subst (λ z. lt n z) (ap (λ t. first o t o) e) (h x here)))
+  skip j n (x ∷ b) c h (inr t) = skip j n b c (λ y m. h y (there m)) t
+
+  row-new : (l : List (Worm Λ × Worm Λ)) (j : ℕ)
+      → ((a b : Worm Λ) → (a, b) ∈ l → In j b → In j a ⊎ Hit l j)
+      → (a b : Worm Λ) → Line lt l a b
+      → In j b
+      → In j a ⊎ Hit ((a, b) ∷ l) j
+  row-new l j h a _ A1 t = absurd (empty-not o j t)
+  row-new l j h _ _ A2 t = inl (inr t)
+  row-new l j h _ _ (A3 p) (inl e) = inr (itself l j _ _ e)
+  row-new l j h _ _ (A3 p) (inr t) = inl (inr t)
+  row-new l j h a b (Cut m k) t = elim (h _ _ k t) [ inl u ↦ later (h _ _ m u) | inr u ↦ later (inr u) ]
+  row-new l j h _ _ (Nec m) (inl e) = inr (itself l j _ _ e)
+  row-new l j h _ _ (Nec m) (inr t) = later (map-left inr (h _ _ m t))
+  row-new l j h a _ (R3 {n} {b} {c} m k q) t = later (h _ _ k (skip j n b c q t))
+
+  appears : (l : List (Worm Λ × Worm Λ))
+      → Dag lt l
+      → (j : ℕ) (a b : Worm Λ) → (a, b) ∈ l
+      → In j b
+      → In j a ⊎ Hit l j
+  appears _ none j a b m t = elim m [ ]
+  appears _ (step {l} {φ} {ψ} r p) j _ _ here t = row-new l j (appears l p j) φ ψ r t
+  appears _ (step {l} r p) j a b (there m) t = later (appears l p j a b m t)
+
+  pub linear-lower : (i : Λ)
+      → ¬ (i ≡ o)
+      → ((n : Λ) → Dec (n ≡ o))
+      → (k : ℕ) (l : List (Worm Λ × Worm Λ)) → Dag lt l
+      → (power o k [ i ], power o k []) ∈ l
+      → (k ≤ len l) × (k * k ≤ total wsize l + total wsize l)
+  linear-lower i n eq? k l p m = many wsize (code o eq?) (code-le o eq?) k l rows
+    where
+      rows : (j : ℕ)
+          → 1 ≤ j
+          → j ≤ k
+          → (a : Worm Λ) × (b : Worm Λ) × (a, b) ∈ l × (code o eq? b ≡ j)
+      rows zero a b = elim a [ ]
+      rows (suc j) a b = elim (appears l p j (power o k [ i ]) (power o k []) m (has o k j b)) [
+        | inl t ↦ absurd (fresh o i n k j t)
+        | inr h ↦ (h.0, power o (suc j) [], h.1, code-θ o eq? (suc j))
+      ]

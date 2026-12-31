@@ -1,0 +1,357 @@
+-- RC の導出(共有を許す)と、歩数・大きさの下界。計算量のノートの Def 2.4・Prop 7.1。
+-- ⟨o⟩^k⟨i⟩⊤ ⊢ ⟨o⟩^k⊤(i ≠ o)の導出は、どれも k 歩以上、大きさ k²/2 以上。
+-- 証明:θ_j = ⟨o⟩^j⊤ が右辺に新しく部分式として現れるには、右辺がちょうど θ_j の行が要る。
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    le_refl, le_step, le_trans, suc, suc-le-suc, zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Dag use Proof, Sublist, append, len-append, many, none, step, total, total-append
+from wormlab.Lin use cn, v, ◌⊕◌, ◌⊛◌
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Size use size, steps, symbols
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Wc.Basic use in-right
+from wormlab.Wc.Size use len
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+-- 1 行:公理か、l の行を前提にした規則の結論
+pub data Line {Λ : Type 0} (lt : Λ → Λ → Type 0) (l : List (Spf Λ × Spf Λ)) : Spf Λ → Spf Λ → Type 0 where
+  Id : {a : Spf Λ} → Line lt l a a
+  Top : {a : Spf Λ} → Line lt l a ⊤
+  ∧E1 : {a b : Spf Λ} → Line lt l (a ⋏ b) a
+  ∧E2 : {a b : Spf Λ} → Line lt l (a ⋏ b) b
+  ∧I : {a b c : Spf Λ} → (a, b) ∈ l → (a, c) ∈ l → Line lt l a (b ⋏ c)
+  Cut : {a b c : Spf Λ} → (a, b) ∈ l → (b, c) ∈ l → Line lt l a c
+  Nec : {n : Λ} {a b : Spf Λ} → (a, b) ∈ l → Line lt l (⟨ n ⟩ a) (⟨ n ⟩ b)
+  Four : {n : Λ} {a : Spf Λ} → Line lt l (⟨ n ⟩ ⟨ n ⟩ a) (⟨ n ⟩ a)
+  Mono : {m n : Λ} {a : Spf Λ} → lt m n → Line lt l (⟨ n ⟩ a) (⟨ m ⟩ a)
+  J : {m n : Λ} {a b : Spf Λ} → lt m n → Line lt l (⟨ n ⟩ a ⋏ ⟨ m ⟩ b) (⟨ n ⟩ (a ⋏ ⟨ m ⟩ b))
+
+-- 導出
+abbrev pub Dag : {Λ : Type 0} → (Λ → Λ → Type 0) → List (Spf Λ × Spf Λ) → Type 0
+Dag lt = Proof (Line lt)
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} where
+  -- 木の導出(Der)と同じものを導く
+  line-der : (l : List (Spf Λ × Spf Λ))
+      → ((φ ψ : Spf Λ) → (φ, ψ) ∈ l → Der lt φ ψ)
+      → {φ ψ : Spf Λ} → Line lt l φ ψ
+      → Der lt φ ψ
+  line-der l h Id = Der.Id
+  line-der l h Top = Der.Top
+  line-der l h ∧E1 = Der.∧E1
+  line-der l h ∧E2 = Der.∧E2
+  line-der l h (∧I m k) = Der.∧I (h _ _ m) (h _ _ k)
+  line-der l h (Cut m k) = Der.Cut (h _ _ m) (h _ _ k)
+  line-der l h (Nec m) = Der.Nec (h _ _ m)
+  line-der l h Four = Der.Four
+  line-der l h (Mono p) = Der.Mono p
+  line-der l h (J p) = Der.J p
+
+  pub dag-sound : {l : List (Spf Λ × Spf Λ)} → Dag lt l → (φ ψ : Spf Λ) → (φ, ψ) ∈ l → Der lt φ ψ
+  dag-sound none φ ψ m = elim m [ ]
+  dag-sound (step {l} r p) _ _ here = line-der l (dag-sound p) r
+  dag-sound (step r p) φ ψ (there m) = dag-sound p φ ψ m
+
+  line-mono : (l l' : List (Spf Λ × Spf Λ))
+      → Sublist l l'
+      → (φ ψ : Spf Λ) → Line lt l φ ψ
+      → Line lt l' φ ψ
+  line-mono l l' h φ _ Id = Id
+  line-mono l l' h φ _ Top = Top
+  line-mono l l' h _ ψ ∧E1 = ∧E1
+  line-mono l l' h _ ψ ∧E2 = ∧E2
+  line-mono l l' h φ _ (∧I m k) = ∧I (h _ m) (h _ k)
+  line-mono l l' h φ ψ (Cut m k) = Cut (h _ m) (h _ k)
+  line-mono l l' h _ _ (Nec m) = Nec (h _ m)
+  line-mono l l' h _ _ Four = Four
+  line-mono l l' h _ _ (Mono p) = Mono p
+  line-mono l l' h _ _ (J p) = J p
+
+  -- 木を列に書き並べる。歩数と大きさは同じ
+  pub record Flat (φ ψ : Spf Λ) (s t : ℕ) : Type 0 where
+    pub rows : List (Spf Λ × Spf Λ)
+    pub proof : Dag lt ((φ, ψ) ∷ rows)
+    pub count : len ((φ, ψ) ∷ rows) ≡ s
+    pub weight : total size ((φ, ψ) ∷ rows) ≡ t
+
+  ax : {φ ψ : Spf Λ} → Line lt [] φ ψ → Flat φ ψ 1 (size φ + size ψ)
+  ax r = record { rows = []; proof = step r none; count = refl; weight = refl }
+
+  one : {φ ψ α β : Spf Λ} {s t : ℕ}
+      → ((l : List (Spf Λ × Spf Λ)) → (φ, ψ) ∈ l → Line lt l α β)
+      → Flat φ ψ s t
+      → Flat α β (suc s) ((size α + size β) + t)
+  one {φ} {ψ} {α} {β} r p = record {
+    rows = (φ, ψ) ∷ p.rows;
+    proof = step (r ((φ, ψ) ∷ p.rows) here) p.proof;
+    count = ap suc p.count;
+    weight = ap (λ t. (size α + size β) + t) p.weight;
+  }
+
+  two : {φ ψ φ' ψ' α β : Spf Λ} {s s' t t' : ℕ}
+      → ((l : List (Spf Λ × Spf Λ)) → (φ, ψ) ∈ l → (φ', ψ') ∈ l → Line lt l α β)
+      → Flat φ ψ s t
+      → Flat φ' ψ' s' t'
+      → Flat α β (suc (s + s')) ((size α + size β) + (t + t'))
+  two {φ} {ψ} {φ'} {ψ'} {α} {β} r p q = record {
+    rows = ((φ, ψ) ∷ p.rows) ++ ((φ', ψ') ∷ q.rows);
+    proof =
+      step
+        (r (((φ, ψ) ∷ p.rows) ++ ((φ', ψ') ∷ q.rows)) here (in-right ((φ, ψ) ∷ p.rows) here))
+        (append line-mono p.proof q.proof);
+    count =
+      ap suc
+        (len-append ((φ, ψ) ∷ p.rows) ((φ', ψ') ∷ q.rows)
+        ∙ std.Path.ap₂ (λ s t. s + t) p.count q.count);
+    weight =
+      ap (λ t. (size α + size β) + t)
+        (total-append size ((φ, ψ) ∷ p.rows) ((φ', ψ') ∷ q.rows)
+        ∙ std.Path.ap₂ (λ s t. s + t) p.weight q.weight);
+  }
+
+  pub flatten : {φ ψ : Spf Λ} (d : Der lt φ ψ) → Flat φ ψ (steps d) (symbols d)
+  flatten Der.Id = ax Id
+  flatten Der.Top = ax Top
+  flatten Der.∧E1 = ax ∧E1
+  flatten Der.∧E2 = ax ∧E2
+  flatten (Der.∧I d e) = two (λ l m k. ∧I m k) (flatten d) (flatten e)
+  flatten (Der.Cut d e) = two (λ l m k. Cut m k) (flatten d) (flatten e)
+  flatten (Der.Nec d) = one (λ l m. Nec m) (flatten d)
+  flatten Der.Four = ax Four
+  flatten (Der.Mono p) = ax (Mono p)
+  flatten (Der.J p) = ax (J p)
+
+-- ------------------------------------------------------------ θ_j = ⟨o⟩^j⊤
+
+mod _ {Λ : Type 0} (o : Λ) where
+  -- ⟨o⟩^j χ
+  abbrev pub tower : ℕ → Spf Λ → Spf Λ
+  tower zero χ = χ
+  tower (suc j) χ = ⟨ o ⟩ tower j χ
+
+  -- θ が φ の部分式
+  abbrev pub Within : Spf Λ → Spf Λ → Type 0
+  Within θ ⊤ = ⊤ ≡ θ
+  Within θ (atom p) = atom p ≡ θ
+  Within θ (a ⋏ b) = (a ⋏ b ≡ θ) ⊎ (Within θ a ⊎ Within θ b)
+  Within θ (⟨ n ⟩ a) = (⟨ n ⟩ a ≡ θ) ⊎ Within θ a
+
+  abbrev pub θ : ℕ → Spf Λ
+  θ j = tower j ⊤
+
+  abbrev Dia : Spf Λ → Type 0
+  Dia ⊤ = ⊥
+  Dia (atom p) = ⊥
+  Dia (a ⋏ b) = ⊥
+  Dia (⟨ n ⟩ a) = Unit {0}
+
+  abbrev Meet : Spf Λ → Type 0
+  Meet ⊤ = Unit {0}
+  Meet (atom p) = Unit {0}
+  Meet (a ⋏ b) = ⊥
+  Meet (⟨ n ⟩ a) = Unit {0}
+
+  pub top-not : (j : ℕ) → ¬ (⊤ ≡ θ (suc j))
+  top-not j e = subst Dia (sym e) tt
+
+  pub and-not : (a b : Spf Λ) (j : ℕ) → ¬ (a ⋏ b ≡ θ j)
+  and-not a b zero e = subst Meet (sym e) tt
+  and-not a b (suc j) e = subst Meet (sym e) tt
+
+  abbrev index : Spf Λ → Λ → Λ
+  index ⊤ z = z
+  index (atom p) z = z
+  index (a ⋏ b) z = z
+  index (⟨ n ⟩ a) z = n
+
+  abbrev pub under : Spf Λ → Spf Λ
+  under ⊤ = ⊤
+  under (atom p) = ⊤
+  under (a ⋏ b) = ⊤
+  under (⟨ n ⟩ a) = a
+
+  -- 左辺 ⟨o⟩^k⟨i⟩⊤ は θ_1, θ_2, … を部分式に持たない
+  pub fresh : (i : Λ) → ¬ (i ≡ o) → (k j : ℕ) → ¬ (Within (θ (suc j)) (tower k (⟨ i ⟩ ⊤)))
+  fresh i n zero j (inl e) = n (ap (λ t. index t o) e)
+  fresh i n zero j (inr e) = top-not j e
+  fresh i n (suc k) j (inr h) = fresh i n k j h
+  fresh i n (suc k) zero (inl e) = no k (ap under e)
+    where
+      no : (k : ℕ) → ¬ (tower k (⟨ i ⟩ ⊤) ≡ ⊤)
+      no zero e = subst Dia e tt
+      no (suc k) e = subst Dia e tt
+  fresh i n (suc k) (suc j) (inl e) = fresh i n k j (self k (ap under e))
+    where
+      self : (k : ℕ) → tower k (⟨ i ⟩ ⊤) ≡ θ (suc j) → Within (θ (suc j)) (tower k (⟨ i ⟩ ⊤))
+      self zero e = inl e
+      self (suc k) e = inl e
+
+  -- 右辺 θ_k は θ_1, …, θ_k を部分式に持つ
+  pub has : (k j : ℕ) → suc j ≤ k → Within (θ (suc j)) (θ k)
+  has zero j h = elim h [ ]
+  has (suc k) j (suc-le-suc h) = go (λ p. has k j p) (std.Nat.dec_le (suc j) k)
+    where
+      go : (suc j ≤ k → Within (θ (suc j)) (θ k))
+          → Dec (suc j ≤ k)
+          → (⟨ o ⟩ θ k ≡ ⟨ o ⟩ θ j) ⊎ Within (θ (suc j)) (θ k)
+      go f (yes p) = inr (f p)
+      go f (no n) =
+          inl
+            (ap (λ t. ⟨ o ⟩ θ t)
+              (std.Nat.le_antisymm (std.Nat.le_of_suc-le-suc (std.Nat.lt_of_not-le n)) h))
+
+  -- θ_j の番号 j(θ_j でない式には 0)
+  mod _ (eq? : (n : Λ) → Dec (n ≡ o)) where
+    abbrev bump : ℕ → ℕ
+    bump zero = zero
+    bump (suc n) = suc (suc n)
+
+    abbrev if-yes : {A : Type 0} → Dec A → ℕ → ℕ
+    if-yes (yes p) n = bump n
+    if-yes (no q) n = zero
+
+    abbrev raw : Spf Λ → ℕ
+    raw ⊤ = 1
+    raw (atom p) = 0
+    raw (a ⋏ b) = 0
+    raw (⟨ n ⟩ a) = if-yes (eq? n) (raw a)
+
+    abbrev pred : ℕ → ℕ
+    pred zero = zero
+    pred (suc n) = n
+
+    abbrev pub code : Spf Λ → ℕ
+    code a = pred (raw a)
+
+    raw-θ : (j : ℕ) → raw (θ j) ≡ suc j
+    raw-θ zero = refl
+    raw-θ (suc j) = go (raw-θ j) (eq? o)
+      where
+        go : raw (θ j) ≡ suc j → (d : Dec (o ≡ o)) → if-yes d (raw (θ j)) ≡ suc (suc j)
+        go h (yes p) = ap bump h
+        go h (no q) = absurd (q refl)
+
+    pub code-θ : (j : ℕ) → code (θ j) ≡ j
+    code-θ j = ap pred (raw-θ j)
+
+    bump-le : (m n : ℕ) → m ≤ n → bump m ≤ suc n
+    bump-le zero n h = zero-le
+    bump-le (suc m) n h = suc-le-suc h
+
+    raw-le : (a : Spf Λ) → raw a ≤ size a
+    raw-le ⊤ = le_refl 1
+    raw-le (atom p) = zero-le
+    raw-le (a ⋏ b) = zero-le
+    raw-le (⟨ n ⟩ a) = go (raw-le a) (eq? n)
+      where
+        go : raw a ≤ size a → (d : Dec (n ≡ o)) → if-yes d (raw a) ≤ suc (size a)
+        go h (yes p) = bump-le (raw a) (size a) h
+        go h (no q) = zero-le
+
+    pred-le : (n : ℕ) → pred n ≤ n
+    pred-le zero = zero-le
+    pred-le (suc n) = le_step (le_refl n)
+
+    pub code-le : (a : Spf Λ) → code a ≤ size a
+    code-le a = le_trans (pred-le (raw a)) (raw-le a)
+
+-- ------------------------------------------------------------ 下界
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (o : Λ) where
+  -- 右辺が θ_(j+1) の行
+  abbrev Hit : List (Spf Λ × Spf Λ) → ℕ → Type 0
+  Hit l j = (χ : Spf Λ) × (χ, θ o (suc j)) ∈ l
+
+  later : {x : Spf Λ × Spf Λ} {l : List (Spf Λ × Spf Λ)} {j : ℕ} {A : Type 0}
+      → A ⊎ Hit l j
+      → A ⊎ Hit (x ∷ l) j
+  later (inl a) = inl a
+  later (inr h) = inr (h.0, there h.1)
+
+  map-left : {A B C : Type 0} → (A → B) → A ⊎ C → B ⊎ C
+  map-left f (inl a) = inl (f a)
+  map-left f (inr c) = inr c
+
+  -- 新しく現れる θ_(j+1) には、右辺がちょうどそれの行がある
+  row-new : (l : List (Spf Λ × Spf Λ)) (j : ℕ)
+      → ((φ ψ : Spf Λ)
+          → (φ, ψ) ∈ l
+          → Within o (θ o (suc j)) ψ
+          → Within o (θ o (suc j)) φ ⊎ Hit l j)
+      → (φ ψ : Spf Λ) → Line lt l φ ψ
+      → Within o (θ o (suc j)) ψ
+      → Within o (θ o (suc j)) φ ⊎ Hit ((φ, ψ) ∷ l) j
+  row-new l j h φ _ Id t = inl t
+  row-new l j h φ _ Top t = absurd (top-not o j t)
+  row-new l j h _ ψ ∧E1 t = inl (inr (inl t))
+  row-new l j h _ ψ ∧E2 t = inl (inr (inr t))
+  row-new l j h φ _ (∧I {b} {c} m k) (inl e) = absurd (and-not o b c (suc j) e)
+  row-new l j h φ _ (∧I m k) (inr (inl t)) = later (h _ _ m t)
+  row-new l j h φ _ (∧I m k) (inr (inr t)) = later (h _ _ k t)
+  row-new l j h φ ψ (Cut m k) t = elim (h _ _ k t) [ inl u ↦ later (h _ _ m u) | inr u ↦ later (inr u) ]
+  row-new l j h _ _ (Nec {n} {a} {b} m) (inl e) =
+      inr (⟨ n ⟩ a, subst (λ z. (⟨ n ⟩ a, z) ∈ ((⟨ n ⟩ a, ⟨ n ⟩ b) ∷ l)) e here)
+  row-new l j h _ _ (Nec m) (inr t) = later (map-left inr (h _ _ m t))
+  row-new l j h _ _ Four t = inl (inr t)
+  row-new l j h _ _ (Mono {m} {n} {a} p) (inl e) =
+      inr (⟨ n ⟩ a, subst (λ z. (⟨ n ⟩ a, z) ∈ ((⟨ n ⟩ a, ⟨ m ⟩ a) ∷ l)) e here)
+  row-new l j h _ _ (Mono p) (inr t) = inl (inr t)
+  row-new l j h _ _ (J {m} {a} {b} p) (inl e) =
+      absurd (and-not o a (⟨ m ⟩ b) j (ap (under o) e))
+  row-new l j h _ _ (J {m} {a} {b} p) (inr (inl e)) = absurd (and-not o a (⟨ m ⟩ b) (suc j) e)
+  row-new l j h _ _ (J p) (inr (inr (inl t))) = inl (inr (inl (inr t)))
+  row-new l j h _ _ (J p) (inr (inr (inr t))) = inl (inr (inr t))
+
+  pub appears : (l : List (Spf Λ × Spf Λ))
+      → Dag lt l
+      → (j : ℕ) (φ ψ : Spf Λ) → (φ, ψ) ∈ l
+      → Within o (θ o (suc j)) ψ
+      → Within o (θ o (suc j)) φ ⊎ Hit l j
+  appears _ none j φ ψ m t = elim m [ ]
+  appears _ (step {l} {φ} {ψ} r p) j _ _ here t = row-new l j (appears l p j) φ ψ r t
+  appears _ (step {l} r p) j φ ψ (there m) t = later (appears l p j φ ψ m t)
+
+  -- 計算量のノートの Prop 7.1(RC)
+  pub linear-lower : (i : Λ)
+      → ¬ (i ≡ o)
+      → ((n : Λ) → Dec (n ≡ o))
+      → (k : ℕ) (l : List (Spf Λ × Spf Λ)) → Dag lt l
+      → (tower o k (⟨ i ⟩ ⊤), θ o k) ∈ l
+      → (k ≤ len l) × (k * k ≤ total size l + total size l)
+  linear-lower i n eq? k l p m = many size (code o eq?) (code-le o eq?) k l rows
+    where
+      rows : (j : ℕ)
+          → 1 ≤ j
+          → j ≤ k
+          → (φ : Spf Λ) × (ψ : Spf Λ) × (φ, ψ) ∈ l × (code o eq? ψ ≡ j)
+      rows zero a b = elim a [ ]
+      rows (suc j) a b = elim (appears l p j (tower o k (⟨ i ⟩ ⊤)) (θ o k) m (has o k j b)) [
+        | inl t ↦ absurd (fresh o i n k j t)
+        | inr h ↦ (h.0, θ o (suc j), h.1, code-θ o eq? (suc j))
+      ]
+
+  -- 上からの評価は定数倍を除いて合う:k + 1 歩、大きさ k² + 4k + 3 の木がある
+  abbrev pub nested : (i : Λ) (k : ℕ) → Der lt (tower o k (⟨ i ⟩ ⊤)) (θ o k)
+  nested i zero = Der.Top
+  nested i (suc k) = Der.Nec (nested i k)
+
+  pub nested-steps : (i : Λ) (k : ℕ) → steps (nested i k) ≡ suc k
+  nested-steps i zero = refl
+  nested-steps i (suc k) = ap suc (nested-steps i k)
+
+  size-tower : (k : ℕ) (χ : Spf Λ) → size (tower o k χ) ≡ size χ + k
+  size-tower zero χ = refl
+  size-tower (suc k) χ = ap suc (size-tower k χ)
+
+  pub nested-symbols : (i : Λ) (k : ℕ) → symbols (nested i k) ≤ k * k + (4 * k + 3)
+  nested-symbols i zero = le_refl 3
+  nested-symbols i (suc k) =
+      std.Path.subst₂ (λ (s t : ℕ). s + symbols (nested i k) ≤ t + (4 * suc k + 3))
+        (sym (std.Path.ap₂ (λ s t. s + t) (size-tower (suc k) (⟨ i ⟩ ⊤)) (size-tower (suc k) ⊤)))
+        (sym (wormlab.Dag.square k))
+        (wormlab.Lin.given (nested-symbols i k)
+          (wormlab.Lin.lin (k ∷ k * k ∷ [ symbols (nested i k) ])
+            ((((cn 2 ⊕ (v 0 ⊕ cn 1)) ⊕ (cn 1 ⊕ (v 0 ⊕ cn 1))) ⊕ v 2) ⊕ (v 1 ⊕ (4 ⊛ v 0 ⊕ cn 3)))
+            ((((v 1 ⊕ (v 0 ⊕ v 0)) ⊕ cn 1) ⊕ (4 ⊛ (v 0 ⊕ cn 1) ⊕ cn 3)) ⊕ v 2) refl))

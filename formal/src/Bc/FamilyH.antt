@@ -1,0 +1,285 @@
+-- 族 H(Bc.TreeLower の X_d ⊢ Y_d と X_d ⊢ ()Y_d)の、制限のない導出。計算量のノートの Prop 6.19 (ii)。
+--   上:副条件に結論にない語 ()Y_d を使えば、O(d + 1) 歩・大きさ O((d + 1)²) の木の導出がある
+--   下:共有を許しても、d + 1 歩以上、大きさ 1 + … + d 以上が要る
+-- 下界の証明:P_i(Bc.Optimal)から出る比較 a ⊢ b(a ∈ P_(i+1)、b ∉ P_(i+1))の導出には、
+-- それより前に P_i から出る比較の行がある。1 点のフレームでの健全性から出る。
+from std.Bool use Bool, false, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    add-le-add, le-add_left, le-add_right, le_refl, le_step, le_trans, suc, suc-le-suc, zero,
+    zero-le, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bc.Dag use Dag, Line, Rows, tsymbols
+from wormlab.Bc.Derivation use BC
+from wormlab.Bc.Nesting use μ
+from wormlab.Bc.Optimal use P, back, blank, loop, mu-in, to
+from wormlab.Bc.Size use br, bsize
+from wormlab.Bc.Syntax use right, word
+from wormlab.Bc.TreeLower use X, Y, more
+from wormlab.Bc.TreeSize use tsize
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Dag use none, square, step, sum, total
+from wormlab.Lin use cn, given, lin, v, ◌⊕◌, ◌⊛◌
+from wormlab.Rc.Kripke use Forces
+from wormlab.Rc.Syntax use Spf, ⊤, ⟨◌⟩◌
+from wormlab.Wc.Size use len
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+-- ------------------------------------------------------------ 上から
+
+-- ()b。b との比較は公理
+abbrev up : 𝔅 → 𝔅
+up b = 𝔅.⟨◌⟩◌ 𝔅.⊤ b
+
+-- (()b)⊤ ⊢ ()(b)⊤ と (()b)⊤ ⊢ ()()(b)⊤
+abbrev once : (b : 𝔅) → BC (⟨ up b ⟩ ⊤) (⟨ 𝔅.⊤ ⟩ ⟨ b ⟩ ⊤)
+once b = more {u = up b} {v = b} {φ = ⊤} BC.Id (BC.Mon true BC.Id BC.Id)
+
+abbrev twice : (b : 𝔅) → BC (⟨ up b ⟩ ⊤) (⟨ 𝔅.⊤ ⟩ ⟨ 𝔅.⊤ ⟩ ⟨ b ⟩ ⊤)
+twice b = more {u = up b} {v = 𝔅.⊤} {φ = ⟨ b ⟩ ⊤} (BC.Mon false BC.Top BC.Id) (once b)
+
+-- X_d ⊢ ()Y_d。1 つ小さい d の導出を 1 回だけ使う
+abbrev pub strict : (d : ℕ) → BC (word (X d)) (word (right (Y d) true))
+strict zero = BC.Id
+strict (suc d) = BC.Cut (BC.Mon {b = up (Y d)} false BC.Id (strict d)) (twice (Y d))
+
+abbrev pub weak : (d : ℕ) → BC (word (X d)) (word (right (Y d) false))
+weak zero = BC.Top
+weak (suc d) = BC.Cut (BC.Mon {b = up (Y d)} false BC.Id (strict d)) (once (Y d))
+
+pub strict-steps : (d : ℕ) → tsize (strict d) ≤ 26 * d + 1
+strict-steps zero = le_refl 1
+strict-steps (suc d) =
+    given (strict-steps d)
+      (lin (d ∷ [ tsize (strict d) ]) (((((cn 1 ⊕ v 1) ⊕ cn 1) ⊕ cn 23) ⊕ cn 1) ⊕ (26 ⊛ v 0 ⊕ cn 1))
+        ((26 ⊛ (v 0 ⊕ cn 1) ⊕ cn 1) ⊕ v 1) refl)
+
+pub bsize-word : (b : 𝔅) → bsize (word b) ≡ suc (br b)
+bsize-word 𝔅.⊤ = refl
+bsize-word (𝔅.⟨◌⟩◌ x c) =
+    ap (λ t. suc (br x) + t) (bsize-word c) ∙ ap suc (std.Nat.suc-add (br x) (br c))
+
+-- more が足す記号の数
+more-symbols : (u w : 𝔅) (φ : Spf 𝔅) (s : BC (word u) (word (right w true))) (d : BC (⟨ u ⟩ ⊤) (⟨ w ⟩ φ))
+    → tsymbols (more {u = u} {v = w} {φ = φ} s d)
+      ≤ (tsymbols d + tsymbols s)
+        + ((((9 * br u + 10 * br w) + 10 * bsize φ) + bsize (word u)) + 39)
+more-symbols u w φ s d =
+    lin (br u ∷ br w ∷ bsize φ ∷ bsize (word u) ∷ tsymbols d ∷ [ tsymbols s ])
+      ((((v 0 ⊕ cn 1) ⊕ cn 1) ⊕ (cn 1 ⊕ ((v 1 ⊕ cn 1) ⊕ v 2))) ⊕ (((((v 0 ⊕ cn 1) ⊕ cn 1) ⊕ ((((v 0 ⊕ cn 1) ⊕ cn 1) ⊕ ((v 1 ⊕ cn 1) ⊕ v 2)) ⊕ cn 1)) ⊕ ((((v 0 ⊕ cn 1) ⊕ cn 1) ⊕ ((v 0 ⊕ cn 1) ⊕ cn 1)) ⊕ v 4)) ⊕ ((((((v 0 ⊕ cn 1) ⊕ cn 1) ⊕ ((v 1 ⊕ cn 1) ⊕ v 2)) ⊕ cn 1) ⊕ (cn 1 ⊕ ((v 1 ⊕ cn 1) ⊕ v 2))) ⊕ (((((((v 0 ⊕ cn 1) ⊕ cn 1) ⊕ ((v 1 ⊕ cn 1) ⊕ v 2)) ⊕ cn 1) ⊕ ((v 0 ⊕ cn 1) ⊕ ((cn 1 ⊕ ((v 1 ⊕ cn 1) ⊕ v 2)) ⊕ cn 1))) ⊕ v 5) ⊕ ((((v 0 ⊕ cn 1) ⊕ ((cn 1 ⊕ ((v 1 ⊕ cn 1) ⊕ v 2)) ⊕ cn 1)) ⊕ (cn 1 ⊕ ((v 1 ⊕ cn 1) ⊕ v 2))) ⊕ ((((cn 1 ⊕ ((v 1 ⊕ cn 1) ⊕ v 2)) ⊕ cn 1) ⊕ ((v 1 ⊕ cn 1) ⊕ v 2)) ⊕ (v 3 ⊕ cn 1)))))))
+      ((v 4 ⊕ v 5) ⊕ (((((9 ⊛ v 0) ⊕ (10 ⊛ v 1)) ⊕ (10 ⊛ v 2)) ⊕ v 3) ⊕ cn 39)) refl
+
+once-symbols : (b : 𝔅) → tsymbols (once b) ≤ (21 * br b + 5 * bsize (word b)) + 70
+once-symbols b =
+    le_trans (more-symbols (up b) b ⊤ BC.Id (BC.Mon true BC.Id BC.Id))
+      (lin (br b ∷ [ bsize (word b) ])
+        ((((((((cn 0 ⊕ v 0) ⊕ cn 1) ⊕ cn 1) ⊕ cn 1) ⊕ ((v 0 ⊕ cn 1) ⊕ cn 1)) ⊕ ((cn 1 ⊕ cn 1) ⊕ ((cn 1 ⊕ v 1) ⊕ (cn 1 ⊕ v 1)))) ⊕ ((cn 1 ⊕ v 1) ⊕ (cn 1 ⊕ v 1))) ⊕ (((((9 ⊛ ((cn 0 ⊕ v 0) ⊕ cn 1)) ⊕ (10 ⊛ v 0)) ⊕ (10 ⊛ cn 1)) ⊕ (cn 1 ⊕ v 1)) ⊕ cn 39))
+        (((21 ⊛ v 0) ⊕ (5 ⊛ v 1)) ⊕ cn 70) refl)
+
+twice-symbols : (b : 𝔅) → tsymbols (twice b) ≤ (40 * br b + 8 * bsize (word b)) + 145
+twice-symbols b =
+    le_trans (more-symbols (up b) 𝔅.⊤ (⟨ b ⟩ ⊤) (BC.Mon false BC.Top BC.Id) (once b))
+      (given (once-symbols b)
+        (lin (br b ∷ bsize (word b) ∷ [ tsymbols (once b) ])
+          (((v 2 ⊕ (((cn 1 ⊕ v 1) ⊕ (cn 1 ⊕ cn 1)) ⊕ ((v 1 ⊕ cn 1) ⊕ (cn 1 ⊕ cn 1)))) ⊕ (((((9 ⊛ ((cn 0 ⊕ v 0) ⊕ cn 1)) ⊕ (10 ⊛ cn 0)) ⊕ (10 ⊛ ((v 0 ⊕ cn 1) ⊕ cn 1))) ⊕ (cn 1 ⊕ v 1)) ⊕ cn 39)) ⊕ (((21 ⊛ v 0) ⊕ (5 ⊛ v 1)) ⊕ cn 70))
+          ((((40 ⊛ v 0) ⊕ (8 ⊛ v 1)) ⊕ cn 145) ⊕ v 2) refl))
+
+strict-step : (d : ℕ)
+    → tsymbols (strict (suc d))
+      ≤ tsymbols (strict d)
+        + (((2 * br (X d) + 42 * br (Y d)) + 8 * bsize (word (Y d))) + 158)
+strict-step d =
+    given (twice-symbols (Y d))
+      (lin (br (X d) ∷ br (Y d) ∷ bsize (word (Y d)) ∷ tsymbols (strict d) ∷ [ tsymbols (twice (Y d)) ])
+        (((((v 0 ⊕ cn 1) ⊕ cn 1) ⊕ (cn 1 ⊕ (cn 1 ⊕ ((v 1 ⊕ cn 1) ⊕ cn 1)))) ⊕ (((((v 0 ⊕ cn 1) ⊕ cn 1) ⊕ ((((cn 0 ⊕ v 1) ⊕ cn 1) ⊕ cn 1) ⊕ cn 1)) ⊕ ((cn 1 ⊕ cn 1) ⊕ v 3)) ⊕ v 4)) ⊕ (((40 ⊛ v 1) ⊕ (8 ⊛ v 2)) ⊕ cn 145))
+        ((v 3 ⊕ ((((2 ⊛ v 0) ⊕ (42 ⊛ v 1)) ⊕ (8 ⊛ v 2)) ⊕ cn 158)) ⊕ v 4) refl)
+
+weak-step : (d : ℕ)
+    → tsymbols (weak (suc d))
+      ≤ tsymbols (strict d)
+        + (((2 * br (X d) + 23 * br (Y d)) + 5 * bsize (word (Y d))) + 82)
+weak-step d =
+    given (once-symbols (Y d))
+      (lin (br (X d) ∷ br (Y d) ∷ bsize (word (Y d)) ∷ tsymbols (strict d) ∷ [ tsymbols (once (Y d)) ])
+        (((((v 0 ⊕ cn 1) ⊕ cn 1) ⊕ (cn 1 ⊕ ((v 1 ⊕ cn 1) ⊕ cn 1))) ⊕ (((((v 0 ⊕ cn 1) ⊕ cn 1) ⊕ ((((cn 0 ⊕ v 1) ⊕ cn 1) ⊕ cn 1) ⊕ cn 1)) ⊕ ((cn 1 ⊕ cn 1) ⊕ v 3)) ⊕ v 4)) ⊕ (((21 ⊛ v 1) ⊕ (5 ⊛ v 2)) ⊕ cn 70))
+        ((v 3 ⊕ ((((2 ⊛ v 0) ⊕ (23 ⊛ v 1)) ⊕ (5 ⊛ v 2)) ⊕ cn 82)) ⊕ v 4) refl)
+
+pub br-X : (d : ℕ) → br (X d) ≡ suc d
+br-X zero = refl
+br-X (suc d) = ap suc (br-X d)
+
+pub br-Y : (d : ℕ) → br (Y d) ≡ d + d
+br-Y zero = refl
+br-Y (suc d) =
+    ap suc (std.Nat.zero-add (suc (br (Y d))) ∙ ap suc (br-Y d) ∙ sym (std.Nat.suc-add d d))
+
+-- 次の段の増分は d について一次
+climb : (A B K M d t s : ℕ)
+    → t ≤ s + (((A * br (X d) + B * br (Y d)) + K * bsize (word (Y d))) + M)
+    → t ≤ s + (((A * suc d + B * (d + d)) + K * suc (d + d)) + M)
+climb A B K M d t s h =
+    subst (λ z. t ≤ s + (((A * z + B * (d + d)) + K * suc (d + d)) + M)) (br-X d)
+      (subst (λ z. t ≤ s + (((A * br (X d) + B * z) + K * suc z) + M)) (br-Y d)
+        (subst (λ z. t ≤ s + (((A * br (X d) + B * br (Y d)) + K * z) + M)) (bsize-word (Y d)) h))
+
+-- 計算量のノートの Prop 6.19 (ii) の上界:大きさ
+pub strict-symbols : (d : ℕ) → tsymbols (strict d) ≤ 56 * (suc d * suc d)
+strict-symbols zero = wormlab.Lin.lin [] (cn 4) (cn 56) refl
+strict-symbols (suc d) =
+    subst (λ z. tsymbols (strict (suc d)) ≤ 56 * z) (sym (square (suc d)))
+      (given (climb 2 42 8 158 d (tsymbols (strict (suc d))) (tsymbols (strict d)) (strict-step d))
+        (given (strict-symbols d)
+          (lin (d ∷ suc d * suc d ∷ tsymbols (strict d) ∷ [ tsymbols (strict (suc d)) ])
+            ((v 3 ⊕ (v 2 ⊕ (((2 ⊛ (v 0 ⊕ cn 1) ⊕ 42 ⊛ (v 0 ⊕ v 0)) ⊕ 8 ⊛ ((v 0 ⊕ v 0) ⊕ cn 1)) ⊕ cn 158))) ⊕ 56 ⊛ v 1)
+            (((56 ⊛ ((v 1 ⊕ ((v 0 ⊕ cn 1) ⊕ (v 0 ⊕ cn 1))) ⊕ cn 1)) ⊕ v 3) ⊕ v 2) refl)))
+
+pub weak-symbols : (d : ℕ) → tsymbols (weak d) ≤ 56 * (suc d * suc d)
+weak-symbols zero = wormlab.Lin.lin [] (cn 3) (cn 56) refl
+weak-symbols (suc d) =
+    subst (λ z. tsymbols (weak (suc d)) ≤ 56 * z) (sym (square (suc d)))
+      (given (climb 2 23 5 82 d (tsymbols (weak (suc d))) (tsymbols (strict d)) (weak-step d))
+        (given (strict-symbols d)
+          (lin (d ∷ suc d * suc d ∷ tsymbols (strict d) ∷ [ tsymbols (weak (suc d)) ])
+            ((v 3 ⊕ (v 2 ⊕ (((2 ⊛ (v 0 ⊕ cn 1) ⊕ 23 ⊛ (v 0 ⊕ v 0)) ⊕ 5 ⊛ ((v 0 ⊕ v 0) ⊕ cn 1)) ⊕ cn 82))) ⊕ 56 ⊛ v 1)
+            (((56 ⊛ ((v 1 ⊕ ((v 0 ⊕ cn 1) ⊕ (v 0 ⊕ cn 1))) ⊕ cn 1)) ⊕ v 3) ⊕ v 2) refl)))
+
+-- ------------------------------------------------------------ 下から
+
+abbrev Head : 𝔅 → Type 0
+Head 𝔅.⊤ = Unit {0}
+Head (𝔅.⟨◌⟩◌ x c) = ⊥
+
+abbrev First : 𝔅 → Type 0
+First 𝔅.⊤ = ⊥
+First (𝔅.⟨◌⟩◌ 𝔅.⊤ c) = ⊥
+First (𝔅.⟨◌⟩◌ (𝔅.⟨◌⟩◌ x d) c) = Unit {0}
+
+abbrev Rest : 𝔅 → Type 0
+Rest 𝔅.⊤ = ⊥
+Rest (𝔅.⟨◌⟩◌ x 𝔅.⊤) = ⊥
+Rest (𝔅.⟨◌⟩◌ x (𝔅.⟨◌⟩◌ y c)) = Unit {0}
+
+word? : (a : 𝔅) → Dec (a ≡ μ 1)
+word? 𝔅.⊤ = no λ e. elim (subst Head e tt) [ ]
+word? (𝔅.⟨◌⟩◌ 𝔅.⊤ 𝔅.⊤) = yes refl
+word? (𝔅.⟨◌⟩◌ (𝔅.⟨◌⟩◌ x c) d) = no λ e. elim (subst First e tt) [ ]
+word? (𝔅.⟨◌⟩◌ 𝔅.⊤ (𝔅.⟨◌⟩◌ y d)) = no λ e. elim (subst Rest e tt) [ ]
+
+P? : (i : ℕ) (a : 𝔅) → Dec (P i a)
+P? zero a = word? a
+P? (suc i) 𝔅.⊤ = yes tt
+P? (suc i) (𝔅.⟨◌⟩◌ x c) = elim (P? i x) [
+  | yes p ↦ elim (P? (suc i) c) [ yes q ↦ yes (p, q) | no n ↦ no λ h. n h.1 ]
+  | no n ↦ no λ h. n h.0
+]
+
+-- P_i に入らない語には括弧の対が i 個以上ある
+big : (i : ℕ) (b : 𝔅) → ¬ (P i b) → i ≤ br b
+big zero b n = zero-le
+big (suc i) 𝔅.⊤ n = absurd (n tt)
+big (suc i) (𝔅.⟨◌⟩◌ x c) n = go (λ p. big i x p) (λ p. big (suc i) c p) (P? i x)
+  where
+    go : (¬ (P i x) → i ≤ br x) → (¬ (P (suc i) c) → suc i ≤ br c) → Dec (P i x) → suc i ≤ suc (br x + br c)
+    go f g (no q) = suc-le-suc (le_trans (f q) (le-add_right (br x) (br c)))
+    go f g (yes p) = le_step (le_trans (g λ q. n (p, q)) (le-add_left (br c) (br x)))
+
+-- P_i から出る比較の行
+abbrev Leaves : ℕ → Rows → Type 0
+Leaves i l = (a : 𝔅) × (b : 𝔅) × (j : Bool) × ((word a, word (right b j)) ∈ l) × P i a × ¬ (P i b)
+
+abbrev At : ℕ → Spf 𝔅 → Type 0
+At i φ = Forces (loop i) (blank i) tt φ
+
+keep : (i : ℕ) (x : Spf 𝔅 × Spf 𝔅) (l : Rows) (A : Type 0) → A ⊎ Leaves i l → A ⊎ Leaves i (x ∷ l)
+keep i x l A (inl f) = inl f
+keep i x l A (inr h) = inr (h.0, h.1, h.2, there h.3, h.4, h.5)
+
+-- 1 行:フレームで妥当か、P_i から出る副条件がある
+row-ok : (i : ℕ) (l : Rows)
+    → ((φ ψ : Spf 𝔅) → (φ, ψ) ∈ l → (At i φ → At i ψ) ⊎ Leaves i l)
+    → (φ ψ : Spf 𝔅) → Line l φ ψ
+    → (At i φ → At i ψ) ⊎ Leaves i l
+row-ok i l h φ _ Line.Id = inl λ s. s
+row-ok i l h φ _ Line.Top = inl λ s. tt
+row-ok i l h _ ψ Line.∧E1 = inl λ s. s.0
+row-ok i l h _ ψ Line.∧E2 = inl λ s. s.1
+row-ok i l h φ _ (Line.∧I m k) = elim (h _ _ m) [
+  | inl f ↦ elim (h _ _ k) [ inl g ↦ inl λ s. (f s, g s) | inr q ↦ inr q ]
+  | inr q ↦ inr q
+]
+row-ok i l h φ ψ (Line.Cut m k) = elim (h _ _ m) [
+  | inl f ↦ elim (h _ _ k) [ inl g ↦ inl λ s. g (f s) | inr q ↦ inr q ]
+  | inr q ↦ inr q
+]
+row-ok i l h _ _ (Line.Mon {a} {b} j m k) = elim (h _ _ m) [
+  | inl f ↦ elim (P? i a) [
+    | yes p ↦ elim (P? i b) [
+      | yes q ↦ inl λ s. (s.0, q, f s.2)
+      | no n ↦ inr (a, b, j, k, p, n)
+    ]
+    | no n ↦ inl λ s. absurd (n s.1)
+  ]
+  | inr q ↦ inr q
+]
+row-ok i l h _ _ (Line.Trans j m k) = elim (h _ _ m) [
+  | inl f ↦ inl λ s. (s.2.0, s.2.1, f s.2.2)
+  | inr q ↦ inr q
+]
+row-ok i l h _ _ (Line.J k) = inl λ s. (s.0.0, s.0.1, (s.0.2, s.1))
+
+rows-ok : (i : ℕ) (l : Rows)
+    → Dag l
+    → (φ ψ : Spf 𝔅) → (φ, ψ) ∈ l
+    → (At i φ → At i ψ) ⊎ Leaves i l
+rows-ok i _ none φ ψ m = elim m [ ]
+rows-ok i _ (step {l} {φ} {ψ} r p) _ _ here =
+    keep i (φ, ψ) l (At i φ → At i ψ) (row-ok i l (rows-ok i l p) φ ψ r)
+rows-ok i _ (step {l} {φ = α} {ψ = β} r p) φ ψ (there m) =
+    keep i (α, β) l (At i φ → At i ψ) (rows-ok i l p φ ψ m)
+
+right-out : (i : ℕ) (b : 𝔅) (j : Bool) → At i (word (right b j)) → P (suc i) b
+right-out i b false f = back i b tt f
+right-out i b true f = back i b f.0 f.2
+
+width : (b : 𝔅) (j : Bool) → suc (br b) ≤ bsize (word (right b j))
+width b false = std.Nat.le_of_eq (sym (bsize-word b))
+width b true = le_trans (std.Nat.le_of_eq (sym (bsize-word b))) (le-add_left (bsize (word b)) 1)
+
+descend : (l : Rows)
+    → Dag l
+    → (i : ℕ) (a b : 𝔅) (j : Bool)
+    → (word a, word (right b j)) ∈ l
+    → P i a
+    → ¬ (P i b)
+    → (suc i ≤ len l) × (sum (λ n. n) i ≤ total bsize l)
+descend _ none i a b j m p n = elim m [ ]
+descend _ (step {l} {φ = α} {ψ = β} r q) i a b j (there m) p n =
+    let h = descend l q i a b j m p n in
+    (le_step h.0, le_trans h.1 (le-add_left (total bsize l) (bsize α + bsize β)))
+descend _ (step {l} r q) zero a b j here p n = (suc-le-suc zero-le, zero-le)
+descend _ (step {l} r q) (suc i) a b j here p n =
+    elim (row-ok i l (rows-ok i l q) (word a) (word (right b j)) r) [
+      | inl f ↦ absurd (n (right-out i b j (f (to i a p))))
+      | inr h ↦
+          let k = descend l q i h.0 h.1 h.2 h.3 h.4 h.5 in
+          (suc-le-suc k.0,
+            le_trans (add-le-add k.1 (le_trans (big (suc i) b n) (le_trans (le_step (le_refl (br b))) (width b j))))
+              (lin (total bsize l ∷ bsize (word (right b j)) ∷ [ bsize (word a) ]) (v 0 ⊕ v 1)
+                ((v 2 ⊕ v 1) ⊕ v 0) refl))
+    ]
+
+y-out : (d : ℕ) → ¬ (P d (Y d))
+y-out zero e = elim (subst Head e tt) [ ]
+y-out (suc d) h = y-out d h.1.0
+
+-- 計算量のノートの Prop 6.19 (ii) の下界:共有を許した導出も d + 1 歩以上、大きさ 1 + … + d 以上
+pub linear-needed : (d : ℕ) (j : Bool) (l : Rows)
+    → Dag l
+    → (word (X d), word (right (Y d) j)) ∈ l
+    → (suc d ≤ len l) × (sum (λ n. n) d ≤ total bsize l)
+linear-needed d j l p m = descend l p d (X d) (Y d) j m (subst (P d) (same d) (mu-in d)) (y-out d)
+  where
+    same : (d : ℕ) → μ (suc d) ≡ X d
+    same zero = refl
+    same (suc d) = ap (λ z. 𝔅.⟨◌⟩◌ z 𝔅.⊤) (same d)

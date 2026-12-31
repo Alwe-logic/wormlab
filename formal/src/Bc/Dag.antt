@@ -1,0 +1,264 @@
+-- BC の導出(共有を許す)。副条件も前の行として引く。計算量のノートの Def 2.4・Def 6.2・Prop 7.1(BC)。
+-- 主部(emit)も木の導出 BC(from-tree)も、同じ歩数・大きさの列に書き並べられる。
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    add-le-add, le_refl, le_trans, suc, suc-le-suc, zero, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bc.Derivation use BC, Main, Theory
+from wormlab.Bc.Size use bsize, steps, symbols
+from wormlab.Bc.Syntax use Cmp, cmp, right, word
+from wormlab.Bc.TreeLower use top?
+from wormlab.Bc.TreeSize use tsize
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Dag use Proof, Sublist, many, none, step, total
+from wormlab.Lin use lin, v, ◌⊕◌
+from wormlab.Rc.Dag use Within, and-not, code, code-le, code-θ, fresh, has, top-not, tower, under, θ
+from wormlab.Rc.Size use size
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Wc.Size use len
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+abbrev pub Rows : Type 0
+Rows = List (Spf 𝔅 × Spf 𝔅)
+
+pub data Line (l : Rows) : Spf 𝔅 → Spf 𝔅 → Type 0 where
+  Id : {φ : Spf 𝔅} → Line l φ φ
+  Top : {φ : Spf 𝔅} → Line l φ ⊤
+  ∧E1 : {φ ψ : Spf 𝔅} → Line l (φ ⋏ ψ) φ
+  ∧E2 : {φ ψ : Spf 𝔅} → Line l (φ ⋏ ψ) ψ
+  ∧I : {φ ψ χ : Spf 𝔅} → (φ, ψ) ∈ l → (φ, χ) ∈ l → Line l φ (ψ ⋏ χ)
+  Cut : {φ ψ χ : Spf 𝔅} → (φ, ψ) ∈ l → (ψ, χ) ∈ l → Line l φ χ
+  Mon : {a b : 𝔅} {φ ψ : Spf 𝔅} (i : Bool) → (φ, ψ) ∈ l → (word a, word (right b i)) ∈ l
+      → Line l (⟨ a ⟩ φ) (⟨ b ⟩ ψ)
+  Trans : {a b : 𝔅} {φ ψ : Spf 𝔅} (i : Bool) → (φ, ψ) ∈ l → (word a, word (right b i)) ∈ l
+      → Line l (⟨ a ⟩ ⟨ b ⟩ φ) (⟨ b ⟩ ψ)
+  J : {a b : 𝔅} {φ ψ : Spf 𝔅} → (word a, word (right b true)) ∈ l
+      → Line l (⟨ a ⟩ φ ⋏ ⟨ b ⟩ ψ) (⟨ a ⟩ (φ ⋏ ⟨ b ⟩ ψ))
+
+abbrev pub Dag : Rows → Type 0
+Dag = Proof Line
+
+line-bc : (l : Rows)
+    → ((φ ψ : Spf 𝔅) → (φ, ψ) ∈ l → BC φ ψ)
+    → {φ ψ : Spf 𝔅} → Line l φ ψ
+    → BC φ ψ
+line-bc l h Id = BC.Id
+line-bc l h Top = BC.Top
+line-bc l h ∧E1 = BC.∧E1
+line-bc l h ∧E2 = BC.∧E2
+line-bc l h (∧I m k) = BC.∧I (h _ _ m) (h _ _ k)
+line-bc l h (Cut m k) = BC.Cut (h _ _ m) (h _ _ k)
+line-bc l h (Mon i m k) = BC.Mon i (h _ _ m) (h _ _ k)
+line-bc l h (Trans i m k) = BC.Trans i (h _ _ m) (h _ _ k)
+line-bc l h (J k) = BC.J (h _ _ k)
+
+pub dag-sound : {l : Rows} → Dag l → (φ ψ : Spf 𝔅) → (φ, ψ) ∈ l → BC φ ψ
+dag-sound none φ ψ m = elim m [ ]
+dag-sound (step {l} r p) _ _ here = line-bc l (dag-sound p) r
+dag-sound (step r p) φ ψ (there m) = dag-sound p φ ψ m
+
+-- ------------------------------------------------------------ 書き並べる
+
+-- 列 base のあとに s 行・大きさ t を足して φ ⊢ ψ を出す
+pub record Out (φ ψ : Spf 𝔅) (base : Rows) (s t : ℕ) : Type 0 where
+  pub rows : Rows
+  pub proof : Dag ((φ, ψ) ∷ rows)
+  pub keep : Sublist base ((φ, ψ) ∷ rows)
+  pub count : len ((φ, ψ) ∷ rows) ≡ s + len base
+  pub weight : total bsize ((φ, ψ) ∷ rows) ≡ t + total bsize base
+
+out0 : {φ ψ : Spf 𝔅} (base : Rows) → Line base φ ψ → Dag base → Out φ ψ base 1 (bsize φ + bsize ψ)
+out0 base r p = record {
+  rows = base;
+  proof = step r p;
+  keep = λ x m. there m;
+  count = std.Nat.add_comm (len base) 1;
+  weight = refl;
+}
+
+-- 1 行足す
+out1 : {φ ψ α β : Spf 𝔅} {base : Rows} {s t : ℕ} (o : Out φ ψ base s t)
+    → Line ((φ, ψ) ∷ o.rows) α β
+    → Out α β base (suc s) ((bsize α + bsize β) + t)
+out1 {φ} {ψ} {α} {β} {base} {s} {t} o r = record {
+  rows = (φ, ψ) ∷ o.rows;
+  proof = step r o.proof;
+  keep = λ x m. there (o.keep x m);
+  count = ap suc o.count ∙ sym (std.Nat.suc-add s (len base));
+  weight =
+    ap (λ u. (bsize α + bsize β) + u) o.weight
+    ∙ sym (std.Nat.add_assoc (bsize α + bsize β) t (total bsize base));
+}
+
+-- 2 つ続けて出してから 1 行足す
+out2 : {φ ψ φ' ψ' α β : Spf 𝔅} {base : Rows} {s s' t t' : ℕ} (o : Out φ ψ base s t)
+    (o' : Out φ' ψ' ((φ, ψ) ∷ o.rows) s' t')
+    → Line ((φ', ψ') ∷ o'.rows) α β
+    → Out α β base (suc (s + s')) ((bsize α + bsize β) + (t + t'))
+out2 {φ} {ψ} {φ'} {ψ'} {α} {β} {base} {s} {s'} {t} {t'} o o' r = record {
+  rows = (φ', ψ') ∷ o'.rows;
+  proof = step r o'.proof;
+  keep = λ x m. there (o'.keep x (o.keep x m));
+  count =
+    ap suc (o'.count ∙ ap (λ u. s' + u) o.count ∙ swap s' s (len base))
+    ∙ sym (std.Nat.suc-add (s + s') (len base));
+  weight =
+    ap (λ u. (bsize α + bsize β) + u)
+      (o'.weight ∙ ap (λ u. t' + u) o.weight ∙ swap t' t (total bsize base))
+    ∙ sym (std.Nat.add_assoc (bsize α + bsize β) (t + t') (total bsize base));
+}
+  where
+    swap : (a b c : ℕ) → a + (b + c) ≡ (b + a) + c
+    swap a b c = sym (std.Nat.add_assoc a b c) ∙ ap (λ u. u + c) (std.Nat.add_comm a b)
+
+-- 主部。副条件の行は base にある
+abbrev Side : Theory → Rows → Type 0
+Side T base = (σ : Cmp) → T σ → (word σ.src, word (right σ.tgt σ.strict)) ∈ base
+
+pub emit : {T : Theory} {φ ψ : Spf 𝔅} (d : Main T φ ψ) (base : Rows)
+    → Dag base
+    → Side T base
+    → Out φ ψ base (steps d) (symbols d)
+emit Main.Id base p h = out0 base Id p
+emit Main.Top base p h = out0 base Top p
+emit Main.∧E1 base p h = out0 base ∧E1 p
+emit Main.∧E2 base p h = out0 base ∧E2 p
+emit (Main.∧I {φ} {ψ} d e) base p h =
+    let o = emit d base p h in
+    let o' = emit e ((φ, ψ) ∷ o.rows) o.proof (λ σ t. o.keep _ (h σ t)) in
+    out2 o o' (∧I (o'.keep _ here) here)
+emit (Main.Cut {φ} {ψ} d e) base p h =
+    let o = emit d base p h in
+    let o' = emit e ((φ, ψ) ∷ o.rows) o.proof (λ σ t. o.keep _ (h σ t)) in
+    out2 o o' (Cut (o'.keep _ here) here)
+emit (Main.Mon {a} {b} i d s) base p h =
+    let o = emit d base p h in out1 o (Mon i here (o.keep _ (h (cmp a b i) s)))
+emit (Main.Trans {a} {b} i d s) base p h =
+    let o = emit d base p h in out1 o (Trans i here (o.keep _ (h (cmp a b i) s)))
+emit (Main.J {a} {b} s) base p h = out0 base (J (h (cmp a b true) s)) p
+
+pub record Flat (φ ψ : Spf 𝔅) (s t : ℕ) : Type 0 where
+  pub rows : Rows
+  pub proof : Dag ((φ, ψ) ∷ rows)
+  pub count : len ((φ, ψ) ∷ rows) ≡ s
+  pub weight : total bsize ((φ, ψ) ∷ rows) ≡ t
+
+-- 木の導出の大きさ。副条件の導出の記号も数える
+abbrev pub tsymbols : {φ ψ : Spf 𝔅} → BC φ ψ → ℕ
+tsymbols {φ} {ψ} BC.Id = bsize φ + bsize ψ
+tsymbols {φ} {ψ} BC.Top = bsize φ + bsize ψ
+tsymbols {φ} {ψ} BC.∧E1 = bsize φ + bsize ψ
+tsymbols {φ} {ψ} BC.∧E2 = bsize φ + bsize ψ
+tsymbols {φ} {ψ} (BC.∧I d e) = (bsize φ + bsize ψ) + (tsymbols d + tsymbols e)
+tsymbols {φ} {ψ} (BC.Cut d e) = (bsize φ + bsize ψ) + (tsymbols d + tsymbols e)
+tsymbols {φ} {ψ} (BC.Mon i d s) = (bsize φ + bsize ψ) + (tsymbols d + tsymbols s)
+tsymbols {φ} {ψ} (BC.Trans i d s) = (bsize φ + bsize ψ) + (tsymbols d + tsymbols s)
+tsymbols {φ} {ψ} (BC.J s) = (bsize φ + bsize ψ) + tsymbols s
+
+write : {φ ψ : Spf 𝔅} (d : BC φ ψ) (base : Rows) → Dag base → Out φ ψ base (tsize d) (tsymbols d)
+write BC.Id base p = out0 base Id p
+write BC.Top base p = out0 base Top p
+write BC.∧E1 base p = out0 base ∧E1 p
+write BC.∧E2 base p = out0 base ∧E2 p
+write (BC.∧I {φ} {ψ} d e) base p =
+    let o = write d base p in
+    let o' = write e ((φ, ψ) ∷ o.rows) o.proof in out2 o o' (∧I (o'.keep _ here) here)
+write (BC.Cut {φ} {ψ} d e) base p =
+    let o = write d base p in
+    let o' = write e ((φ, ψ) ∷ o.rows) o.proof in out2 o o' (Cut (o'.keep _ here) here)
+write (BC.Mon {φ} {ψ} i d s) base p =
+    let o = write d base p in
+    let o' = write s ((φ, ψ) ∷ o.rows) o.proof in out2 o o' (Mon i (o'.keep _ here) here)
+write (BC.Trans {φ} {ψ} i d s) base p =
+    let o = write d base p in
+    let o' = write s ((φ, ψ) ∷ o.rows) o.proof in out2 o o' (Trans i (o'.keep _ here) here)
+write (BC.J s) base p = out1 (write s base p) (J here)
+
+pub from-tree : {φ ψ : Spf 𝔅} (d : BC φ ψ) → Flat φ ψ (tsize d) (tsymbols d)
+from-tree d =
+    let o = write d [] none in
+    record { rows = o.rows; proof = o.proof; count = o.count; weight = o.weight }
+
+-- ------------------------------------------------------------ 下界(Prop 7.1)
+
+abbrev Hit : Rows → ℕ → Type 0
+Hit l j = (χ : Spf 𝔅) × (χ, θ 𝔅.⊤ (suc j)) ∈ l
+
+abbrev In : ℕ → Spf 𝔅 → Type 0
+In j φ = Within 𝔅.⊤ (θ 𝔅.⊤ (suc j)) φ
+
+later : {x : Spf 𝔅 × Spf 𝔅} {l : Rows} {j : ℕ} {A : Type 0} → A ⊎ Hit l j → A ⊎ Hit (x ∷ l) j
+later (inl a) = inl a
+later (inr h) = inr (h.0, there h.1)
+
+map-left : {A B C : Type 0} → (A → B) → A ⊎ C → B ⊎ C
+map-left f (inl a) = inl (f a)
+map-left f (inr c) = inr c
+
+itself : (l : Rows) (j : ℕ) (φ ψ : Spf 𝔅) → ψ ≡ θ 𝔅.⊤ (suc j) → Hit ((φ, ψ) ∷ l) j
+itself l j φ ψ e = (φ, subst (λ z. (φ, z) ∈ ((φ, ψ) ∷ l)) e here)
+
+row-new : (l : Rows) (j : ℕ)
+    → ((φ ψ : Spf 𝔅) → (φ, ψ) ∈ l → In j ψ → In j φ ⊎ Hit l j)
+    → (φ ψ : Spf 𝔅) → Line l φ ψ
+    → In j ψ
+    → In j φ ⊎ Hit ((φ, ψ) ∷ l) j
+row-new l j h φ _ Id t = inl t
+row-new l j h φ _ Top t = absurd (top-not 𝔅.⊤ j t)
+row-new l j h _ ψ ∧E1 t = inl (inr (inl t))
+row-new l j h _ ψ ∧E2 t = inl (inr (inr t))
+row-new l j h φ _ (∧I {ψ} {χ} m k) (inl e) = absurd (and-not 𝔅.⊤ ψ χ (suc j) e)
+row-new l j h φ _ (∧I m k) (inr (inl t)) = later (h _ _ m t)
+row-new l j h φ _ (∧I m k) (inr (inr t)) = later (h _ _ k t)
+row-new l j h φ ψ (Cut m k) t = elim (h _ _ k t) [ inl u ↦ later (h _ _ m u) | inr u ↦ later (inr u) ]
+row-new l j h _ _ (Mon i m k) (inl e) = inr (itself l j _ _ e)
+row-new l j h _ _ (Mon i m k) (inr t) = later (map-left inr (h _ _ m t))
+row-new l j h _ _ (Trans i m k) (inl e) = inr (itself l j _ _ e)
+row-new l j h _ _ (Trans i m k) (inr t) = later (map-left (λ u. inr (inr u)) (h _ _ m t))
+row-new l j h _ _ (J {b} {φ} {ψ} k) (inl e) =
+    absurd (and-not 𝔅.⊤ φ (⟨ b ⟩ ψ) j (ap (under 𝔅.⊤) e))
+row-new l j h _ _ (J {b} {φ} {ψ} k) (inr (inl e)) = absurd (and-not 𝔅.⊤ φ (⟨ b ⟩ ψ) (suc j) e)
+row-new l j h _ _ (J k) (inr (inr (inl t))) = inl (inr (inl (inr t)))
+row-new l j h _ _ (J k) (inr (inr (inr t))) = inl (inr (inr t))
+
+appears : (l : Rows) → Dag l → (j : ℕ) (φ ψ : Spf 𝔅) → (φ, ψ) ∈ l → In j ψ → In j φ ⊎ Hit l j
+appears _ none j φ ψ m t = elim m [ ]
+appears _ (step {l} {φ} {ψ} r p) j _ _ here t = row-new l j (appears l p j) φ ψ r t
+appears _ (step {l} r p) j φ ψ (there m) t = later (appears l p j φ ψ m t)
+
+pub size-bsize : (φ : Spf 𝔅) → size φ ≤ bsize φ
+size-bsize ⊤ = le_refl 1
+size-bsize (atom p) = le_refl 1
+size-bsize (φ ⋏ ψ) = suc-le-suc (add-le-add (size-bsize φ) (size-bsize ψ))
+size-bsize (⟨ a ⟩ φ) =
+    wormlab.Lin.given (size-bsize φ)
+      (lin (size φ ∷ bsize φ ∷ [ wormlab.Bc.Size.br a ]) ((v 0 ⊕ wormlab.Lin.cn 1) ⊕ v 1)
+        (((v 2 ⊕ wormlab.Lin.cn 1) ⊕ v 1) ⊕ v 0) refl)
+
+abbrev Head : 𝔅 → Type 0
+Head 𝔅.⊤ = ⊥
+Head (𝔅.⟨◌⟩◌ x c) = Unit {0}
+
+-- ()^k(())⊤ ⊢ ()^k⊤
+pub linear-lower : (k : ℕ) (l : Rows)
+    → Dag l
+    → (tower 𝔅.⊤ k (⟨ 𝔅.⟨◌⟩◌ 𝔅.⊤ 𝔅.⊤ ⟩ ⊤), θ 𝔅.⊤ k) ∈ l
+    → (k ≤ len l) × (k * k ≤ total bsize l + total bsize l)
+linear-lower k l p m =
+    many bsize (code 𝔅.⊤ top?) (λ φ. le_trans (code-le 𝔅.⊤ top? φ) (size-bsize φ)) k l rows
+  where
+    rows : (j : ℕ)
+        → 1 ≤ j
+        → j ≤ k
+        → (φ : Spf 𝔅) × (ψ : Spf 𝔅) × (φ, ψ) ∈ l × (code 𝔅.⊤ top? ψ ≡ j)
+    rows zero a b = elim a [ ]
+    rows (suc j) a b =
+        elim
+          (appears l p j (tower 𝔅.⊤ k (⟨ 𝔅.⟨◌⟩◌ 𝔅.⊤ 𝔅.⊤ ⟩ ⊤)) (θ 𝔅.⊤ k) m (has 𝔅.⊤ k j b)) [
+            | inl t ↦
+                absurd (
+                  fresh 𝔅.⊤ (𝔅.⟨◌⟩◌ 𝔅.⊤ 𝔅.⊤) (λ e. subst Head e tt) k j t)
+            | inr h ↦ (h.0, θ 𝔅.⊤ (suc j), h.1, code-θ 𝔅.⊤ top? (suc j))
+          ]

@@ -1,0 +1,70 @@
+-- 論文 Prop 4.9 (ii)(下からの段数の評価は最良):μ_(m+1) ⊢ μ_m は導出できるが、Ψ^m(∅) には入らない。
+-- 証明:P 0 = {μ_1}、P (i + 1) = {文字がすべて P i に入る語} は Ψ^i(∅) について閉じていて、μ_(i+1) を含み μ_i を含まない。
+-- 閉じていることは、1 点の上で「R_c がループ ⟺ c ∈ P i」としたフレームから出る。
+from std.Bool use Bool, false, true
+from std.Nat use suc, zero, ℕ
+from std.Path use refl, subst, ◌≡◌
+from wormlab.Bc.Closure use Empty, iter, Ψ₀-spec
+from wormlab.Bc.Derivation use BC, TBC
+from wormlab.Bc.Frame use IsT
+from wormlab.Bc.Nesting use μ
+from wormlab.Bc.Syntax use Cmp, cmp, right, word
+from wormlab.Bwc.Syntax use ⊤, ⟨◌⟩◌, 𝔅
+from wormlab.Rc.Kripke use Forces, Frame, Valuation
+
+abbrev pub P : ℕ → 𝔅 → Type 0
+P zero a = a ≡ μ 1
+P (suc i) ⊤ = Unit {0}
+P (suc i) (⟨ x ⟩ c) = P i x × P (suc i) c
+
+abbrev pub loop : ℕ → Frame 𝔅
+loop i = record { World = Unit {0}; Rel = λ c x y. P i c }
+
+pub blank : (i : ℕ) → Valuation (loop i)
+blank i x p = ⊥
+
+pub to : (i : ℕ) (a : 𝔅) → P (suc i) a → Forces (loop i) (blank i) tt (word a)
+to i ⊤ h = tt
+to i (⟨ x ⟩ c) h = (tt, h.0, to i c h.1)
+
+pub back : (i : ℕ) (a : 𝔅) (z : Unit {0}) → Forces (loop i) (blank i) z (word a) → P (suc i) a
+back i ⊤ z h = tt
+back i (⟨ x ⟩ c) z h = (h.1, back i c h.0 h.2)
+
+isT : (i : ℕ) → ((σ : Cmp) → iter i Empty σ → P i σ.src → P i σ.tgt) → IsT (iter i Empty) (loop i)
+isT i ih = record {
+  incl = λ a b j s x y r. ih (cmp a b j) s r;
+  comp = λ a b j s x y z r q. q;
+  c2 = λ a b s x y z r q. q;
+}
+
+last : (i : ℕ) (b : 𝔅) (j : Bool) → Forces (loop i) (blank i) tt (word (right b j)) → P (suc i) b
+last i b false f = back i b tt f
+last i b true f = back i b f.0 f.2
+
+-- P i は Ψ^i(∅) について閉じている
+pub closed : (i : ℕ) (σ : Cmp) → iter i Empty σ → P i σ.src → P i σ.tgt
+closed zero σ h p = absurd h
+closed (suc i) σ h p =
+    last i σ.tgt σ.strict
+      ((Ψ₀-spec (iter i Empty) σ).0 h (loop i) (isT i (closed i)) (blank i) tt (to i σ.src p))
+
+pub mu-in : (i : ℕ) → P i (μ (suc i))
+mu-in zero = refl
+mu-in (suc i) = (mu-in i, tt)
+
+abbrev Head : 𝔅 → Type 0
+Head ⊤ = Unit {0}
+Head (⟨ x ⟩ c) = ⊥
+
+mu-out : (i : ℕ) → ¬ (P i (μ i))
+mu-out zero e = subst Head e tt
+mu-out (suc i) h = mu-out i h.0
+
+pub step-down : (m : ℕ) → TBC (cmp (μ (suc m)) (μ m) false)
+step-down zero = BC.Top
+step-down (suc m) = BC.Mon false BC.Id (step-down m)
+
+pub optimal-below : (m : ℕ)
+    → TBC (cmp (μ (suc m)) (μ m) false) × ¬ (iter m Empty (cmp (μ (suc m)) (μ m) false))
+optimal-below m = (step-down m, λ h. mu-out m (closed m (cmp (μ (suc m)) (μ m) false) h (mu-in m)))
