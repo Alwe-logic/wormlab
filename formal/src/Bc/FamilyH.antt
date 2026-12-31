@@ -55,6 +55,14 @@ strict-steps (suc d) =
       (lin (d ∷ [ tsize (strict d) ]) (((((cn 1 ⊕ v 1) ⊕ cn 1) ⊕ cn 23) ⊕ cn 1) ⊕ (26 ⊛ v 0 ⊕ cn 1))
         ((26 ⊛ (v 0 ⊕ cn 1) ⊕ cn 1) ⊕ v 1) refl)
 
+pub weak-steps : (d : ℕ) → tsize (weak d) ≤ 26 * d + 1
+weak-steps zero = le_refl 1
+weak-steps (suc d) =
+    given (strict-steps d)
+      (lin (d ∷ [ tsize (strict d) ])
+        (((((cn 1 ⊕ v 1) ⊕ cn 1) ⊕ cn 12) ⊕ cn 1) ⊕ (26 ⊛ v 0 ⊕ cn 1))
+        ((26 ⊛ (v 0 ⊕ cn 1) ⊕ cn 1) ⊕ v 1) refl)
+
 pub bsize-word : (b : 𝔅) → bsize (word b) ≡ suc (br b)
 bsize-word 𝔅.⊤ = refl
 bsize-word (𝔅.⟨◌⟩◌ x c) =

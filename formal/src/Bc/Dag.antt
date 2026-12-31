@@ -1,6 +1,6 @@
 -- BC の導出(共有を許す)。副条件も前の行として引く。計算量のノートの Def 2.4・Def 6.2・Prop 7.1(BC)。
 -- 主部(emit)も木の導出 BC(from-tree)も、同じ歩数・大きさの列に書き並べられる。
-from std.Bool use Bool, true
+from std.Bool use Bool, false, true
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Nat use
@@ -13,7 +13,7 @@ from wormlab.Bc.TreeLower use top?
 from wormlab.Bc.TreeSize use tsize
 from wormlab.Bwc.Syntax use 𝔅
 from wormlab.Dag use Proof, Sublist, many, none, step, total
-from wormlab.Lin use lin, v, ◌⊕◌
+from wormlab.Lin use cn, given, lin, v, ◌⊕◌, ◌⊛◌
 from wormlab.Rc.Dag use Within, and-not, code, code-le, code-θ, fresh, has, top-not, tower, under, θ
 from wormlab.Rc.Size use size
 from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
@@ -233,9 +233,9 @@ size-bsize ⊤ = le_refl 1
 size-bsize (atom p) = le_refl 1
 size-bsize (φ ⋏ ψ) = suc-le-suc (add-le-add (size-bsize φ) (size-bsize ψ))
 size-bsize (⟨ a ⟩ φ) =
-    wormlab.Lin.given (size-bsize φ)
-      (lin (size φ ∷ bsize φ ∷ [ wormlab.Bc.Size.br a ]) ((v 0 ⊕ wormlab.Lin.cn 1) ⊕ v 1)
-        (((v 2 ⊕ wormlab.Lin.cn 1) ⊕ v 1) ⊕ v 0) refl)
+    given (size-bsize φ)
+      (lin (size φ ∷ bsize φ ∷ [ wormlab.Bc.Size.br a ]) ((v 0 ⊕ cn 1) ⊕ v 1)
+        (((v 2 ⊕ cn 1) ⊕ v 1) ⊕ v 0) refl)
 
 abbrev Head : 𝔅 → Type 0
 Head 𝔅.⊤ = ⊥
@@ -262,3 +262,37 @@ linear-lower k l p m =
                   fresh 𝔅.⊤ (𝔅.⟨◌⟩◌ 𝔅.⊤ 𝔅.⊤) (λ e. subst Head e tt) k j t)
             | inr h ↦ (h.0, θ 𝔅.⊤ (suc j), h.1, code-θ 𝔅.⊤ top? (suc j))
           ]
+
+-- 上からの評価は定数倍を除いて合う:2k + 1 歩、大きさ k² + 7k + 4 の木がある。副条件は ⊤ ⊢ ⊤
+abbrev pub nested : (k : ℕ) → BC (tower 𝔅.⊤ k (⟨ 𝔅.⟨◌⟩◌ 𝔅.⊤ 𝔅.⊤ ⟩ ⊤)) (θ 𝔅.⊤ k)
+nested zero = BC.Top
+nested (suc k) = BC.Mon false (nested k) BC.Id
+
+pub nested-steps : (k : ℕ) → tsize (nested k) ≡ 2 * k + 1
+nested-steps zero = refl
+nested-steps (suc k) = ap (λ t. suc (t + 1)) (nested-steps k)
+
+bsize-tower : (k : ℕ) (χ : Spf 𝔅) → bsize (tower 𝔅.⊤ k χ) ≡ bsize χ + k
+bsize-tower zero χ = refl
+bsize-tower (suc k) χ = std.Nat.add_comm 1 (bsize (tower 𝔅.⊤ k χ)) ∙ ap suc (bsize-tower k χ)
+
+pub nested-symbols : (k : ℕ) → tsymbols (nested k) ≤ k * k + (7 * k + 4)
+nested-symbols zero = le_refl 4
+nested-symbols (suc k) =
+    let L : Spf 𝔅 = tower 𝔅.⊤ k (⟨ 𝔅.⟨◌⟩◌ 𝔅.⊤ 𝔅.⊤ ⟩ ⊤) in
+    given (std.Nat.le_of_eq (bsize-tower k (⟨ 𝔅.⟨◌⟩◌ 𝔅.⊤ 𝔅.⊤ ⟩ ⊤))) (
+      given (std.Nat.le_of_eq (bsize-tower k ⊤)) (
+        given (std.Nat.le_of_eq (sym (wormlab.Dag.square k))) (
+          given (nested-symbols k) (
+            lin
+              (k
+                ∷ k * k
+                ∷ tsymbols (nested k)
+                ∷ bsize L
+                ∷ bsize (θ 𝔅.⊤ k)
+                ∷ [ suc k * suc k ])
+              ((((((cn 1 ⊕ v 3) ⊕ (cn 1 ⊕ v 4)) ⊕ (v 2 ⊕ cn 2)) ⊕ (cn 3 ⊕ v 0)) ⊕ (cn 1 ⊕ v 0))
+                ⊕ v 5
+                ⊕ (v 1 ⊕ (7 ⊛ v 0 ⊕ cn 4)))
+              (((((v 5 ⊕ (7 ⊛ (v 0 ⊕ cn 1) ⊕ cn 4)) ⊕ v 3) ⊕ v 4) ⊕ ((v 1 ⊕ (v 0 ⊕ v 0)) ⊕ cn 1))
+                ⊕ v 2) refl))))

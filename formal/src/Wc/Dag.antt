@@ -5,6 +5,7 @@ from std.Logic use inl, inr, ◌⊎◌
 from std.Nat use le_refl, le_step, le_trans, suc, suc-le-suc, zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌≤◌
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 from wormlab.Dag use Proof, Sublist, append, len-append, many, none, step, total, total-append
+from wormlab.Lin use cn, given, lin, v, ◌⊕◌, ◌⊛◌
 from wormlab.Wc.Basic use in-right
 from wormlab.Wc.Derivation use WDer
 from wormlab.Wc.Size use len, steps, symbols
@@ -283,3 +284,36 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (o : Λ) (least : (x : Λ) → �
         | inl t ↦ absurd (fresh o i n k j t)
         | inr h ↦ (h.0, power o (suc j) [], h.1, code-θ o eq? (suc j))
       ]
+
+  -- 上からの評価は定数倍を除いて合う:k + 1 歩、大きさ k² + 4k + 3 の木がある
+  abbrev pub nested : (i : Λ) (k : ℕ) → WDer lt (power o k [ i ]) (power o k [])
+  nested i zero = WDer.A1
+  nested i (suc k) = WDer.Nec (nested i k)
+
+  pub nested-steps : (i : Λ) (k : ℕ) → steps (nested i k) ≡ suc k
+  nested-steps i zero = refl
+  nested-steps i (suc k) = ap suc (nested-steps i k)
+
+  len-power : (k : ℕ) (c : Worm Λ) → len (power o k c) ≡ len c + k
+  len-power zero c = refl
+  len-power (suc k) c = ap suc (len-power k c)
+
+  pub nested-symbols : (i : Λ) (k : ℕ) → symbols (nested i k) ≤ k * k + (4 * k + 3)
+  nested-symbols i zero = le_refl 3
+  nested-symbols i (suc k) =
+      given (std.Nat.le_of_eq (len-power k [ i ])) (
+        given (std.Nat.le_of_eq (len-power k [])) (
+          given (std.Nat.le_of_eq (sym (wormlab.Dag.square k))) (
+            given (nested-symbols i k) (
+              lin
+                (k
+                  ∷ k * k
+                  ∷ symbols (nested i k)
+                  ∷ len (power o k [ i ])
+                  ∷ len (power o k [])
+                  ∷ [ suc k * suc k ])
+                (((((((v 3 ⊕ cn 1) ⊕ cn 1) ⊕ ((v 4 ⊕ cn 1) ⊕ cn 1)) ⊕ v 2) ⊕ (cn 1 ⊕ v 0)) ⊕ (cn 0 ⊕ v 0))
+                  ⊕ v 5
+                  ⊕ (v 1 ⊕ (4 ⊛ v 0 ⊕ cn 3)))
+                (((((v 5 ⊕ (4 ⊛ (v 0 ⊕ cn 1) ⊕ cn 3)) ⊕ v 3) ⊕ v 4) ⊕ ((v 1 ⊕ (v 0 ⊕ v 0)) ⊕ cn 1))
+                  ⊕ v 2) refl))))
