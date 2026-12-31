@@ -1,0 +1,495 @@
+-- WC の短い証明(二次の上界):a ⊢ b が WC(= RC)で成り立てば、10 (|a| + 1) |b| + 1 歩以下の木の導出がある。
+-- 出典:claude/complexity-note.tex の定理 C の、導出の大きさの部分(Theorem 5.7)。Bound の三次の上界を強めたもの。
+--   prove x y  :x ⊢ y の導出。10 (|a| + 1) |y| − 1 歩以下(y ≠ ⊤)、1 歩(y = ⊤)
+--   lt w v t   :v t ⊢ k w の導出(k は w, v の文字)。5 (2 |w| + 1)(|a| + 1) + 5 |v| 歩以下
+-- t は比較に使わない末尾。末尾を持ち運ぶので、末尾を切り落とす歩数が要らない。
+-- 帰納法は、外側が |y| と |w|、内側が |v|。
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    add-le-add, le-add_left, le-add_right, le_refl, le_step, le_trans, suc, suc-le-suc, zero, ℕ,
+    ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Lin use cn, given, lin, times-left, times-right, v, ◌⊕◌, ◌⊛◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Irrefl use irreflexive
+from wormlab.Wc.Basic use
+    Above, Le, Over, absorb, each, in-left, in-right, in-split, lower, lt-le, prefix, suffix, ⊤⊬
+from wormlab.Wc.Bound use under
+from wormlab.Wc.Compare use Tail, body, cmp, compare, join, least, less, more, none, same, split
+from wormlab.Wc.Decide use Low, SplitLe, conservative, end, irr, low, raise, refute, split-le
+from wormlab.Wc.Derivation use A1, A2, Cut, Nec, WDer
+from wormlab.Wc.Size use
+    Drv, Fit, climb, down, join!, len, len-app, len-left, len-right, lower!, merge!, nec!, steps,
+    symbols, symbols-bound, top!, weaken
+from wormlab.Wc.Syntax use Worm, here, spf, there, ◌∈◌
+from wormlab.Wc.ToRc use to-rc
+
+-- ---------------------------------------------------------------- 数の不等式
+
+climb-eq : (h x : ℕ) → climb h x ≤ 5 * h + x
+climb-eq zero x = le-add_left x zero
+climb-eq (suc h) x =
+    le_trans (suc-le-suc (suc-le-suc (suc-le-suc (suc-le-suc (suc-le-suc (climb-eq h x))))))
+      (lin [ h, x ] (5 ⊛ v 0 ⊕ v 1 ⊕ cn 5) (5 ⊛ v 0 ⊕ cn 5 ⊕ v 1) refl)
+
+mod _ (m : ℕ) where
+  -- 1 文字分の単位 10 (m + 1)
+  abbrev unit : ℕ
+  unit = 10 * suc m
+
+  -- lt w v の歩数。W = |w|、V = |v|
+  abbrev ltc : ℕ → ℕ → ℕ
+  ltc W V = W * unit + (5 * m + 5 + 5 * V)
+
+  -- 分かれるとき:|h| と |c| の和
+  part : (h c : ℕ) → (h + suc c) * unit ≡ h * unit + (c * unit + unit)
+  part h c = std.Nat.add-mul h (suc c) unit ∙ ap (λ t. h * unit + t) (std.Nat.suc-mul c unit)
+
+  -- (b)
+  split-cost : (h c : ℕ)
+      → (h * unit + (10 * m + 9)) + (c * unit + (10 * m + 9)) + 1
+        ≤ (h + suc c) * unit + (10 * m + 9)
+  split-cost h c =
+      subst (λ t. (h * unit + (10 * m + 9)) + (c * unit + (10 * m + 9)) + 1 ≤ t + (10 * m + 9))
+        (sym (part h c))
+        (lin (h * unit ∷ c * unit ∷ m ∷ [])
+          ((v 0 ⊕ (10 ⊛ v 2 ⊕ cn 9)) ⊕ (v 1 ⊕ (10 ⊛ v 2 ⊕ cn 9)) ⊕ cn 1)
+          ((v 0 ⊕ (v 1 ⊕ (10 ⊛ v 2 ⊕ cn 10))) ⊕ (10 ⊛ v 2 ⊕ cn 9)) refl)
+
+  -- (c)
+  head-cost : (W V : ℕ) → V ≤ m → ltc W V + 2 ≤ W * unit + (10 * m + 9)
+  head-cost W V p = given (times-right 5 p) (
+      lin (W * unit ∷ m ∷ V ∷ []) (v 0 ⊕ (5 ⊛ v 1 ⊕ cn 5 ⊕ 5 ⊛ v 2) ⊕ cn 2 ⊕ 5 ⊛ v 1)
+        (v 0 ⊕ (10 ⊛ v 1 ⊕ cn 9) ⊕ 5 ⊛ v 2) refl)
+
+  -- (d)、w ◁ b のとき
+  strict-cost : (W u b : ℕ) → ltc W b + climb u 5 ≤ ltc W (u + suc b)
+  strict-cost W u b = le_trans (add-le-add (le_refl (ltc W b)) (climb-eq u 5)) (
+      lin (W * unit ∷ m ∷ u ∷ b ∷ []) (v 0 ⊕ (5 ⊛ v 1 ⊕ cn 5 ⊕ 5 ⊛ v 3) ⊕ (5 ⊛ v 2 ⊕ cn 5))
+        (v 0 ⊕ (5 ⊛ v 1 ⊕ cn 5 ⊕ 5 ⊛ (v 2 ⊕ (v 3 ⊕ cn 1)))) refl)
+
+  -- (d)、w ≡ b のとき
+  equal-cost : (W u b : ℕ) → (W * unit + 1) + climb u 1 ≤ ltc W (u + suc b)
+  equal-cost W u b = le_trans (add-le-add (le_refl (W * unit + 1)) (climb-eq u 1)) (
+      lin (W * unit ∷ m ∷ u ∷ b ∷ []) (v 0 ⊕ cn 1 ⊕ (5 ⊛ v 2 ⊕ cn 1))
+        (v 0 ⊕ (5 ⊛ v 1 ⊕ cn 5 ⊕ 5 ⊛ (v 2 ⊕ (v 3 ⊕ cn 1)))) refl)
+
+  -- (e)、w に λ がないとき
+  only-cost : (W u V : ℕ) → u ≤ V → ltc W u + 0 ≤ ltc W V + 0
+  only-cost W u V p =
+      add-le-add (le_refl (W * unit)) (add-le-add (le_refl (5 * m + 5)) (times-right 5 p))
+
+  -- (e)、w に λ があるとき
+  both-cost : (h b u V : ℕ) → u ≤ m → (ltc h u + ltc b V) + 3 ≤ ltc (h + suc b) V + 0
+  both-cost h b u V p =
+      subst (λ t. (ltc h u + ltc b V) + 3 ≤ t + (5 * m + 5 + 5 * V)) (sym (part h b))
+        (given (times-right 5 p) (
+          lin (h * unit ∷ b * unit ∷ m ∷ u ∷ V ∷ [])
+            ((v 0 ⊕ (5 ⊛ v 2 ⊕ cn 5 ⊕ 5 ⊛ v 3))
+              ⊕ (v 1 ⊕ (5 ⊛ v 2 ⊕ cn 5 ⊕ 5 ⊛ v 4))
+              ⊕ cn 3
+              ⊕ 5 ⊛ v 2)
+            ((v 0 ⊕ (v 1 ⊕ (10 ⊛ v 2 ⊕ cn 10))) ⊕ (5 ⊛ v 2 ⊕ cn 5 ⊕ 5 ⊛ v 4) ⊕ 5 ⊛ v 3) refl))
+
+  -- prove x y の歩数
+  abbrev prc : {Λ : Type 0} → Worm Λ → ℕ
+  prc [] = 1
+  prc (x ∷ y) = len y * unit + (10 * m + 9)
+
+  prc-le : {Λ : Type 0} (y : Worm Λ) → prc y ≤ len y * unit + 1
+  prc-le [] = subst (λ t. 1 ≤ t + 1) (sym (std.Nat.zero-mul unit)) (le_refl 1)
+  prc-le (x ∷ y) =
+      subst (λ t. len y * unit + (10 * m + 9) ≤ t + 1) (sym (std.Nat.suc-mul (len y) unit))
+        (lin (len y * unit ∷ m ∷ []) (v 0 ⊕ (10 ⊛ v 1 ⊕ cn 9)) (v 0 ⊕ (10 ⊛ v 1 ⊕ cn 10) ⊕ cn 1)
+          refl)
+
+-- ---------------------------------------------------------------- 本体
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (M m : ℕ) (small : m ≤ M) where
+  abbrev Proves : ℕ → Type 0
+  Proves g =
+      (x y : Worm Λ)
+      → len y ≤ g
+      → len x ≤ m
+      → suc (len y) ≤ M
+      → WDer lt x y
+      → Drv lt M (prc m y) zero x y
+
+  -- 文字は、w と v の最小の文字まで上げておく
+  abbrev Raised : Worm Λ → Worm Λ → Worm Λ → Type 0
+  Raised w u t =
+      (k : Λ) × ((k ∈ u) ⊎ (k ∈ w)) × Drv lt M (ltc m (len w) (len u)) zero (u ++ t) (k ∷ w)
+
+  -- P は w と v についての条件
+  abbrev Compares : (Worm Λ → Worm Λ → Type 0) → Type 0
+  Compares P =
+      (μ : Λ) (w u t : Worm Λ)
+      → P w u
+      → len (u ++ t) ≤ m
+      → suc (suc (len w)) ≤ M
+      → Above lt μ w
+      → Above lt μ u
+      → WDer lt u (μ ∷ w)
+      → Raised w u t
+
+  no-self : {n : Λ} {a : Worm Λ} → ¬ (WDer lt a (n ∷ a))
+  no-self = irr L (λ x y d. to-rc d) (irreflexive L)
+
+  clash : (α : Λ) (h r y : Worm Λ)
+      → Above lt α h
+      → Low lt α r
+      → WDer lt (α ∷ y) (α ∷ h)
+      → ¬ (Der lt (spf (h ++ r)) (spf (α ∷ y)))
+  clash = refute L (λ x y d. to-rc d) (irreflexive L)
+
+  either :
+      (μ : Λ) {w v : Worm Λ} → Above lt μ w → Above lt μ v → (k : Λ) → (k ∈ v) ⊎ (k ∈ w) → Le lt μ k
+  either μ aw av k (inl m) = av k m
+  either μ aw av k (inr m) = aw k m
+
+  -- 必要な文字まで下げた形
+  at : {P : Worm Λ → Worm Λ → Type 0}
+      → Compares P
+      → (μ : Λ) (w u t : Worm Λ) → P w u
+      → len (u ++ t) ≤ m
+      → suc (suc (len w)) ≤ M
+      → Above lt μ w
+      → Above lt μ u
+      → WDer lt u (μ ∷ w)
+      → Drv lt M (ltc m (len w) (len u)) 2 (u ++ t) (μ ∷ w)
+  at c μ w u t p q s aw av d =
+      let r = c μ w u t p q s aw av d in lower! (either μ aw av r.0 r.1) r.2
+
+  -- z ⊢ n w に、n 以上の文字を前からつける。1 文字ごとに 5 歩
+  climb! : {c x : ℕ} {n : Λ} (h : Worm Λ) {z w : Worm Λ}
+      → Above lt n h
+      → len (h ++ z) ≤ M
+      → suc (suc (len w)) ≤ M
+      → Drv lt M c x z (n ∷ w)
+      → Drv lt M c (climb (len h) x) (h ++ z) (n ∷ w)
+  climb! [] o p q d = d
+  climb! (y ∷ h) o p q d =
+      merge! (lower! (o y here) (nec! y p q (climb! h (λ z m. o z (there m)) (down p) q d)))
+
+  one! : {x : Worm Λ} → len x ≤ M → Drv lt M 1 zero x []
+  one! p = weaken (le_refl 1) (top! p)
+
+  assoc : (a b c : Worm Λ) → (a ++ b) ++ c ≡ a ++ (b ++ c)
+  assoc [] b c = refl
+  assoc (x ∷ a) b c = ap (λ t. x ∷ t) (assoc a b c)
+
+  mod _ (g : ℕ) (prv : Proves g) (prev : Compares λ w u. suc (len w) ≤ g) where
+    abbrev Inner : ℕ → Type 0
+    Inner j = Compares λ w u. (len w ≤ g) × (len u ≤ j)
+
+    mod _ (j : ℕ) (cs : Inner j) where
+      -- 頭どうしの比較:n が v にあれば頭は短い。なければ n は w にあり、w の頭が短い
+      rec : {n : Λ} {s t : Worm Λ} (hw hv r : Worm Λ)
+          → Over lt n hw
+          → Tail n s
+          → Over lt n hv
+          → Tail n t
+          → (n ∈ hv ++ t) ⊎ (n ∈ hw ++ s)
+          → len (hw ++ s) ≤ g
+          → len (hv ++ t) ≤ suc j
+          → len (hv ++ r) ≤ m
+          → suc (suc (len hw)) ≤ M
+          → WDer lt hv (n ∷ hw)
+          → Raised hw hv r
+      rec {n} {s} hw hv r ow kw ov (body b) k p q e f d =
+          cs n hw hv r (le_trans (len-left hw s) p, under (le_trans (short hv n b) q)) e f
+            (λ x z. inl (ow x z)) (λ x z. inl (ov x z)) d
+        where
+          short : (h : Worm Λ) (n : Λ) (b : Worm Λ) → suc (len h) ≤ len (h ++ (n ∷ b))
+          short h n b =
+              subst (λ t. suc (len h) ≤ t) (sym (len-app h (n ∷ b)))
+                (suc-le-suc (le-add_right (len h) (len b)))
+      rec {n} hw hv r ow (body b) ov none k p q e f d =
+          prev n hw hv r
+            (le_trans
+              (subst (λ t. suc (len hw) ≤ t) (sym (len-app hw (n ∷ b)))
+                (suc-le-suc (le-add_right (len hw) (len b))))
+              p)
+            e f (λ x z. inl (ow x z)) (λ x z. inl (ov x z)) d
+      rec {n} hw hv r ow none ov none k p q e f d = absurd (
+          L.irrefl n (elim k [
+            | inl a ↦ elim (in-split hv a) [ inl b ↦ ov n b | inr b ↦ elim b [ ] ]
+            | inr a ↦ elim (in-split hw a) [ inl b ↦ ow n b | inr b ↦ elim b [ ] ]
+          ]))
+
+      -- (e) 頭どうしの比較に、w の尾をあとから足す
+      finish! : {n : Λ} {s : Worm Λ} (hw hv tv r : Worm Λ)
+          → Over lt n hw
+          → Tail n s
+          → Over lt n hv
+          → Above lt n (hw ++ s)
+          → Above lt n (hv ++ tv)
+          → len (hw ++ s) ≤ g
+          → len ((hv ++ tv) ++ r) ≤ m
+          → suc (suc (len (hw ++ s))) ≤ M
+          → WDer lt (hv ++ tv) (n ∷ (hw ++ s))
+          → Raised hw hv (tv ++ r)
+          → Raised (hw ++ s) (hv ++ tv) r
+      finish! {n} hw hv tv r ow none ov aw av p e f d z =
+          subst (λ w. Raised w (hv ++ tv) r) (sym (std.List.append-nil hw)) (z.0,
+              elim z.1 [ inl k ↦ inl (in-left tv k) | inr k ↦ inr k ],
+              subst (λ x. Drv lt M (ltc m (len hw) (len (hv ++ tv))) zero x (z.0 ∷ hw))
+                (sym (assoc hv tv r))
+                (weaken (only-cost m (len hw) (len hv) (len (hv ++ tv)) (len-left hv tv)) z.2))
+      finish! {n} hw hv tv r ow (body b) ov aw av p e f d z = (z.0,
+          elim z.1 [ inl k ↦ inl (in-left tv k) | inr k ↦ inr (in-left (n ∷ b) k) ],
+          weaken
+            (subst
+              (λ t.
+                (ltc m (len hw) (len hv) + ltc m (len b) (len (hv ++ tv))) + 3
+                ≤ ltc m t (len (hv ++ tv)) + 0)
+              (sym (len-app hw (n ∷ b)))
+              (both-cost m (len hw) (len b) (len hv) (len (hv ++ tv))
+                (le_trans (len-left hv tv) (le_trans (len-left (hv ++ tv) r) e))))
+            (join! {b = z.0 ∷ hw} (down f)
+              (each (lt n) (elim z.1 [ inl k ↦ ov z.0 k | inr k ↦ ow z.0 k ]) ow)
+              (subst (λ x. Drv lt M (ltc m (len hw) (len hv)) zero x (z.0 ∷ hw))
+                (sym (assoc hv tv r)) z.2)
+              (at prev n b (hv ++ tv) r (le_trans short p) e
+                (le_trans (suc-le-suc (suc-le-suc (down short))) f)
+                (λ x k. aw x (in-right hw (there k))) av
+                (Cut d (Cut (Nec (suffix hw b λ x k. aw x (in-left (n ∷ b) k))) A2)))))
+        where
+          short : suc (len b) ≤ len (hw ++ (n ∷ b))
+          short = len-right hw (n ∷ b)
+
+      -- (e) に入る前に、頭の比較の結果が「小さい」しかないことを見る
+      heads! : {n : Λ} {s t : Worm Λ} (hw hv r : Worm Λ)
+          → Over lt n hw
+          → Tail n s
+          → Over lt n hv
+          → Tail n t
+          → Above lt n (hw ++ s)
+          → Above lt n (hv ++ t)
+          → (n ∈ hv ++ t) ⊎ (n ∈ hw ++ s)
+          → len (hw ++ s) ≤ g
+          → len (hv ++ t) ≤ suc j
+          → len ((hv ++ t) ++ r) ≤ m
+          → suc (suc (len (hw ++ s))) ≤ M
+          → WDer lt (hv ++ t) (n ∷ (hw ++ s))
+          → WDer lt (hw ++ s) t
+          → Raised (hw ++ s) (hv ++ t) r
+      heads! {n} {s} {t} hw hv r ow kw ov kv aw av k p q e f d wt = elim (cmp L hw hv) [
+        | less l ml x ↦ finish! hw hv t r ow kw ov aw av p e f d (
+            rec hw hv (t ++ r) ow kw ov kv k p q (subst (λ u. len u ≤ m) (assoc hv t r) e)
+              (le_trans (suc-le-suc (suc-le-suc (len-left hw s))) f)
+              (Cut x (lower hw (inl (over l ml)))))
+        | same x y ↦ absurd (no-self (Cut d (Nec (join L hv ov kv (Cut (prefix hw s) y) wt))))
+        | more l ml x ↦ absurd (no-self (
+              absorb d (
+                Cut (join L (l ∷ hv) (each (lt n) (over l ml) ov) kv (Cut (prefix hw s) x) wt)
+                  (lower (hv ++ t) (inl (over l ml))))))
+      ]
+        where
+          over : (l : Λ) → (l ∈ hw) ⊎ (l ∈ hv) → lt n l
+          over l (inl z) = ow l z
+          over l (inr z) = ov l z
+
+      -- n は w, v の最小の文字
+      compare! : {n : Λ} {s t : Worm Λ} (hw hv r : Worm Λ)
+          → Over lt n hw
+          → Tail n s
+          → Over lt n hv
+          → Tail n t
+          → Above lt n (hw ++ s)
+          → Above lt n (hv ++ t)
+          → (n ∈ hv ++ t) ⊎ (n ∈ hw ++ s)
+          → len (hw ++ s) ≤ g
+          → len (hv ++ t) ≤ suc j
+          → len ((hv ++ t) ++ r) ≤ m
+          → suc (suc (len (hw ++ s))) ≤ M
+          → WDer lt (hv ++ t) (n ∷ (hw ++ s))
+          → Raised (hw ++ s) (hv ++ t) r
+      compare! hw hv r ow kw ov none aw av k p q e f d =
+          heads! hw hv r ow kw ov none aw av k p q e f d A1
+      compare! {n} {s} hw hv r ow kw ov (body b) aw av k p q e f d =
+          elim (compare L n (hw ++ s) b aw ab) [
+            | inl x ↦ back 5 (strict-cost m (len (hw ++ s)) (len hv) (len b)) (
+                merge! (
+                  nec! n lb f (
+                    at cs n (hw ++ s) b r (p, under (le_trans (len-right hv (n ∷ b)) q)) (down lm) f
+                      aw ab x)))
+            | inr (inl x) ↦
+                back 1
+                  (le_trans (add-le-add (prc-le m (hw ++ s)) (le_refl (climb (len hv) 1)))
+                    (equal-cost m (len (hw ++ s)) (len hv) (len b)))
+                  (nec! n lb (down f)
+                    (prv (b ++ r) (hw ++ s) p (down lm) (down f) (Cut (prefix b r) x.0)))
+            | inr (inr x) ↦ heads! hw hv r ow kw ov (body b) aw av k p q e f d x
+          ]
+        where
+          ab : Above lt n b
+          ab x z = av x (in-right hv (there z))
+
+          whole : len (hv ++ (n ∷ (b ++ r))) ≤ m
+          whole = subst (λ u. len u ≤ m) (assoc hv (n ∷ b) r) e
+
+          lm : suc (len (b ++ r)) ≤ m
+          lm = le_trans (len-right hv (n ∷ (b ++ r))) whole
+
+          lb : suc (len (b ++ r)) ≤ M
+          lb = le_trans lm small
+
+          back : {c : ℕ} (x : ℕ)
+              → c + climb (len hv) x ≤ ltc m (len (hw ++ s)) (len hv + suc (len b))
+              → Drv lt M c x (n ∷ (b ++ r)) (n ∷ (hw ++ s))
+              → Raised (hw ++ s) (hv ++ (n ∷ b)) r
+          back {c} x h z = (n, inl (in-right hv here),
+              subst
+                (λ u. Drv lt M (ltc m (len (hw ++ s)) (len (hv ++ (n ∷ b)))) zero u (n ∷ (hw ++ s)))
+                (sym (assoc hv (n ∷ b) r))
+                (weaken
+                  (subst (λ u. c + climb (len hv) x ≤ ltc m (len (hw ++ s)) u + 0)
+                    (sym (len-app hv (n ∷ b))) h)
+                  (climb! hv (λ y k. inl (ov y k)) (le_trans whole small) f z)))
+
+      inner-suc : Inner (suc j)
+      inner-suc μ w [] r p e f aw av d = absurd (⊤⊬ d)
+      inner-suc μ w (x ∷ u) r p e f aw av d =
+          let l = least L x (u ++ w) in
+          let aw' : Above lt l.0 w = λ z k. l.2 z (in-right (x ∷ u) k) in
+          let av' : Above lt l.0 (x ∷ u) = λ z k. l.2 z (in-left w k) in
+          let k = in-split (x ∷ u) l.1 in
+          go w (x ∷ u) aw' av' k p.0 p.1 e f
+            (raise L (λ x y d. to-rc d) (irreflexive L) (either μ aw av l.0 k) w (x ∷ u) aw' av' d)
+            (split L l.0 w aw') (split L l.0 (x ∷ u) av')
+        where
+          go : {n : Λ} (w u : Worm Λ)
+              → Above lt n w
+              → Above lt n u
+              → (n ∈ u) ⊎ (n ∈ w)
+              → len w ≤ g
+              → len u ≤ suc j
+              → len (u ++ r) ≤ m
+              → suc (suc (len w)) ≤ M
+              → WDer lt u (n ∷ w)
+              → wormlab.Wc.Compare.Split lt n w
+              → wormlab.Wc.Compare.Split lt n u
+              → Raised w u r
+          go _ _ aw av k p q e f d (wormlab.Wc.Compare.parts hw s ow kw)
+                (wormlab.Wc.Compare.parts hv t ov kv) =
+              compare! hw hv r ow kw ov kv aw av k p q e f d
+
+    inner : (j : ℕ) → Inner j
+    inner zero μ w [] r p e f aw av d = absurd (⊤⊬ d)
+    inner zero μ w (x ∷ u) r p e f aw av d = elim p.1 [ ]
+    inner (suc j) μ w u r p e f aw av d = inner-suc j (inner j) μ w u r p e f aw av d
+
+    compares : Compares λ w u. len w ≤ g
+    compares μ w u r p e f aw av d = inner (len u) μ w u r (p, le_refl (len u)) e f aw av d
+
+    -- y の文字がすべて α 以上の場合
+    head! : (α : Λ) (y : Worm Λ) {x : Worm Λ}
+        → Above lt α y
+        → SplitLe lt α x
+        → len y ≤ g
+        → len x ≤ m
+        → suc (suc (len y)) ≤ M
+        → WDer lt x (α ∷ y)
+        → Drv lt M (len y * unit m + (10 * m + 9)) zero x (α ∷ y)
+    head! α y oy (wormlab.Wc.Decide.parts hx _ ox end) p q f d =
+        weaken (head-cost m (len y) (len hx) (le_trans (len-left hx []) q)) (
+          at compares α y hx [] p q f oy ox
+            (subst (λ u. WDer lt u (α ∷ y)) (std.List.append-nil hx) d))
+    head! α y oy (wormlab.Wc.Decide.parts hx _ ox (low β c l)) p q f d =
+        elim (compare L α y hx oy ox) [
+          | inl e ↦
+              weaken (head-cost m (len y) (len hx) (le_trans (len-left hx (β ∷ c)) q))
+                (at compares α y hx (β ∷ c) p q f oy ox e)
+          | inr (inl e) ↦ absurd (clash α hx (β ∷ c) y ox (low β c l) (Nec e.1) (to-rc d))
+          | inr (inr e) ↦ absurd (clash α hx (β ∷ c) y ox (low β c l) (Cut (Nec e) A2) (to-rc d))
+        ]
+
+    proves-suc : Proves (suc g)
+    proves-suc x [] p q f d = one! (le_trans q small)
+    proves-suc x (α ∷ y) p q f d = go y (split-le L α y) (under p) f d
+      where
+        go : (y : Worm Λ)
+            → SplitLe lt α y
+            → len y ≤ g
+            → suc (suc (len y)) ≤ M
+            → WDer lt x (α ∷ y)
+            → Drv lt M (len y * unit m + (10 * m + 9)) zero x (α ∷ y)
+        go _ (wormlab.Wc.Decide.parts h _ o end) p f d =
+            subst (λ y. Drv lt M (len y * unit m + (10 * m + 9)) zero x (α ∷ y))
+              (sym (std.List.append-nil h))
+              (head! α h o (split-le L α x) (le_trans (len-left h []) p) q
+                (le_trans (suc-le-suc (suc-le-suc (len-left h []))) f) (Cut d (prefix (α ∷ h) [])))
+        go _ (wormlab.Wc.Decide.parts h _ o (low β c l)) p f d =
+            let over : Over lt β (α ∷ h) = each (lt β) l λ z k. lt-le L l (o z k) in
+            weaken
+              (subst
+                (λ t.
+                  (len h * unit m + (10 * m + 9)) + (len c * unit m + (10 * m + 9)) + 1
+                  ≤ t * unit m + (10 * m + 9))
+                (sym (len-app h (β ∷ c))) (split-cost m (len h) (len c)))
+              (join! {b = α ∷ h} (down f) over
+                (prv x (α ∷ h) (le_trans head p) q
+                  (le_trans (suc-le-suc (down (suc-le-suc head))) f)
+                  (Cut d (prefix (α ∷ h) (β ∷ c))))
+                (prv x (β ∷ c) (le_trans (len-right h (β ∷ c)) p) q
+                  (le_trans (suc-le-suc (le_step (len-right h (β ∷ c)))) f)
+                  (Cut d (suffix (α ∷ h) c λ z k. inl (over z k)))))
+          where
+            head : suc (len h) ≤ len (h ++ (β ∷ c))
+            head =
+                subst (λ t. suc (len h) ≤ t) (sym (len-app h (β ∷ c)))
+                  (suc-le-suc (le-add_right (len h) (len c)))
+
+  proves-zero : Proves zero
+  proves-zero x [] p q f d = one! (le_trans q small)
+  proves-zero x (α ∷ y) p q f d = elim p [ ]
+
+  no-smaller : Compares λ w u. suc (len w) ≤ zero
+  no-smaller μ w u r p e f aw av d = elim p [ ]
+
+  all : (g : ℕ) → Proves g × Compares λ w u. len w ≤ g
+  all zero = (proves-zero, compares zero proves-zero no-smaller)
+  all (suc g) =
+      let r = all g in
+      let prev : Compares (λ w u. suc (len w) ≤ g) = λ μ w u t p. r.1 μ w u t (down p) in
+      let p : Proves (suc g) = proves-suc g r.0 prev in
+      (p, compares (suc g) p λ μ w u t s. r.1 μ w u t (under s))
+
+-- ---------------------------------------------------------------- 主定理
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  total : (m : ℕ) (b : Worm Λ) → prc m b + zero ≤ 10 * (suc m * len b) + 1
+  total m b = le_trans (prc-le m b) (
+      std.Nat.le_of_eq (
+        ap (λ t. t + 1)
+          (std.Nat.mul_comm (len b) (10 * suc m) ∙ std.Nat.mul_assoc 10 (suc m) (len b))))
+
+  -- 歩数は 10 (|a| + 1) |b| + 1 以下。現れる worm の長さは、|a| と |b| + 1 の大きいほう以下
+  pub quadratic : (a b : Worm Λ) (M : ℕ)
+      → len a ≤ M
+      → suc (len b) ≤ M
+      → Der lt (spf a) (spf b)
+      → (π : WDer lt a b) × (steps π ≤ 10 * (suc (len a) * len b) + 1) × Fit M π
+  quadratic a b M p q d =
+      let r =
+        (all L M (len a) p (len b)).0 a b (le_refl _) (le_refl _) q
+          (conservative L (λ x y e. to-rc e) (irreflexive L) a b d) in
+      (r.tree, le_trans r.count (total (len a) b), r.fits)
+
+  -- 記号の数は、歩数に 1 行の長さ 2 (|a| + |b| + 2) を掛けたもの以下
+  pub cubic-symbols : (a b : Worm Λ)
+      → Der lt (spf a) (spf b)
+      → (π : WDer lt a b) × (steps π ≤ 10 * (suc (len a) * len b) + 1)
+        × (symbols π
+            ≤ (10 * (suc (len a) * len b) + 1)
+              * (suc (len a + suc (len b)) + suc (len a + suc (len b))))
+  cubic-symbols a b d =
+      let r =
+        quadratic a b (len a + suc (len b)) (le-add_right (len a) (suc (len b)))
+          (le-add_left (suc (len b)) (len a)) d in
+      (r.0, r.1,
+        le_trans (symbols-bound r.0 r.2)
+          (times-left _ _ (suc (len a + suc (len b)) + suc (len a + suc (len b))) r.1))

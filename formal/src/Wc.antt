@@ -8,6 +8,7 @@ pub mod Decide
 pub mod Decb
 pub mod Size
 pub mod Bound
+pub mod Quadratic
 pub mod Heads
 pub mod Bnf
 pub mod Rel
