@@ -1,7 +1,7 @@
--- 計算量のノートの定理 D (iii):φ ⊢ ψ が BC で成り立てば、共有のある導出で O(n³) 歩・O(n⁵) 記号のものがある。
+-- 計算量のノートの定理 D (iii):φ ⊢ ψ が BC で成り立てば、共有のある導出で O(n²) 歩・O(n⁴) 記号のものがある。
 -- 1. 主部(short-main):RC_Λ の短い導出(Rc.Bound)を、番号を代表に替えて BC に移す(付録 A の transl・out・back)
 -- 2. 表(build):入力に現れる語を、文字が先に来る順に並べ、語の組ごとに、成り立つ比較の行を 1 つ足す。
---    語 x, y の比較の費用は ℓx ℓy (ℓx + ℓy) の定数倍(ℓx = 文字の数 + 2)で、ℓ の和は 3σ + 2 以下。
+--    語 x, y の比較の費用は ℓx ℓy の定数倍(ℓx = 文字の数 + 2)で、ℓ の和は 3σ + 2 以下。
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -181,24 +181,9 @@ mod _ {S : Type 0} (rep : S → 𝔅) (idx : 𝔅 → S) {T : Theory} where
           back-each b _ l q))))
     back-each (⟨ k ⟩ a) h l o = ((o.1, o.0), back-each a _ l (under-ok k a o))
 
--- 主部の歩数の上界 118 p q (p + q)
+-- 主部の歩数の上界 84 p q
 abbrev C : ℕ → ℕ → ℕ
-C p q = 118 * ((p * q) * (p + q))
-
-rc-cost :
-    (p q : ℕ) → 1 ≤ p → ((2 * p + 22 * (2 * q) + 10) * p + 14 * p) * q ≤ 56 * ((p * q) * (p + q))
-rc-cost p q h =
-    let a : 2 * p + 22 * (2 * q) + 10 + 14 ≤ 56 * (p + q) = given (times-right 24 h) (
-      lin (p ∷ [ q ]) (2 ⊛ v 0 ⊕ 22 ⊛ (2 ⊛ v 1) ⊕ cn 10 ⊕ cn 14 ⊕ 24 ⊛ v 0)
-        (56 ⊛ (v 0 ⊕ v 1) ⊕ 24 ⊛ cn 1) refl) in
-    le_trans
-      (times-left _ _ q (
-        le_trans (std.Nat.le_of_eq (sym (std.Nat.add-mul (2 * p + 22 * (2 * q) + 10) 14 p)))
-          (times-left _ _ p a)))
-      (std.Nat.le_of_eq (
-        std.Nat.mul_assoc (56 * (p + q)) p q
-        ∙ (std.Nat.mul_assoc 56 (p + q) (p * q)
-            ∙ ap (λ t. 56 * t) (std.Nat.mul_comm (p + q) (p * q)))))
+C p q = 84 * (p * q)
 
 sum-cost : (o b t e p q : ℕ)
     → 1 ≤ p
@@ -206,30 +191,29 @@ sum-cost : (o b t e p q : ℕ)
     → o ≤ 5 * p
     → b ≤ 5 * q
     → t ≤ 2 * e
-    → e ≤ 56 * ((p * q) * (p + q))
+    → e ≤ 36 * (p * q)
     → suc (o + suc (t + b)) ≤ C p q
 sum-cost o b t e p q h k ho hb ht he =
-    let x : ℕ = (p * q) * (p + q) in
-    let big : p + q ≤ x =
-      le_trans (std.Nat.le_of_eq (sym (std.Nat.one-mul (p + q))))
-        (times-left 1 (p * q) (p + q) (times-both h k)) in
+    let hp : p ≤ p * q = le_trans (std.Nat.le_of_eq (sym (std.Nat.mul-one p))) (times-right p k) in
+    let hq : q ≤ p * q =
+      le_trans (std.Nat.le_of_eq (sym (std.Nat.one-mul q))) (times-left 1 p q h) in
     given ho (
       given hb (
         given ht (
           given (times-right 2 he) (
-            given (times-right 6 big) (
-              given h (
-                given k (
-                  lin (o ∷ b ∷ t ∷ e ∷ p ∷ q ∷ [ x ])
+            given (times-right 5 hp) (
+              given (times-right 5 hq) (
+                given (times-right 2 (le_trans h hp)) (
+                  lin (o ∷ b ∷ t ∷ e ∷ p ∷ q ∷ [ p * q ])
                     ((v 0 ⊕ (v 2 ⊕ v 1 ⊕ cn 1) ⊕ cn 1)
                       ⊕ 5 ⊛ v 4
                       ⊕ 5 ⊛ v 5
                       ⊕ 2 ⊛ v 3
-                      ⊕ 2 ⊛ (56 ⊛ v 6)
-                      ⊕ 6 ⊛ v 6
-                      ⊕ v 4
-                      ⊕ v 5)
-                    (118 ⊛ v 6 ⊕ v 0 ⊕ v 1 ⊕ v 2 ⊕ 2 ⊛ v 3 ⊕ 6 ⊛ (v 4 ⊕ v 5) ⊕ cn 1 ⊕ cn 1)
+                      ⊕ 2 ⊛ (36 ⊛ v 6)
+                      ⊕ 5 ⊛ v 6
+                      ⊕ 5 ⊛ v 6
+                      ⊕ 2 ⊛ v 6)
+                    (84 ⊛ v 6 ⊕ v 0 ⊕ v 1 ⊕ v 2 ⊕ 2 ⊛ v 3 ⊕ 5 ⊛ v 4 ⊕ 5 ⊛ v 5 ⊕ 2 ⊛ cn 1)
                     refl)))))))
 
 -- φ ⊢ ψ の主部。副条件は ⊤ と φ, ψ の番号の比較で、T に入る
@@ -248,7 +232,7 @@ short-main T φ ψ β M h light-mods room d =
         (Main.Cut (transl R.rep same less e.0) (back R.rep R.idx ψ hb)),
       sum-cost _ _ _ (old e.0) (size φ) (size ψ) (pos φ) (pos ψ) (out-steps R.rep R.idx φ ho)
         (back-steps R.rep R.idx ψ hb) (transl-steps R.rep same less e.0)
-        (le_trans e-steps (rc-cost (size φ) (size ψ) (pos φ))),
+        (le_trans e-steps (std.Nat.le_of_eq (std.Nat.mul_assoc 36 (size φ) (size ψ)))),
       ((oφ.0, oψ.0), (out-each R.rep R.idx B φ ho one oφ, ((oφ.1, oψ.0),
       (transl-each R.rep same less M (Under B) image e.0 (fit-mono e-room e.0 e.2),
       back-each R.rep R.idx B ψ hb one oψ)))))
@@ -300,18 +284,17 @@ short-main T φ ψ β M h light-mods room d =
     ψ' = rename R.idx ψ
 
     e :
-        (π : Der R.less φ' ψ') × (old π
-          ≤ ((2 * size φ' + 22 * (2 * size ψ') + 10) * size φ' + 14 * size φ') * size ψ')
+        (π : Der R.less φ' ψ') × (old π ≤ 36 * size φ' * size ψ')
         × Fit (size φ' + 2 * size ψ' + 1) π
     e = short-proof R.linear φ' ψ' (
         transport order.linear R.linear order.cls R.idx φ ψ
           (λ x y ox oy. agree order.linear order.cls l R x y (occ x ox) (occ y oy))
           (to-rc order φ ψ d))
 
-    e-steps : old e.0 ≤ ((2 * size φ + 22 * (2 * size ψ) + 10) * size φ + 14 * size φ) * size ψ
+    e-steps : old e.0 ≤ 36 * size φ * size ψ
     e-steps =
-        std.Path.subst₂ (λ p q. old e.0 ≤ ((2 * p + 22 * (2 * q) + 10) * p + 14 * p) * q)
-          (size-rename R.idx φ) (size-rename R.idx ψ) e.1
+        std.Path.subst₂ (λ p q. old e.0 ≤ 36 * p * q) (size-rename R.idx φ) (size-rename R.idx ψ)
+          e.1
 
     e-room : size φ' + 2 * size ψ' + 1 ≤ M
     e-room =
@@ -510,7 +493,7 @@ mod _ (β M Q : ℕ) (room : 3 * Q + 1 ≤ M) where
 
   -- 組 1 つの費用
   abbrev K : ℕ
-  K = 118 * (2 * Q)
+  K = 84
 
   right-size : (y : 𝔅) (i : Bool) → size (word (right y i)) ≤ ln y
   right-size y false = le_step (le_refl _)
@@ -550,21 +533,13 @@ mod _ (β M Q : ℕ) (room : 3 * Q + 1 ≤ M) where
             room
 
       cost : C p q ≤ K * (ln x * ln y)
-      cost =
-          le_trans
-            (times-right 118 (
-              times-both (times-both (le_step (le_refl p)) hq) (
-                given (down gx.0) (
-                  given (le_trans hq gy.0)
-                    (lin (p ∷ q ∷ [ Q ]) (v 0 ⊕ v 1 ⊕ v 2 ⊕ v 2) (2 ⊛ v 2 ⊕ v 0 ⊕ v 1) refl)))))
-            (std.Nat.le_of_eq (
-              ap (λ t. 118 * t) (std.Nat.mul_comm (ln x * ln y) (2 * Q))
-              ∙ sym (std.Nat.mul_assoc 118 (2 * Q) (ln x * ln y))))
+      cost = times-right 84 (times-both (le_step (le_refl p)) hq)
 
       go :
           Dec (BC (word x) (word (right y i)))
           → (g : Grow r.0 (n + K * (ln x * ln y))) × (TBC (cmp x y i) → cmp x y i ∈ g.0.0)
-      go (no f) = (((r.0, r.1, le_trans r.2 (le-add_right n _), r.3), λ σ m. m), λ d. absurd (f d))
+      go (no f) = (((r.0, r.1, le_trans r.2 (le-add_right n (K * (ln x * ln y))), r.3), λ σ m. m),
+          λ d. absurd (f d))
       go (yes d) =
           let s =
             short-main (Listed r.0) (word x) (word (right y i)) β M
@@ -754,11 +729,9 @@ mod _ (β M Q : ℕ) (room : 3 * Q + 1 ≤ M) where
             (le_trans (le-add_left 1 (3 * Q)) room)
 
       one-le : 1 ≤ 2 * (K * (2 * 2))
-      one-le = times-both {a = 1} {b = 2} (suc-le-suc zero-le) (
-          times-both {a = 1} {b = K} {c = 1} {d = 4}
-            (times-both {a = 1} {b = 118} (suc-le-suc zero-le)
-              (times-both {a = 1} {b = 2} (suc-le-suc zero-le) (down (g 𝔅.⊤ here).0)))
-            (suc-le-suc zero-le))
+      one-le =
+          times-both {a = 1} {b = 2} (suc-le-suc zero-le)
+            (times-both {a = 1} {b = K} {c = 1} {d = 4} (suc-le-suc zero-le) (suc-le-suc zero-le))
 
       only : Full [ 𝔅.⊤ ] [ cmp 𝔅.⊤ 𝔅.⊤ false ]
       only _ _ false here here e = here
@@ -777,30 +750,15 @@ scale a b x y =
     std.Nat.mul_assoc a x (b * y)
     ∙ (ap (λ t. a * t) (std.Nat.mul_left_comm x b y) ∙ sym (std.Nat.mul_assoc a b (x * y)))
 
-table-cost : (n q : ℕ) → q ≤ 3 * n → 2 * ((118 * (2 * q)) * (q * q)) ≤ 118 * (108 * n ^ 3)
-table-cost n q p =
-    le_trans
-      (std.Nat.le_of_eq (
-        ap (λ t. 2 * t) (std.Nat.mul_assoc 118 (2 * q) (q * q))
-        ∙ std.Nat.mul_left_comm 2 118 ((2 * q) * (q * q))))
-      (times-right 118 (
-        le_trans
-          (times-right 2
-            (le_trans (times-both (times-right 2 p) (times-both p p)) (std.Nat.le_of_eq six)))
-          (std.Nat.le_of_eq (sym (std.Nat.mul_assoc 2 54 (n ^ 3))))))
-  where
-    six : (2 * (3 * n)) * ((3 * n) * (3 * n)) ≡ 54 * n ^ 3
-    six =
-        std.Path.ap₂ (λ s t. s * t) (sym (std.Nat.mul_assoc 2 3 n)) (scale 3 3 n n)
-        ∙ (scale 6 9 n (n * n)
-            ∙ ap (λ t. 54 * t)
-                (std.Nat.mul_comm n (n * n) ∙ ap (λ t. (t * n) * n) (sym (std.Nat.one-mul n))))
+table-cost : (n q : ℕ) → q ≤ 3 * n → 2 * (84 * (q * q)) ≤ 84 * (18 * (n * n))
+table-cost n q p = le_trans (std.Nat.le_of_eq (std.Nat.mul_left_comm 2 84 (q * q))) (
+    times-right 84 (
+      le_trans (times-right 2 (le_trans (times-both p p) (std.Nat.le_of_eq (scale 3 3 n n))))
+        (std.Nat.le_of_eq (sym (std.Nat.mul_assoc 2 9 (n * n))))))
 
-main-cost : (n p q : ℕ) → p + q ≤ n → C p q ≤ 118 * n ^ 3
-main-cost n p q h = times-right 118 (
-    le_trans
-      (times-both (times-both (le_trans (le-add_right p q) h) (le_trans (le-add_left q p) h)) h)
-      (std.Nat.le_of_eq (ap (λ t. (t * n) * n) (sym (std.Nat.one-mul n)))))
+main-cost : (n p q : ℕ) → p + q ≤ n → C p q ≤ 84 * (n * n)
+main-cost n p q h =
+    times-right 84 (times-both (le_trans (le-add_right p q) h) (le_trans (le-add_left q p) h))
 
 row-width : (n : ℕ) → 1 ≤ n → suc n * (9 * n + 1) + suc n * (9 * n + 1) ≤ 40 * (n * n)
 row-width n h =
@@ -815,14 +773,16 @@ row-width n h =
         lin (suc n * (9 * n + 1) ∷ [ n * n ]) (v 0 ⊕ v 0 ⊕ 20 ⊛ v 1 ⊕ 20 ⊛ v 1)
           (40 ⊛ v 1 ⊕ v 0 ⊕ v 0) refl))
 
-fifth : (n : ℕ) → (118 * (109 * n ^ 3)) * (40 * (n * n)) ≡ 118 * (109 * (40 * n ^ 5))
-fifth n =
-    std.Nat.mul_assoc 118 (109 * n ^ 3) (40 * (n * n))
-    ∙ ap (λ t. 118 * t)
-        (std.Nat.mul_assoc 109 (n ^ 3) (40 * (n * n))
-          ∙ ap (λ t. 109 * t)
-              (std.Nat.mul_left_comm (n ^ 3) 40 (n * n)
-                ∙ ap (λ t. 40 * t) (sym (std.Nat.mul_assoc (n ^ 3) n n))))
+fourth : (n : ℕ) → (84 * (19 * (n * n))) * (40 * (n * n)) ≡ 84 * (19 * (40 * n ^ 4))
+fourth n =
+    std.Nat.mul_assoc 84 (19 * (n * n)) (40 * (n * n))
+    ∙ ap (λ t. 84 * t)
+        (std.Nat.mul_assoc 19 (n * n) (40 * (n * n))
+          ∙ ap (λ t. 19 * t)
+              (std.Nat.mul_left_comm (n * n) 40 (n * n)
+                ∙ ap (λ t. 40 * t)
+                    (sym (std.Nat.mul_assoc (n * n) n n)
+                      ∙ ap (λ t. ((t * n) * n) * n) (sym (std.Nat.one-mul n)))))
 
 -- 入力の大きさについての数
 mod _ (φ ψ : Spf 𝔅) where
@@ -863,13 +823,13 @@ mod _ (φ ψ : Spf 𝔅) where
         lin (size φ ∷ size ψ ∷ bsize φ ∷ [ bsize ψ ]) (v 0 ⊕ 2 ⊛ v 1 ⊕ cn 1 ⊕ v 2 ⊕ 2 ⊛ v 3)
           (9 ⊛ (v 2 ⊕ v 3) ⊕ cn 1 ⊕ v 0 ⊕ 2 ⊛ v 1) refl))
 
--- n = |φ| + |ψ| + (番号の括弧の対の数) に対し、共有のある導出で、歩数 12862 n³ 以下、記号の数 514480 n⁵ 以下のものがある
--- (12862 = 118 · 109、514480 = 12862 · 40)
+-- n = |φ| + |ψ| + (番号の括弧の対の数) に対し、共有のある導出で、歩数 1596 n² 以下、記号の数 63840 n⁴ 以下のものがある
+-- (1596 = 84 · 19、63840 = 1596 · 40)
 pub shared-proof : (φ ψ : Spf 𝔅)
     → BC φ ψ
     → (l : List Cmp) × (t : Shared l) × (π : Main (Listed l) φ ψ) × (all-steps t + steps π
-        ≤ 118 * (109 * (bsize φ + bsize ψ) ^ 3))
-      × (all-symbols t + symbols π ≤ 118 * (109 * (40 * (bsize φ + bsize ψ) ^ 5)))
+        ≤ 84 * (19 * ((bsize φ + bsize ψ) * (bsize φ + bsize ψ))))
+      × (all-symbols t + symbols π ≤ 84 * (19 * (40 * (bsize φ + bsize ψ) ^ 4)))
 shared-proof φ ψ d =
     let n : ℕ = N φ ψ in
     let M : ℕ = 9 * n + 1 in
@@ -881,13 +841,13 @@ shared-proof φ ψ d =
       short-main (Listed r.0.0) φ ψ n M
         (λ x y i mx my e. r.1 x y i (in-words φ ψ x mx) (in-words φ ψ y my) e)
         (λ x k. light-words φ ψ x (in-words φ ψ x k)) (main-room φ ψ) d in
-    let count : all-steps r.0.1 + steps m.0 ≤ 118 * (109 * n ^ 3) =
+    let count : all-steps r.0.1 + steps m.0 ≤ 84 * (19 * (n * n)) =
       le_trans
         (add-le-add (le_trans r.0.2 (table-cost n q (words-small φ ψ)))
           (le_trans m.1 (main-cost n (size φ) (size ψ) (add-le-add (size-bsize φ) (size-bsize ψ)))))
         (std.Nat.le_of_eq (
-          sym (std.Nat.mul-add 118 (108 * n ^ 3) (n ^ 3))
-          ∙ ap (λ t. 118 * t) (sym (std.Nat.suc-mul 108 (n ^ 3))))) in
+          sym (std.Nat.mul-add 84 (18 * (n * n)) (n * n))
+          ∙ ap (λ t. 84 * t) (sym (std.Nat.suc-mul 18 (n * n))))) in
     let b : ℕ = suc n * M in
     let wide : all-symbols r.0.1 + symbols m.0 ≤ (all-steps r.0.1 + steps m.0) * (b + b) =
       le_trans (add-le-add (all-symbols-bound b r.0.1 r.0.3) (symbols-bound b m.0 m.2))
@@ -897,4 +857,4 @@ shared-proof φ ψ d =
         le_trans
           (times-both count
             (row-width n (le_trans (le-add_left 1 (weight (ms φ ψ) + 1)) (heavy φ ψ))))
-          (std.Nat.le_of_eq (fifth n))))
+          (std.Nat.le_of_eq (fourth n))))

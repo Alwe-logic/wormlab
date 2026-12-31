@@ -20,7 +20,7 @@ cargo run --release -q -p wormlab-core --example decide_antt -- gen/src "$((2 * 
 "$ANTT/target/release/antt" check src 2>&1 | grep "checked together"
 # 主定理が使う公理（none のはず）。遅いカーネルで検査される
 for t in Rc.Kripke.sound Rc.Check.sound Rc.Model.unprovable Rc.Complete.decide Rc.Complete.complete-finite Rc.Decide.holds-correct \
-  Rc.Irrefl.irreflexive Rc.Bound.short-proof Rc.Bound.cubic-steps Rc.Horn.program-size Rc.Horn.two-premises Rc.Horn.program-correct Rc.Hitting.hitting Rc.PathClosure.closure-explicit Rc.PathClosure.closure-decides Wc.Check.sound Wc.Theorems.trichotomy Wc.Theorems.wc-iff-rc Wc.Theorems.decide-worm Wc.Theorems.decb-correct Wc.Bound.short-proof Wc.Bound.cubic-steps \
+  Rc.Irrefl.irreflexive Rc.Bound.short-proof Rc.Bound.cubic-symbols Rc.Horn.program-size Rc.Horn.two-premises Rc.Horn.program-correct Rc.Hitting.hitting Rc.PathClosure.closure-explicit Rc.PathClosure.closure-decides Wc.Check.sound Wc.Quadratic.quadratic Wc.Quadratic.cubic-symbols Wc.Theorems.trichotomy Wc.Theorems.wc-iff-rc Wc.Theorems.decide-worm Wc.Theorems.decb-correct Wc.Bound.short-proof Wc.Bound.cubic-steps \
   Wc.Decide.head-body-lt Wc.Decide.head-body-le Wc.Heads.segs-right Wc.Heads.heads-same Wc.Bnf.bnf-same Wc.Bnf.bnf-unique Wc.Rel.rel-right Wc.Rank.ranking-right Wc.Minima.reduce Wc.Minima.decide-by-ranks-right Bwc.Check.sound \
   Bc.Final.A1-only Bc.Final.A1-fixed Bc.Final.A1-coinduction Bc.Final.A1-induction Bc.Final.A2 Bc.Final.A2-signature Bc.Final.A3 Bc.Final.A3-stage \
   Bc.Final.A4 Bc.Final.A4-all Bc.Final.B-irreflexive Bc.Final.B-trichotomy Bc.Final.B-incomparable Bc.Final.B-order Bc.Final.B-equivalence \
@@ -35,7 +35,8 @@ for t in Rc.Kripke.sound Rc.Check.sound Rc.Model.unprovable Rc.Complete.decide R
   Ord.Final.bracket-nf Ord.Final.bracket-onto Ord.Final.bracket-rc Ord.Final.bracket-wf Ord.Laws.hyp-add Ord.Laws.hyp-mono Ord.Laws.add-assoc \
   Battle.Final.fundamental-below Battle.Final.fundamental-increasing Battle.Final.fundamental-cofinal Battle.Final.standard-battle-ends Battle.Final.hardy Battle.Final.hardy-sum Battle.Final.fast-growing Battle.Final.battle-step-wc Battle.Final.battle-step-rc Battle.Final.worm-battle-ends Battle.Final.bracket-step Battle.Final.bracket-ends Battle.Final.same-battle Battle.Final.normal-value Battle.Final.closed-form Battle.Final.length Battle.Final.length-total Battle.Final.length-of-omegas Battle.Final.length-of-square Battle.Final.length-bound \
   Battle.Check.ends-correct Battle.Check.falls-correct Battle.Check.hardy-correct; do
-  echo "$t $("$ANTT/target/release/antt-core" --show wormlab.$t "$ANTT_CACHE_DIR" | grep -- '-- it rests')"
+  r=$("$ANTT/target/release/antt-core" --show wormlab.$t "$ANTT_CACHE_DIR" | grep -- '-- it rests') || { echo "$t が見つからない"; exit 1; }
+  echo "$t $r"
 done
 "$ANTT/target/release/antt" check gen/src > gen/log.txt 2>&1 || { grep -v ' 0 rejected' gen/log.txt | cut -c1-400 | head -40; exit 1; }
 grep "checked together" gen/log.txt
