@@ -1,6 +1,6 @@
 -- 計算量のノートの Proposition 3.9:φ の標準木の閉包(辺・推移性・単調性・J の最小の関係)の明示式。
 --   x R_β y ⟺ x の祖先(か x)で y の真の祖先である点 a があって、a から x までの番号はすべて > β、a から y までの番号はすべて ≥ β
--- 点は根からの道(Rc.Bound の World)で表す。系:Fact 2.8(閉包の根で ψ が真 ⟺ φ ⊢ ψ)。
+-- 点は根からの道(Rc.Bound の World)で表す。系:Fact 2.9(閉包の根で ψ が真 ⟺ φ ⊢ ψ)。
 from std.List use [], ◌∷◌
 from std.Logic use inl, inr, ◌↔◌
 from std.Path use refl
@@ -88,7 +88,7 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (φ : Spf Λ) where
         (λ s. let e = explicit m x s.0 s.1 in (s.0, e, (same-truth a s.0 e.0).0 s.2),
           λ s. (s.0, (closure-explicit m x s.0 g).1 s.1, (same-truth a s.0 s.1.0).1 s.2))
 
-    -- Fact 2.8([Bek14, Thm 3 (ii)]):φ ⊢ ψ ⟺ 閉包の根で ψ が真
+    -- Fact 2.9([Bek14, Thm 3 (ii)]):φ ⊢ ψ ⟺ 閉包の根で ψ が真
     pub closure-decides : (ψ : Spf Λ) → Der lt φ ψ ↔ Forces closed (val {lt = lt} φ L) [] ψ
     closure-decides ψ =
         let t = same-truth ψ [] tt in
