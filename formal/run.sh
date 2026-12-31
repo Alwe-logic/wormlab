@@ -25,7 +25,11 @@ for t in Rc.Kripke.sound Rc.Check.sound Rc.Model.unprovable Rc.Complete.decide R
   Bc.Final.A1-only Bc.Final.A1-fixed Bc.Final.A1-coinduction Bc.Final.A1-induction Bc.Final.A2 Bc.Final.A2-signature Bc.Final.A3 Bc.Final.A3-stage \
   Bc.Final.A4 Bc.Final.A4-all Bc.Final.B-irreflexive Bc.Final.B-trichotomy Bc.Final.B-incomparable Bc.Final.B-order Bc.Final.B-equivalence \
   Bc.Final.decidable Bc.Final.refuted Bc.Final.appendix-A Bc.Final.closure-model Bc.Final.closure-BC Bc.Check.sound Bc.Canonical.direct Bc.Closure.Ψ₀-spec Bc.Autonomous.optimal-not Bc.Sharp.sharp Bc.Lambda.order \
-  Bc.Size.shared-sound Bc.Shared.shared-proof Bc.TreeSize.normal-exists Bc.TreeLower.normal-tree-lower Bc.TreeUpper.tree-upper \
+  Bc.Dag.dag-sound Bc.Short.short Bc.Shared.shared Bc.TreeShort.tree Bc.Subexp.subexp Bc.TreeSize.normal-exists Bc.TreeLower.normal-tree-lower Bc.TreeUpper.tree-upper \
+  Bc.FamilyH.strict-steps Bc.FamilyH.weak-steps Bc.FamilyH.strict-symbols Bc.FamilyH.weak-symbols Bc.FamilyH.linear-needed \
+  Rc.Dag.dag-sound Rc.Dag.flatten Rc.Dag.linear-lower Rc.Dag.nested-symbols Wc.Dag.dag-sound Wc.Dag.flatten Wc.Dag.linear-lower Wc.Dag.nested-symbols Bc.Dag.from-tree Bc.Dag.linear-lower Bc.Dag.nested-symbols \
+  Rc.RewriteUpper.upper Rc.RewriteLower.lower Rc.RewriteLower.derivable \
+  Bc.Optimal.optimal-below Rc.Worms.worm-of Bc.Universal.truth Bc.Universal.universal-complete Bc.Universal.converse-wf Bc.Universal.not-b3 Bc.Universal.looped Bc.Universal.not-converse-wf \
   Bc.Compare.compare-correct Bc.Compare.normal-equal Bc.Compare.normal-unique Bc.Compare.normal-iff Bc.Rank.rank-correct Bc.Rank.sequent-by-ranks \
   Bwc.Final.theorem-a Bwc.Final.trichotomy Bwc.Final.decidable Bwc.Final.embeds Bwc.Final.not-right-monotone Bwc.Final.below-not-derivable \
   Bwc.Final.refuted Bwc.CutFree.D11 Bwc.Theorems.local-bwc \

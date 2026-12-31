@@ -14,7 +14,11 @@ wormlab の答えに証拠（導出か反例モデル）を付けて、[AnTT](ht
 | `Rc.Bound.short-proof`・`cubic-symbols` | φ ⊢ ψ が成り立てば、36\|φ\|\|ψ\| 歩以下の木の RC 導出がある。現れる式の大きさは \|φ\| + 2\|ψ\| + 1 以下、記号の数は 144\|φ\|\|ψ\|(\|φ\| + \|ψ\|) 以下 | 計算量のノートの定理 B（導出の大きさ） |
 | `Rc.Horn.program-correct`・`program-size`・`two-premises` | φ ⊢ ψ は、命題 Horn 節の列の最小モデルに (根, ψ) が入ることと同じ。節は 3\|φ\|\|ψ\| 個以下、前提はどれも 2 個以下 | 計算量のノートの定理 A（節の列を作る時間と、最小モデルを線形時間で計算できることは形式化していない） |
 | `Rc.PathClosure.closure-explicit`・`closure-decides` | φ の標準木の閉包（辺・推移性・単調性・J の最小の関係）の明示式。φ ⊢ ψ ⟺ 閉包の根で ψ が真 | 計算量のノートの Prop 3.9・Fact 2.8 |
-| `Rc.Hitting.hitting` | 様相が最小の 1 つだけのシーケントで、「どの A_i も、ある B_j と交わらない」を表せる | 計算量のノートの Prop 3.7 の中の同値（予想と計算時間は形式化していない） |
+| `Rc.Hitting.hitting` | 様相が最小の 1 つだけのシーケントで、「どの A_i も、ある B_j と交わらない」を表せる | 計算量のノートの Thm 3.7 の中の同値（予想と計算時間は形式化していない） |
+| `Rc.Dag.linear-lower`・`nested-symbols`、`Wc.Dag`・`Bc.Dag` の同じ名前の定理 | ⟨0⟩^k⟨1⟩⊤ ⊢ ⟨0⟩^k⊤ と、それに当たる WC・BC のシーケントの導出は、行の共有を許しても k 歩以上・大きさ k²/2 以上。k に比例する歩数・k² に比例する大きさの木がある | 計算量のノートの Prop 7.1 |
+| `Rc.RewriteUpper.upper` | φ ⊢ ψ が成り立てば、[SJFD] の木の書き換えの正規な列で、9\|φ\|\|ψ\| 歩以下、どの木の大きさも 6\|φ\|\|ψ\| 以下のものがある | 計算量のノートの Thm 8.3（上界。計算の時間は形式化していない） |
+| `Rc.RewriteLower.lower`・`derivable` | ⟨0⟩^r p ⊢ ⟨0⟩p ∧ … ∧ ⟨0⟩p（s 個）の正規な列は s(r − 1) 歩以上 | 計算量のノートの Thm 8.3（下界） |
+| `Rc.Worms.worm-of` | 変数のない式は、どれかの worm と同値 | [FD, Cor 3.18] |
 | `Wc.Theorems.trichotomy` | a <_μ b、a ≡ b、b <_μ a のどれか（導出つき） | [FD, Lemma 3.14]、[dABJ, Lemma 5.3] |
 | `Wc.Decide.head-body-lt`・`-le` | head/body による順序の再帰的な特徴づけ | [FD, Thm 3.17] |
 | `Wc.Theorems.wc-iff-rc` | worm について WC と RC は同じ | [dABJ, Thm 6.2] |
@@ -37,12 +41,19 @@ BC の意味論の論文（claude/bc-semantics-paper.tex）。仮定をすべて
 | `Bc.Final.A2`・`Bc.Canonical.direct` | 有限の BC-フレームについての健全性と完全性、5 条件の同値 | 定理 A (ii)、Thm 3.8 |
 | `Bc.Final.A3`・`A3-stage` | T_BC = ⋃ Ψⁿ(∅)、段数 | 定理 A (iii) |
 | `Bc.Final.A4`・`A4-all`、`Bc.Autonomous.optimal-not` | どの T からでも収束する。段数は最良 | 定理 A (iv)、Prop 4.9 (i) |
+| `Bc.Optimal.optimal-below` | 段数の下界は、深さが 1 小さい語との比較 μ_{m+1} ⊢ μ_m でも成り立つ | Prop 4.9 (ii) |
 | `Bc.Final.B-irreflexive`・`B-trichotomy`・`B-incomparable`・`B-order`・`B-equivalence` | ◁ は強い弱順序、Λ = 𝔅/≡、BC = RC_Λ | 定理 B |
 | `Bc.FiniteWords`、`Bc.Closure.Ψ₀-spec` | 語の集合への制限、閉包モデル | Prop 5.2・5.4 |
 | `Bc.Final.closure-model`・`closure-BC` | 閉包モデル M_T(φ) は、任意の式 φ について T-フレームでの妥当性を決める。T = T_BC なら BC の導出可能性 | Prop 5.4（語の連言の場合を含む） |
 | `Bc.Final.appendix-A` | RC_Λ の導出を BC の導出に直接書き換える。副条件は ⊤ と φ, ψ の番号の比較だけ | 付録 A |
 | `Bc.Final.decidable` | BC の決定可能性 | §5 |
-| `Bc.Shared.shared-proof` | BC で φ ⊢ ψ が成り立てば、n = \|φ\| + \|ψ\|（番号の括弧も数える）として、副条件の導出を共有する 1596n² 歩・63840n⁴ 記号以下の導出がある | 計算量のノートの定理 D (iii)（歩数。記号の数は、ノートの上界 O(n³) より弱い） |
+| `Bc.Universal.truth`・`universal-complete`・`converse-wf` | 括弧語を点とする 1 つのフレームで、語の真偽が ⊢ に一致し、変数のないシーケントについて完全。逆整礎性は ◁ の整礎性と同じ | Prop 6.17 |
+| `Bc.Universal.not-b3`・`looped`・`not-converse-wf` | そのフレームは BC-フレームではない。1 つの BC-フレームで導けないシーケントをすべて反駁すると、どの関係にも R_b y y となる点がある | Prop 6.17 のあとの段落 |
+| `Bc.Shared.shared` | φ ⊢ ψ が成り立てば、455‖φ‖‖ψ‖ 歩以下、記号の数 1820‖φ‖‖ψ‖(‖φ‖ + ‖ψ‖) 以下の導出（行の共有を許す）がある。‖φ‖ は番号の括弧も数えた大きさ | 計算量のノートの定理 D (iii)、Thm 6.14 (i) |
+| `Bc.TreeShort.tree` | φ の番号がどれも（または ψ の番号がどれも）深さ d 以下なら、270·2^d‖φ‖‖ψ‖ 歩以下の木の導出がある。記号の数は、その 4(‖φ‖ + ‖ψ‖) 倍以下 | 計算量のノートの Thm 6.14 (ii) |
+| `Bc.Subexp.subexp` | n = ‖φ‖ + ‖ψ‖ ≤ r² なら、17400·2^{2r}(n + 1)²‖φ‖‖ψ‖ 歩以下で、どの式も大きさ 4n + 10 以下の木の導出がある（r = ⌈√n⌉ で 2^{O(√n)}） | 計算量のノートの定理 D (iv)、Thm 6.20 |
+| `Bc.Short.short` | 上の 3 つに共通の構成。副条件の費用を、番号の出現の組ごとに (Mon) 1 つと (J) 1 つの分だけ数える | 計算量のノートの Prop 4.7・Lemma 6.12 |
+| `Bc.FamilyH.strict-steps`・`weak-steps`・`strict-symbols`・`weak-symbols`・`linear-needed` | 族 x_d ⊢ y_d、x_d ⊢ ()y_d に、26d + 1 歩以下・大きさ 56(d + 1)² 以下の木の導出がある。どの導出も d + 1 歩以上・大きさ d(d + 1)/2 以上 | 計算量のノートの Prop 6.19 (ii) |
 | `Bc.TreeSize.normal-exists`・`Bc.TreeLower.normal-tree-lower` | 導出できるシーケントには正規形の導出（副条件は結論に出る語と ⊤ の比較だけ）があるが、X_d ⊢ ()Y_d の正規形の導出を木に書くと、どれも 2^{d+1} − 1 節以上 | bc-tree-size.md §2 |
 | `Bc.TreeUpper.tree-upper` | 同じシーケントに、結論に出ない語を副条件に使う 3(d + 1)³ 節以下の木の導出がある | bc-tree-size.md §3 |
 | `Bc.Compare.compare-correct` | 括弧語の構文的な比較の手続きは正しい | bracket.rs の `cmp_syntactic` |
@@ -53,7 +64,8 @@ BC の意味論の論文（claude/bc-semantics-paper.tex）。仮定をすべて
 | `Bwc.Final.trichotomy`・`decidable`・`embeds`・`not-right-monotone`・`below-not-derivable` | 系 A2・A8・A7、§5 | bwc.md |
 | `Bwc.Theorems.local-bwc`、`Bwc.CutFree.D11` | 文字の性質、Cut は除けない | 系 A5、D11 |
 
-論文のうち形式化していないもの：Prop 4.9 (ii)、Remark 4.10（RCA₀）、§6.4、§7。
+論文のうち形式化していないもの：Remark 4.10（RCA₀ で証明できること）、§7（問いだけ）。
+計算量のノートのうち形式化していないもの：実行時間（多項式時間・O(n log n) など）、Thm 3.7 の条件つき下界そのもの（予想を仮定する）、Thm 3.12（LOGCFL と NL）。どれも計算機械のモデルが要る。
 
 Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Final`。
 
@@ -132,8 +144,10 @@ Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Fi
 - `src/Wc/Syntax.antt`・`src/Wc/Derivation.antt`：worm と WC の規則
 - `src/Rc/Size.antt`：RC の導出の歩数 `steps`・記号の数 `symbols`・式の大きさの上限 `Fit`（`Rc.Bound` の文に出てくる）
 - `src/Rc/Horn.antt`：Horn 節 `Clause`・最小モデル `Least`・節の列 `program`
-- `src/Bc/Size.antt`：BC の導出の歩数・記号の数と、副条件の導出を共有する導出 `Shared`（`Bc.Shared` の文に出てくる）
-- `src/Bc/TreeSize.antt`：BC の導出を木として数えた大きさ `tsize`、正規形 `Normal`
+- `src/Dag.antt` の `Proof`・`total` と、`src/Rc/Dag.antt`・`src/Wc/Dag.antt`・`src/Bc/Dag.antt` の `Line`：行の共有を許す導出と、その大きさ
+- `src/Bc/Size.antt`：括弧語の括弧の数 `br`、BC の式の大きさ `bsize`
+- `src/Bc/TreeSize.antt`・`src/Bc/Dag.antt` の `tsymbols`：BC の木の導出の歩数 `tsize`・記号の数、正規形 `Normal`
+- `src/Rc/Rewriting.antt`：[SJFD] の木・書き換えの規則・正規な列
 - `src/Wc/Heads.antt`・`src/Wc/Bnf.antt`・`src/Wc/Rel.antt`・`src/Wc/Rank.antt`・`src/Wc/Minima.antt`・`src/Bc/Compare.antt`・`src/Bc/Rank.antt` の「手続き」の節：比較・正規形・順位付けの手続き
 - `src/Wc/Size.antt`：導出の歩数 `steps`・記号の数 `symbols`・長さの上限 `Fit`（`Wc.Bound`・`Wc.Quadratic` の文に出てくる）
 - `src/Bi/Approx.antt`・`src/Bi/Linear.antt`：W_BI の式 `WB`、順序 `≺`・`≈`、極限形 `Lim`、近似列 `app`、整礎性の仮定 `WF`
@@ -157,7 +171,7 @@ AnTT は commit 3237c1496bb7566637d2bacf51c67d8c984d4e56 で確認した（研�
 
 ## 言えること・言えないこと
 - 言える：検査を通った証拠について、その a ⊢ b（または ¬ (a ⊢ b)）が仕様の体系で成り立つ。公理は使っていない。
-- `Rc.Bound`・`Wc.Bound`・`Wc.Quadratic`・`Bc.Shared` は導出の大きさ、`Rc.Horn` は節の数についての定理で、判定や証明器の実行時間（O(n log n) など）は形式化していない。wormlab の `prove` が出す WC の導出が `Wc.Bound` の上界に収まることは、テスト `proofs_stay_within_the_verified_bound` で確かめている。
+- `Rc.Bound`・`Wc.Bound`・`Wc.Quadratic`・`Bc.Shared`・`Bc.TreeShort`・`Bc.Subexp` は導出の大きさ、`Rc.RewriteUpper`・`Rc.RewriteLower` は書き換えの列の長さ、`Rc.Horn` は節の数についての定理で、判定や証明器の実行時間（O(n log n) など）は形式化していない。wormlab の `prove` が出す WC の導出が `Wc.Bound` の上界に収まることは、テスト `proofs_stay_within_the_verified_bound` で確かめている。
 - 言えない：wormlab の Rust のコードがすべての入力で正しいこと。モダリティが順序数の式は、番号を順位に直して検査している。導出は `transfer` で元の番号に移るが、反例を順序数の番号に移すには `Rc.Transport.transport` が使えるが、書き出しはまだ対応していない。BC の否定の証明書は順位の証拠を含むので、この穴はない。
 
 ## 参考
@@ -170,3 +184,4 @@ AnTT は commit 3237c1496bb7566637d2bacf51c67d8c984d4e56 で確認した（研�
 - [FDJ1] D. Fernández-Duque, J. J. Joosten, Well-orders in the transfinite Japaridze algebra, arXiv:1212.3468
 - [FDJ2] D. Fernández-Duque, J. J. Joosten, Well-orders in the transfinite Japaridze algebra II, arXiv:1204.4743
 - [FH] D. Fernández-Duque, E. Hermo Reyes, arXiv:2008.13445
+- [SJFD] S. Santiago-Fernández, J. J. Joosten, D. Fernández-Duque, A tree rewriting system for the Reflection Calculus, arXiv:2407.13619
