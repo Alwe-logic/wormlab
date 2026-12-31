@@ -1,4 +1,4 @@
--- 閉包モデル M_T(a):語 a の道の上の最小の T-フレーム。論文 Prop 5.2。
+-- 閉包モデル M_T(a):語 a の道の上の最小の T-フレーム。論文 Prop 5.4。
 -- Ψ は宇宙を 1 つ上げるので Ψ^n をそのままは書けない。ここで Ψ と同値な Type 0 の作用素 Ψ₀ を作り、反復 iter を定める。
 from std.Bool use Bool, true
 from std.Logic use ◌↔◌
@@ -94,7 +94,7 @@ mod _ (F : Frame 𝔅) (V : Valuation F) where
 abbrev pub Ψ₀ : Theory → Theory
 Ψ₀ T σ = Forces (closure T σ.src) (blank (closure T σ.src)) root (word (right σ.tgt σ.strict))
 
--- 論文 Prop 5.2:右辺が根で真 ⟺ すべての T-フレームで妥当
+-- 論文 Prop 5.4:右辺が根で真 ⟺ すべての T-フレームで妥当
 pub Ψ₀-spec : (T : Theory) (σ : Cmp) → Ψ₀ T σ ↔ Ψ T σ
 Ψ₀-spec T σ = (to, λ h. h (closure T σ.src) (closure-isT T σ.src) (blank (closure T σ.src)) root
     (root-forces T σ.src (blank (closure T σ.src))))

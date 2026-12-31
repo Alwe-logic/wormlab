@@ -13,7 +13,7 @@ wormlab の答えに証拠（導出か反例モデル）を付けて、[AnTT](ht
 | `Rc.Irrefl.irreflexive` | worm a について a ⊬ ⟨n⟩a | [FD, Lemma 3.8] |
 | `Rc.Bound.short-proof`・`cubic-symbols` | φ ⊢ ψ が成り立てば、36\|φ\|\|ψ\| 歩以下の木の RC 導出がある。現れる式の大きさは \|φ\| + 2\|ψ\| + 1 以下、記号の数は 144\|φ\|\|ψ\|(\|φ\| + \|ψ\|) 以下 | 計算量のノートの定理 B（導出の大きさ） |
 | `Rc.Horn.program-correct`・`program-size`・`two-premises` | φ ⊢ ψ は、命題 Horn 節の列の最小モデルに (根, ψ) が入ることと同じ。節は 3\|φ\|\|ψ\| 個以下、前提はどれも 2 個以下 | 計算量のノートの定理 A（節の列を作る時間と、最小モデルを線形時間で計算できることは形式化していない） |
-| `Rc.PathClosure.closure-explicit`・`closure-decides` | φ の標準木の閉包（辺・推移性・単調性・J の最小の関係）の明示式。φ ⊢ ψ ⟺ 閉包の根で ψ が真 | 計算量のノートの Prop 3.8・Fact 2.1 |
+| `Rc.PathClosure.closure-explicit`・`closure-decides` | φ の標準木の閉包（辺・推移性・単調性・J の最小の関係）の明示式。φ ⊢ ψ ⟺ 閉包の根で ψ が真 | 計算量のノートの Prop 3.9・Fact 2.8 |
 | `Rc.Hitting.hitting` | 様相が最小の 1 つだけのシーケントで、「どの A_i も、ある B_j と交わらない」を表せる | 計算量のノートの Prop 3.7 の中の同値（予想と計算時間は形式化していない） |
 | `Wc.Theorems.trichotomy` | a <_μ b、a ≡ b、b <_μ a のどれか（導出つき） | [FD, Lemma 3.14]、[dABJ, Lemma 5.3] |
 | `Wc.Decide.head-body-lt`・`-le` | head/body による順序の再帰的な特徴づけ | [FD, Thm 3.17] |
@@ -21,25 +21,25 @@ wormlab の答えに証拠（導出か反例モデル）を付けて、[AnTT](ht
 | `Wc.Theorems.decb-correct` | 計算できる判定 `decb` は正しい（文字は自然数） | wc.rs の `decide` に当たる |
 | `Wc.Bound.short-proof`・`cubic-steps` | a ⊢ b が成り立てば、N = \|a\| + \|b\| として、節が max(1, \|b\|)·(5N + 8)·(N + 1) 以下（≤ 8(N + 1)³）の木の WC 導出がある。現れる worm の長さは N 以下、記号の数は 16(N + 1)⁴ 以下 | 計算量のノートの定理 C（導出の大きさ）。wc.rs の `prove` の再帰 |
 | `Wc.Quadratic.quadratic`・`cubic-symbols` | a ⊢ b が成り立てば、10(\|a\| + 1)\|b\| + 1 歩以下の木の WC 導出がある。現れる worm の長さは max(\|a\|, \|b\| + 1) 以下、記号の数は 2(10(\|a\| + 1)\|b\| + 1)(\|a\| + \|b\| + 2) 以下 | 計算量のノートの定理 C（導出の大きさ、二次の上界）。`Wc.Bound` より小さいが、wc.rs とは別の作り方 |
-| `Wc.Heads.segs-right`・`heads-same` | 最小の文字で切った成分の列（左の成分より小さい成分は捨てる）を、右の成分から辞書式に比べると worm の大小になる | 計算量のノートの Lemma 5.4 |
+| `Wc.Heads.segs-right`・`heads-same` | 最小の文字で切った成分の列（左の成分より小さい成分は捨てる）を、右の成分から辞書式に比べると worm の大小になる | 計算量のノートの Lemma 5.9 |
 | `Wc.Bnf.bnf-same`・`bnf-unique` | worm の標準形の手続き：元の worm と同値で、同値な worm の標準形は同じ文字列 | bracket.rs の `bnf` |
 | `Wc.Rel.rel-right` | head/body の再帰による比較の手続きは正しい | bracket.rs の `worm_rel`、[FD, Thm 3.17] |
-| `Wc.Rank.ranking-right` | worm の有限族に、大小の順の番号を付ける手続きは正しい | 計算量のノートの Prop 5.5（時間は形式化していない） |
-| `Wc.Minima.reduce`・`decide-by-ranks-right` | A ⊢ B は、B を左から右への最小値で切った成分と A の先頭部分の比較に分かれる。番号の比較だけで A ⊢ B を決める手続きは正しい | 計算量のノートの Lemma 5.3・定理 C の判定（時間は形式化していない） |
+| `Wc.Rank.ranking-right` | worm の有限族に、大小の順の番号を付ける手続きは正しい | 計算量のノートの Prop 5.10（時間は形式化していない） |
+| `Wc.Minima.reduce`・`decide-by-ranks-right` | A ⊢ B は、B を左から右への最小値で切った成分と A の先頭部分の比較に分かれる。番号の比較だけで A ⊢ B を決める手続きは正しい | 計算量のノートの Lemma 5.6・定理 C の判定（時間は形式化していない） |
 | `Bwc.Basic.D1`〜`D9` | BWC の基本性質 | bwc.md §2 |
-| `Rc.Transport.transport` | RC の保存性（式に現れる番号の大小だけで決まる） | 論文 Prop 6.5 |
+| `Rc.Transport.transport` | RC の保存性（式に現れる番号の大小だけで決まる） | 論文 Prop 6.6 |
 
 BC の意味論の論文（claude/bc-semantics-paper.tex）。仮定をすべて埋めた形が `Bc.Final` にある。
 
 | 定理 | 内容 | 論文 |
 |---|---|---|
 | `Bc.Final.A1-only`・`A1-coinduction`・`A1-induction` | Ψ の不動点は T_BC だけ。余帰納・帰納の原理 | 定理 A (i) |
-| `Bc.Final.A2`・`Bc.Canonical.direct` | 有限の BC-フレームについての健全性と完全性、5 条件の同値 | 定理 A (ii)、Thm 3.6 |
+| `Bc.Final.A2`・`Bc.Canonical.direct` | 有限の BC-フレームについての健全性と完全性、5 条件の同値 | 定理 A (ii)、Thm 3.8 |
 | `Bc.Final.A3`・`A3-stage` | T_BC = ⋃ Ψⁿ(∅)、段数 | 定理 A (iii) |
-| `Bc.Final.A4`・`A4-all`、`Bc.Autonomous.optimal-not` | どの T からでも収束する。段数は最良 | 定理 A (iv)、Remark 4.7 |
+| `Bc.Final.A4`・`A4-all`、`Bc.Autonomous.optimal-not` | どの T からでも収束する。段数は最良 | 定理 A (iv)、Prop 4.9 (i) |
 | `Bc.Final.B-irreflexive`・`B-trichotomy`・`B-incomparable`・`B-order`・`B-equivalence` | ◁ は強い弱順序、Λ = 𝔅/≡、BC = RC_Λ | 定理 B |
-| `Bc.FiniteWords`、`Bc.Closure.Ψ₀-spec` | 語の集合への制限、閉包モデル | Prop 5.1・5.2 |
-| `Bc.Final.closure-model`・`closure-BC` | 閉包モデル M_T(φ) は、任意の式 φ について T-フレームでの妥当性を決める。T = T_BC なら BC の導出可能性 | Prop 5.2（語の連言の場合を含む） |
+| `Bc.FiniteWords`、`Bc.Closure.Ψ₀-spec` | 語の集合への制限、閉包モデル | Prop 5.2・5.4 |
+| `Bc.Final.closure-model`・`closure-BC` | 閉包モデル M_T(φ) は、任意の式 φ について T-フレームでの妥当性を決める。T = T_BC なら BC の導出可能性 | Prop 5.4（語の連言の場合を含む） |
 | `Bc.Final.appendix-A` | RC_Λ の導出を BC の導出に直接書き換える。副条件は ⊤ と φ, ψ の番号の比較だけ | 付録 A |
 | `Bc.Final.decidable` | BC の決定可能性 | §5 |
 | `Bc.Shared.shared-proof` | BC で φ ⊢ ψ が成り立てば、n = \|φ\| + \|ψ\|（番号の括弧も数える）として、副条件の導出を共有する 1596n² 歩・63840n⁴ 記号以下の導出がある | 計算量のノートの定理 D (iii)（歩数。記号の数は、ノートの上界 O(n³) より弱い） |
@@ -47,13 +47,13 @@ BC の意味論の論文（claude/bc-semantics-paper.tex）。仮定をすべて
 | `Bc.TreeUpper.tree-upper` | 同じシーケントに、結論に出ない語を副条件に使う 3(d + 1)³ 節以下の木の導出がある | bc-tree-size.md §3 |
 | `Bc.Compare.compare-correct` | 括弧語の構文的な比較の手続きは正しい | bracket.rs の `cmp_syntactic` |
 | `Bc.Compare.normal-equal`・`normal-unique`・`normal-iff` | 正規形の手続き：元の語と同値で、a ≡ b ⟺ 正規形が同じ文字列 | bracket.rs の `normal_form_syntactic` |
-| `Bc.Rank.rank-correct`・`sequent-by-ranks` | 括弧語の有限個に、深さごとに番号を付ける手続きは正しい。番号に直せば、BC のシーケントは自然数の RC のシーケント | 計算量のノートの Thm 6.2・定理 D (i)(ii)（時間は形式化していない） |
+| `Bc.Rank.rank-correct`・`sequent-by-ranks` | 括弧語の有限個に、深さごとに番号を付ける手続きは正しい。番号に直せば、BC のシーケントは自然数の RC のシーケント | 計算量のノートの Thm 6.8・定理 D (i)(ii)（時間は形式化していない） |
 | `Bc.Sharp.sharp` | 副条件は「φ の番号と ψ の番号」の比較と k ⊢ k だけでよい | 論文にはない |
 | `Bwc.Final.theorem-a` | 括弧語のシーケントについて BWC = BC | bwc.md 定理 A |
 | `Bwc.Final.trichotomy`・`decidable`・`embeds`・`not-right-monotone`・`below-not-derivable` | 系 A2・A8・A7、§5 | bwc.md |
 | `Bwc.Theorems.local-bwc`、`Bwc.CutFree.D11` | 文字の性質、Cut は除けない | 系 A5、D11 |
 
-論文のうち形式化していないもの：Remark 4.8（RCA₀）、§7。
+論文のうち形式化していないもの：Prop 4.9 (ii)、Remark 4.10（RCA₀）、§6.4、§7。
 
 Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Final`。
 

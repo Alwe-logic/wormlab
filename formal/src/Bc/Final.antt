@@ -57,7 +57,7 @@ pub A1-induction : (T : Theory) → ((σ : Cmp) → Ψ T σ → T σ) → (σ : 
 A1-induction = lfp D
 
 -- 定理 A (ii):有限の BC-フレーム(= T_BC-フレーム)についての健全性と完全性。
--- 副条件は φ, ψ に現れる番号どうしの比較だけでよい(論文 Thm 3.6 (ii))
+-- 副条件は φ, ψ に現れる番号どうしの比較だけでよい(論文 Thm 3.8 (ii))
 pub A2 : (φ ψ : Spf 𝔅) → BC φ ψ ↔ ValidFin φ ψ
 A2 φ ψ = (direct φ ψ).2
 
@@ -110,7 +110,7 @@ pub appendix-A :
     (φ ψ : Spf 𝔅) → Der order.lt (τ order φ) (τ order ψ) → Main (On (Mods order φ ψ)) φ ψ
 appendix-A = wormlab.Bc.Syntactic.from-rc-main order
 
--- Prop 5.2 を任意の式 φ に広げた形:φ ⊢ ψ がすべての T-フレームで妥当 ⟺ 閉包モデル M_T(φ) の根で ψ が真。
+-- Prop 5.4 を任意の式 φ に広げた形:φ ⊢ ψ がすべての T-フレームで妥当 ⟺ 閉包モデル M_T(φ) の根で ψ が真。
 -- φ が語の連言のときが、論文の「The same holds for conjunctions of words」
 pub closure-model : (T : Theory) (φ ψ : Spf 𝔅)
     → Forces (closure T φ) (least T φ) root ψ ↔ ((F : Frame 𝔅) → IsT T F → Validates F φ ψ)

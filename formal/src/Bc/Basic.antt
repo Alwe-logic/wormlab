@@ -1,4 +1,4 @@
--- 論文 §2・§3 の初めの部分:相対的な健全性(Prop 2.6)、BC-フレーム = T_BC-フレーム(Prop 2.7)、
+-- 論文 §2・§3 の初めの部分:相対的な健全性(Prop 2.10)、BC-フレーム = T_BC-フレーム(Prop 2.11)、
 -- 比較 ◁・⊴ の性質(Prop 3.1)、文字ごとの比較(Prop 3.2)、Ψ の単調性。
 -- どれも導出の上の直接の計算で、フレームの有限性や判定可能性は使わない。
 from std.Bool use false, true
@@ -10,7 +10,7 @@ from wormlab.Bwc.Syntax use here, there, ⊤, ⟨◌⟩◌, 𝔅, ◌∈◌, ◌
 from wormlab.Rc.Kripke use Frame, Validates
 from wormlab.Rc.Syntax use Spf
 
--- 論文 Prop 2.6(iii):副条件が T に入る導出は T-フレームで健全
+-- 論文 Prop 2.10(iii):副条件が T に入る導出は T-フレームで健全
 pub rel-sound : (T : Theory) (φ ψ : Spf 𝔅) → Main T φ ψ → (F : Frame 𝔅) → IsT T F → Validates F φ ψ
 rel-sound T φ ψ d F t = go d
   where
@@ -27,7 +27,7 @@ rel-sound T φ ψ d F t = go d
     go (J {a} {b} h) V x s =
         (s.0.0, s.0.1, (s.0.2, (s.1.0, t.c2 a b h x s.0.0 s.1.0 s.0.1 s.1.1, s.1.2)))
 
--- 論文 Prop 2.7:BC-フレームは T_BC-フレームと同じもの
+-- 論文 Prop 2.11:BC-フレームは T_BC-フレームと同じもの
 pub bc-to-tbc : (F : Frame 𝔅) → IsBC F → IsT TBC F
 bc-to-tbc F c = record {
   incl = λ a b i h x y r. c.b2 a b x y (i, h) r;
@@ -42,11 +42,11 @@ tbc-to-bc F t = record {
   b3 = λ a b x y z h r s. t.c2 a b h x y z r s;
 }
 
--- 健全性(論文 Thm 3.6 の (i) ⇒ (iii))
+-- 健全性(論文 Thm 3.8 の (i) ⇒ (iii))
 pub sound : (φ ψ : Spf 𝔅) → BC φ ψ → (F : Frame 𝔅) → IsBC F → Validates F φ ψ
 sound φ ψ d F c = rel-sound TBC φ ψ (to-main d) F (bc-to-tbc F c)
 
--- 論文 Prop 2.6(ii):関係がすべて空のフレーム。点の型は何でもよい
+-- 論文 Prop 2.10(ii):関係がすべて空のフレーム。点の型は何でもよい
 abbrev pub empty : Type 0 → Frame 𝔅
 empty W = record { World = W; Rel = λ a x y. ⊥ }
 

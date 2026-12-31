@@ -1,9 +1,9 @@
--- 論文の付録 A:RC_Λ の導出を BC の導出に直接書き換える。定理 6.11 (⇐) の 2 つ目の証明。
+-- 論文の付録 A:RC_Λ の導出を BC の導出に直接書き換える。定理 6.13 (⇐) の 2 つ目の証明。
 -- 使うのは (★)(WordOrder)、保存性(Rc.Transport)、入れ子の深さの帰納法だけ。
--- フレーム・標準モデル・Ψ の不動点の一意性(Thm 3.6・4.5)は使わない。
---   transl  :Lemma A.1
---   out・back:Lemma A.2
---   lemma-A3:Lemma A.3
+-- フレーム・標準モデル・Ψ の不動点の一意性(Thm 3.8・4.7)は使わない。
+--   transl  :Lemma A.2
+--   out・back:Lemma A.3
+--   lemma-A3:Lemma A.4
 --   from-rc :2 つ目の証明。副条件は ⊤ と φ, ψ の番号の比較だけ
 from std.Bool use false, true
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -52,7 +52,7 @@ mods-occ (⟨ k ⟩ a) (there m) = Occurs.under (mods-occ a m)
 abbrev pub On : List 𝔅 → Theory
 On l σ = TBC σ × (σ.src ∈ l) × (σ.tgt ∈ l)
 
--- Lemma A.1:s < t の向きは rep t ⊢ ()rep s
+-- Lemma A.2:s < t の向きは rep t ⊢ ()rep s
 abbrev pub transl : {S : Type 0} {less : S → S → Type 0} (rep : S → 𝔅) {T : Theory}
     → ((s : S) → T (cmp (rep s) (rep s) false))
     → ((s t : S) → less s t → T (cmp (rep t) (rep s) true))
@@ -69,7 +69,7 @@ transl rep e h (Der.Four {n}) = Main.Trans false Main.Id (e n)
 transl rep e h (Der.Mono {m} {n} p) = Main.Mon true Main.Id (h m n p)
 transl rep e h (Der.J {m} {n} p) = Main.J (h m n p)
 
--- Lemma A.2。ρ = rep ∘ idx
+-- Lemma A.3。ρ = rep ∘ idx
 mod _ {S : Type 0} (rep : S → 𝔅) (idx : 𝔅 → S) {T : Theory} where
   abbrev pub out : (φ : Spf 𝔅)
       → ((x : 𝔅) → x ∈ mods φ → T (cmp x (rep (idx x)) false))
@@ -154,7 +154,7 @@ mod _ (O : WordOrder) where
           transport O.linear R.linear O.cls R.idx φ ψ
             (λ x y ox oy. agree O.linear O.cls (Mods φ ψ) R x y (occ x ox) (occ y oy)) d
 
-  -- Lemma A.3 の主張。語 a, b の深さは n 以下
+  -- Lemma A.4 の主張。語 a, b の深さは n 以下
   abbrev Claim : 𝔅 → 𝔅 → Type 0
   Claim a b =
       (Der O.lt (τ (word a)) (τ (word b)) → Main (On (Mods (word a) (word b))) (word a) (word b))
@@ -213,13 +213,13 @@ mod _ (O : WordOrder) where
   claim zero 𝔅.⊤ (𝔅.⟨◌⟩◌ y b) da db = elim db [ ]
   claim (suc n) a b da db = claim-suc n (claim n) a b da db
 
-  -- Lemma A.3
+  -- Lemma A.4
   pub lemma-A3 : (a b : 𝔅) → Claim a b
   lemma-A3 a b =
       claim ((deep a).0 + (deep b).0) a b (deep-right (deep b).0 (deep a).1)
         (deep-left (deep a).0 (deep b).1)
 
-  -- 定理 6.11 (⇐) の 2 つ目の証明
+  -- 定理 6.13 (⇐) の 2 つ目の証明
   pub from-rc-main : (φ ψ : Spf 𝔅) → Der O.lt (τ φ) (τ ψ) → Main (On (Mods φ ψ)) φ ψ
   from-rc-main φ ψ =
       lift φ ψ λ x y mx my. let c = lemma-A3 x y in (λ d. forget (c.0 d), λ d. forget (c.1 d))

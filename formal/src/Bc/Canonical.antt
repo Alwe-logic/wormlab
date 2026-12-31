@@ -1,4 +1,4 @@
--- 論文 §3:正準モデルと完全性(Thm 3.6 (thm:direct))。順序の線形性も判定可能性も RC も使わない。
+-- 論文 §3:正準モデルと完全性(Thm 3.8 (thm:direct))。順序の線形性も判定可能性も RC も使わない。
 -- 論文の正準モデルの点は Φ-理論だが、ここでは式 φ の木の点(Rc.Tree の Node φ)を点とし、
 -- 各点 x に理論 Th x(述語)を上から下へ割り当てる:
 --   根の理論は { β | φ ⊢ β }、辺 k(部分式 ⟨k⟩c)の先の理論は { β | c ∧ γ ⊢ β, γ ∈ Th x は ⟨m⟩δ (m ◁ k) の連言 }。
@@ -196,7 +196,7 @@ mod _ (T : Theory) where
     root-back s =
         truth (Th φ) ψ (λ x. (th-closed φ x).top) (λ x. (th-closed φ x).conj) ψ (λ c χ p. p) (inl tt) s
 
--- 論文 Thm 3.6 (iv) ⇒ (ii) の中身:1 つの有限の BC-フレーム
+-- 論文 Thm 3.8 (iv) ⇒ (ii) の中身:1 つの有限の BC-フレーム
 unfoldable pub canon : (φ ψ : Spf 𝔅) → Canon φ ψ
 canon φ ψ = record {
   frame = model (Th (Sig φ ψ) φ) ψ;
@@ -209,7 +209,7 @@ canon φ ψ = record {
   back = root-back (Sig φ ψ) φ ψ (λ k o. (BC.Id, inl o, inl o)) (λ k l i o m s. (s, inl o, inr m));
 }
 
--- 論文 Thm 3.6 (thm:direct) の 5 つの条件。(i) BC φ ψ、(ii) Main (Sig φ ψ) φ ψ
+-- 論文 Thm 3.8 (thm:direct) の 5 つの条件。(i) BC φ ψ、(ii) Main (Sig φ ψ) φ ψ
 abbrev pub ValidBC : Spf 𝔅 → Spf 𝔅 → Type 1            -- (iii)
 ValidBC φ ψ = (F : Frame 𝔅) → IsBC F → Validates F φ ψ
 
@@ -252,7 +252,7 @@ valid-sig-to-bc φ ψ v F c = v F (t-anti (Sig φ ψ) TBC (λ σ s. s.0) F (bc-t
 pub complete-bc : (φ ψ : Spf 𝔅) → ValidBC φ ψ → BC φ ψ
 complete-bc φ ψ v = sig-to-bc φ ψ (complete φ ψ (valid-to-fin φ ψ v))
 
--- 論文 Thm 3.6:(i) と (ii)–(v) のそれぞれの同値
+-- 論文 Thm 3.8:(i) と (ii)–(v) のそれぞれの同値
 pub direct : (φ ψ : Spf 𝔅)
     → (BC φ ψ ↔ Main (Sig φ ψ) φ ψ) × (BC φ ψ ↔ ValidBC φ ψ)
       × (BC φ ψ ↔ ValidFin φ ψ) × (BC φ ψ ↔ ValidSig φ ψ)

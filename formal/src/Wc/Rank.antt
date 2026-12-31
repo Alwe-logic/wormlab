@@ -1,4 +1,4 @@
--- 計算量のノートの Proposition 5.5:worm の有限族に、◁ の順の番号を付ける手続き(時間は扱わない)。
+-- 計算量のノートの Proposition 5.10:worm の有限族に、◁ の順の番号を付ける手続き(時間は扱わない)。
 -- 文字を大きい順に処理する。文字 l の処理では、l で切った成分の番号はもう付いているので、
 -- 成分の番号の列 nf_l を作り、列を辞書式に比べて、小さい列の種類の数を番号にする。
 -- 文字の列 ls は小さい順に並べる(先頭が最後に処理する最小の文字)。
@@ -606,7 +606,7 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (c : Λ → Λ
   all-letters-in (_ ∷ fam) w here y k = in-left (all-letters fam) k
   all-letters-in (v ∷ fam) w (there m) y k = in-right v (all-letters-in fam w m y k)
 
-  -- Proposition 5.5(時間を除く)。前提なしの形
+  -- Proposition 5.10(時間を除く)。前提なしの形
   pub ranking-right : (fam : List (Worm Λ)) (w u : Worm Λ)
       → w ∈ fam
       → u ∈ fam

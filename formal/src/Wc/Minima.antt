@@ -1,4 +1,4 @@
--- 計算量のノートの Lemma 5.3 と、定理 C の判定(時間は扱わない)。
+-- 計算量のノートの Lemma 5.6 と、定理 C の判定(時間は扱わない)。
 -- B を左から右への狭義の最小値 α_0 > α_1 > … で α_0 y_0 α_1 y_1 … と切ると
 --   A ⊢ B ⟺ どの j でも y_j ◁ h_{α_j}(A)(h_α(A) は α 以上の文字の最長の先頭部分)
 -- だから、y_j と h_{α_j}(A) に Wc.Rank で番号を付ければ、A ⊢ B は番号の比較だけで決まる。
@@ -185,7 +185,7 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (c : Λ → Λ
             subst (λ z. WDer lt A (α ∷ z) ↔ Tests A (blocks c α (y ++ [ x ]) w))
               (std.List.append_assoc y [ x ] w) (r2 (inl p))
 
-    -- Lemma 5.3
+    -- Lemma 5.6
     pub reduce : (x : Λ) (B : Worm Λ) → WDer lt A (x ∷ B) ↔ Tests A (blocks c x [] B)
     reduce x B = red x [] B λ z m. elim m [ ]
 

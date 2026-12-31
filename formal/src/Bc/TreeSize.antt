@@ -1,6 +1,6 @@
 -- BC の導出を木として(副条件の導出も使うたびに)数えた大きさと、正規形の導出(仕様)。
 -- 正規形:主部の副条件が、結論のシグネチャ(と ⊤)の語の比較だけで、副条件の導出も再帰的に正規形のもの。
--- 論文の Thm 3.6 (ii) を副条件にくり返し使うと、導出できるシーケントには正規形の導出がある(normal-exists)。
+-- 論文の Thm 3.8 (ii) を副条件にくり返し使うと、導出できるシーケントには正規形の導出がある(normal-exists)。
 from std.Bool use Bool, false, true
 from std.List use List
 from std.Logic use inl, inr

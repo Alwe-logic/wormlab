@@ -1,4 +1,4 @@
--- 括弧語の順序 Λ と訳 τ の構成。論文 §6.2 の Def 6.7・Prop 6.8・Def 6.9・Cor 6.10(★)。
+-- 括弧語の順序 Λ と訳 τ の構成。論文 §6.2 の Def 6.8・Prop 6.9・Def 6.10・Cor 6.11(★)。
 -- 論文は入れ子 ≤ n の語の集合 𝔅_n の上で順序 ≺_n を作り、伸びていくことを同時帰納法で示す。
 -- ここでは 𝔅 全体の上の真偽値の関係 less_n を作る(燃料 n):
 --   less_0 = 常に偽、less_{n+1} b a = 「RC_{Λ_n} で a^{τ_n} ⊢ ⟨[⊤]_n⟩ b^{τ_n}」の判定、Λ_n = 𝔅 / 比較不能。
@@ -61,7 +61,7 @@ mod _ (S : Stage) where
   under-trans : (x y z : 𝔅) → Under x y → Under y z → Under x z
   under-trans x y z p q = Cut q (Cut (Nec p) Four)
 
-  -- 次の段もまた Stage。論文 Prop 6.8 の帰納の一歩で、三分律と非反射性(論文 Fact 6.3・6.4)を使う
+  -- 次の段もまた Stage。論文 Prop 6.9 の帰納の一歩で、三分律と非反射性(論文 Fact 6.4・6.5)を使う
   pub step : Stage
   step = record {
     less = next;
@@ -123,7 +123,7 @@ letters-bnd n 𝔅.⊤ h x o = elim o [ ]
 letters-bnd n (𝔅.⟨◌⟩◌ y a) h x here = h.0
 letters-bnd n (𝔅.⟨◌⟩◌ y a) h x (under o) = letters-bnd n a h.1 x o
 
--- 番号の大小が一致すれば、次の段も一致する(保存性 = 論文 Prop 6.5 (lem:cons))
+-- 番号の大小が一致すれば、次の段も一致する(保存性 = 論文 Prop 6.6 (lem:cons))
 abbrev Agree : (𝔅 → Type 0) → Stage → Stage → Type 0
 Agree P S S' = (x y : 𝔅) → P x → P y → S.less x y ≡ S'.less x y
 
@@ -160,7 +160,7 @@ unfoldable pub stage : ℕ → Stage
 stage zero = never
 stage (suc n) = step (stage n)
 
--- 段 n と段 m は、両方の範囲に入る語の上で一致する(論文 Prop 6.8 の「≺_{n+1} は ≺_n を延ばす」)
+-- 段 n と段 m は、両方の範囲に入る語の上で一致する(論文 Prop 6.9 の「≺_{n+1} は ≺_n を延ばす」)
 pub stable : (n m : ℕ) (b a : 𝔅) → Bnd n b → Bnd m b → Bnd n a → Bnd m a
     → (stage n).less b a ≡ (stage m).less b a
 unfolding stage
@@ -222,7 +222,7 @@ limit-fix b a =
       ∙ step-agree (Bnd n) tt (stage n) limit (λ x y p q. sym (prec-stage n x y p q)) b a
         (letters-bnd n b (bnd-suc n b hb)) (letters-bnd n a (bnd-suc n a ha))
 
--- (★) の前半。論文 Cor 6.10
+-- (★) の前半。論文 Cor 6.11
 pub limit-star : (a b : 𝔅) → (limit.less b a ≡ true) ↔ Under limit b a
 limit-star a b =
     (λ h. (step-iff limit b a).0 (sym (limit-fix b a) ∙ h),
@@ -262,7 +262,7 @@ limit-bottom x a = (limit-star (𝔅.⟨◌⟩◌ x a) 𝔅.⊤).1 (go (lam-leas
     go (inl p) = Cut (Mono p) (Nec Top)
     go (inr p) = subst (λ k. Der (lam-lt limit) (⟨ k ⟩ tr (c limit) a) (⟨ c limit 𝔅.⊤ ⟩ Spf.⊤)) p (Nec Top)
 
--- 論文 Def 6.9 の (Λ, <) と [·]。(★)・最小元つき
+-- 論文 Def 6.10 の (Λ, <) と [·]。(★)・最小元つき
 abbrev pub order : WordOrder
 order = record {
   Λ = Lam limit;

@@ -138,7 +138,7 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (φ : Spf Λ) where
   at-size : (x : World Λ) → Good x → size (at x) ≤ size φ
   at-size x g = le_trans (le-add_left (size (at x)) (len x)) (room-at x g)
 
-  -- 閉包の具体的な形(ノートの Prop 3.8)をそのまま関係にしたフレーム
+  -- 閉包の具体的な形(ノートの Prop 3.9)をそのまま関係にしたフレーム
   mod _ (L : IsLinear lt) where
     abbrev pub Wit : Λ → World Λ → World Λ → Type 0
     Wit m x y = (a : World Λ) × Ext (lt m) a x × Ext1 (Le lt m) a y
