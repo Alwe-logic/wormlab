@@ -1,0 +1,756 @@
+-- 正規な書き換えの列の長さの上界。計算量のノートの Thm 8.3 の前半。
+--   upper :φ ⊢ ψ が RC で成り立てば、𝔗(φ) から 𝔗(ψ) への正規な書き換えの列で、9 |φ| |ψ| 歩以下、
+--           どの木の大きさも 6 |φ| |ψ| 以下のものがある
+-- Rc.Bound と同じフレームで ψ を評価しながら、式 χ が φ の木の点 x で真であることごとに、次を作る(St)。
+--   T, U :x での複製と、x の真の祖先での複製(Up)。複製の歩は、列の先頭に W を足す形で、ほかの子があってもできる(Keep)
+--   moves:T, U を持つ木から、様相の歩で、x の子として F が得られる。ほかの子 H, V は残る
+--   F は χ の木の辺を道に延ばしたもので、減少の歩で χ の木の形に縮む(Shrinks)
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Nat use
+    add-le-add, le-add_left, le-add_right, le_refl, le_step, le_trans, suc, suc-le-suc, zero-le, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Lin use cn, given, lin, times-both, times-right, v, ◌⊕◌, ◌⊛◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Bound use
+    Ext, Fac, Good, Wit, World, at, fac-size, forces-at, frame, frame-rc, here, left, pos,
+    right, step, stop, val
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Kripke use Forces, sound
+from wormlab.Rc.RewritePhases use
+    Fits, atm-run, clear, dec-run, fits-append, fits-rest, ksize-app, ksize-pick, letters,
+    modal-run, rep-run, root-rewrite, run-join, sort, str-run
+from wormlab.Rc.RewriteTools use
+    Emb, KRun, Sub, app-assoc, app-none, emb-app, emb-exchange, emb-refl, emb-trans, pick-left,
+    pick-repl, pick-right, run-append, run-in, simulate
+from wormlab.Rc.Rewriting use
+    KStep, Kids, Normal, Phase, Pick, Repl, Run, Tree, app, atm, dec, kid, kids, ksize, modal,
+    none, rep, tree, tsize, vars
+from wormlab.Rc.Size use size
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Rc.Tree use Le
+from wormlab.Wc.Basic use in-left, in-right
+from wormlab.Wc.Size use len
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+-- ------------------------------------------------------------ 式の木
+
+sub-append : (Δ : List ℕ) {Δ' Δ'' : List ℕ} → Sub Δ Δ'' → Sub Δ' Δ'' → Sub (Δ ++ Δ') Δ''
+sub-append [] f f' p m = f' p m
+sub-append (q ∷ Δ) f f' _ ◌∈◌.here = f q ◌∈◌.here
+sub-append (q ∷ Δ) f f' p (there m) = sub-append Δ (λ r n. f r (there n)) f' p m
+
+mod _ {Λ : Type 0} where
+  len-append : (Δ Δ' : List ℕ) → len (Δ ++ Δ') ≡ len Δ + len Δ'
+  len-append [] Δ' = sym (std.Nat.zero-add (len Δ'))
+  len-append (p ∷ Δ) Δ' = ap suc (len-append Δ Δ') ∙ sym (std.Nat.suc-add (len Δ) (len Δ'))
+
+  tree-size : (a : Spf Λ) → len (vars a) + ksize (kids a) ≤ size a
+  tree-size ⊤ = zero-le
+  tree-size (atom p) = le_refl 1
+  tree-size (a ⋏ b) =
+      given (std.Nat.le_of_eq (len-append (vars a) (vars b))) (
+        given (std.Nat.le_of_eq (ksize-app (kids a) (kids b))) (
+          given (tree-size a) (
+            given (tree-size b) (
+              lin
+                (len (vars a)
+                  ∷ len (vars b)
+                  ∷ ksize (kids a)
+                  ∷ ksize (kids b)
+                  ∷ size a
+                  ∷ size b
+                  ∷ len (vars a ++ vars b)
+                  ∷ [ ksize (app (kids a) (kids b)) ])
+                ((((v 6 ⊕ v 7) ⊕ (v 0 ⊕ v 1)) ⊕ (v 2 ⊕ v 3)) ⊕ v 4 ⊕ v 5)
+                ((((v 4 ⊕ v 5 ⊕ cn 1) ⊕ v 6) ⊕ v 7) ⊕ (v 0 ⊕ v 2) ⊕ (v 1 ⊕ v 3)) refl))))
+  tree-size (⟨ k ⟩ a) =
+      given (tree-size a)
+        (lin (len (vars a) ∷ ksize (kids a) ∷ [ size a ])
+          ((cn 0 ⊕ ((v 0 ⊕ (v 1 ⊕ cn 0)) ⊕ cn 1)) ⊕ v 2) ((v 2 ⊕ cn 1) ⊕ (v 0 ⊕ v 1)) refl)
+
+  fac-pick : {k : Λ} {c a : Spf Λ} → Fac (⟨ k ⟩ c) a
+      → (R : Kids Λ) × Pick k (vars c) (kids c) (kids a) R
+  fac-pick here = (none, Pick.here)
+  fac-pick (left {b} f) = let r = fac-pick f in (app r.0 (kids b), pick-left (kids b) r.1)
+  fac-pick (right {a} f) = let r = fac-pick f in (app (kids a) r.0, pick-right (kids a) r.1)
+
+  fac-var : {p : ℕ} {a : Spf Λ} → Fac (atom p) a → p ∈ vars a
+  fac-var here = ◌∈◌.here
+  fac-var (left {b} f) = in-left (vars b) (fac-var f)
+  fac-var (right {a} f) = in-right (vars a) (fac-var f)
+
+  -- ---------------------------------------------------------------- 祖先に置いた子
+
+  abbrev Up : World Λ → Type 0
+  Up [] = Unit {0}
+  Up (e ∷ x) = Kids Λ × Up x
+
+  abbrev no-up : (x : World Λ) → Up x
+  no-up [] = tt
+  no-up (e ∷ x) = (none, no-up x)
+
+  abbrev plus : (x : World Λ) → Up x → Up x → Up x
+  plus [] u w = tt
+  plus (e ∷ x) u w = (app u.0 w.0, plus x u.1 w.1)
+
+  -- x に子 T、祖先に子 U を持つ木(根の子の列)
+  abbrev tower : (x : World Λ) → Kids Λ → Up x → Kids Λ
+  tower [] T u = T
+  tower (e ∷ x) T u = tower x (kid e.0 (vars e.1) T u.0) u.1
+
+  abbrev Up-emb : (x : World Λ) → Up x → Up x → Type 0
+  Up-emb [] u w = Unit {0}
+  Up-emb (e ∷ x) u w = Emb u.0 w.0 × Up-emb x u.1 w.1
+
+  tower-emb : (x : World Λ) {T T' : Kids Λ} {u u' : Up x} → Emb T T' → Up-emb x u u'
+      → Emb (tower x T u) (tower x T' u')
+  tower-emb [] f g = f
+  tower-emb (e ∷ x) f g = tower-emb x (Emb.child Pick.here (λ p m. m) f g.0) g.1
+
+  up-refl : (x : World Λ) (u : Up x) → Up-emb x u u
+  up-refl [] u = tt
+  up-refl (e ∷ x) u = (emb-refl u.0, up-refl x u.1)
+
+  equal-emb : {L M : Kids Λ} → L ≡ M → Emb L M
+  equal-emb {L = L} e = subst (λ N. Emb L N) e (emb-refl L)
+
+  up-assoc : (x : World Λ) (u w z : Up x) → Up-emb x (plus x (plus x u w) z) (plus x u (plus x w z))
+  up-assoc [] u w z = tt
+  up-assoc (e ∷ x) u w z = (equal-emb (app-assoc u.0 w.0 z.0), up-assoc x u.1 w.1 z.1)
+
+  up-zero : (x : World Λ) (u : Up x) → Up-emb x (plus x (no-up x) u) u
+  up-zero [] u = tt
+  up-zero (e ∷ x) u = (emb-refl u.0, up-zero x u.1)
+
+  mod _ {lt : Λ → Λ → Type 0} where
+    tower-step : (x : World Λ) {T T' : Kids Λ} {u : Up x} → KStep lt modal T T'
+        → KStep lt modal (tower x T u) (tower x T' u)
+    tower-step [] s = s
+    tower-step (e ∷ x) s = tower-step x (KStep.inside s Repl.here)
+
+    -- ---------------------------------------------------------------- 縮む
+
+    -- F を含む列から、減少の歩で K を取り出せる。ほかの子 G は残る
+    abbrev Shrinks : Kids Λ → Kids Λ → Type 0
+    Shrinks F K =
+        (L G : Kids Λ) → Emb L (app F G)
+        → (L' R : Kids Λ) × (n : ℕ) × KRun lt dec n L L' × Fits Sub L' K R × Emb R G
+
+    shrink-none : Shrinks none none
+    shrink-none L G f = (L, L, 0, KRun.stop, Fits.empty, f)
+
+    shrink-app : {F F' K K' : Kids Λ} → Shrinks F K → Shrinks F' K' → Shrinks (app F F') (app K K')
+    shrink-app {F} {F'} h h' L G f =
+        let a = h L (app F' G) (subst (λ N. Emb L N) (app-assoc F F' G) f) in
+        let b = h' a.1 G a.5 in
+        let c = fits-rest a.4 b.3 in
+        (c.0, b.1, a.2 + b.2, run-append a.3 c.1, fits-append c.2 b.4, b.5)
+
+    -- 辺 1 本
+    shrink-edge : {β : Λ} {Δ Δ' : List ℕ} {F K : Kids Λ} → Shrinks F K → Sub Δ Δ'
+        → Shrinks (kid β Δ' F none) (kid β Δ K none)
+    shrink-edge {F = F} h s L G (Emb.child {Γ'} {R} p s' g e) =
+        let a = h Γ' none (subst (λ N. Emb Γ' N) (sym (app-none F)) g) in
+        let b = clear a.4 in
+        let r = run-in (run-append a.3 b.2) p in
+        (r.0, R, a.2 + b.1, r.1, Fits.child r.2 (λ q m. s' q (s q m)) b.3 Fits.empty, e)
+
+    -- 同じ番号の辺 2 本
+    shrink-path : {β : Λ} {Δ Δ' : List ℕ} {Γ K : Kids Λ} → Shrinks (kid β Δ Γ none) K
+        → Shrinks (kid β Δ' (kid β Δ Γ none) none) K
+    shrink-path {β} h L G (Emb.child p s' (Emb.child {Δ' = Δ₂} {Γ' = Γ₂} q s g g') e) =
+        let r = pick-repl p β Δ₂ Γ₂ in
+        let a = h r.0 G (Emb.child r.2 s g e) in
+        (a.0, a.1, suc a.2, KRun.step (KStep.four q r.1) a.3, a.4, a.5)
+
+    within : {κ : Phase} {n : ℕ} {α : Λ} {Δ : List ℕ} {Γ Γ' : Kids Λ} (R : Kids Λ)
+        → KRun lt κ n Γ Γ'
+        → KRun lt κ n (kid α Δ Γ R) (kid α Δ Γ' R)
+    within R KRun.stop = KRun.stop
+    within R (KRun.step s r) = KRun.step (KStep.inside s Repl.here) (within R r)
+
+    emb-left : (A : Kids Λ) {L K : Kids Λ} → Emb L K → Emb (app L A) K
+    emb-left A {L} {K} f = subst (λ N. Emb (app L A) N) (app-none K) (emb-app f Emb.empty)
+
+    mod _ (φ : Spf Λ) where
+      abbrev N : ℕ
+      N = size φ
+
+      -- 点 x の式と、x が本当に φ の木の点であること
+      abbrev pt : World Λ → Spf Λ
+      pt = at {lt = lt} φ
+
+      abbrev On : World Λ → Type 0
+      On = Good {lt = lt} φ
+
+      -- c の子の列の先頭に、複製の歩で W を足せる。前にほかの子 A があってもよい
+      abbrev Keep : Spf Λ → Kids Λ → Type 0
+      Keep c W = (A : Kids Λ) → (n : ℕ) × KRun lt rep n (app A (kids c)) (app W (app A (kids c)))
+
+      -- x の真の祖先での複製。大きさの和は s 以下
+      abbrev Lev : (x : World Λ) → Up x → ℕ → Type 0
+      Lev [] u s = Unit {0}
+      Lev (e ∷ x) u s =
+          (W : Kids Λ) × Keep (pt x) W × Emb W u.0 × (s' : ℕ) × Lev x u.1 s' × (ksize W + s' ≤ s)
+
+      abbrev Moves : (x : World Λ) → Kids Λ → Up x → Kids Λ → ℕ → Type 0
+      Moves x T u F m =
+          (H : Kids Λ) (w : Up x) (L : Kids Λ) → Emb L (tower x (app T H) (plus x u w))
+          → (L' : Kids Λ) × (n : ℕ) × KRun lt modal n L L' × (n ≤ m) × Emb L' (tower x (app F H) w)
+
+      record St (x : World Λ) (F : Kids Λ) (s m : ℕ) : Type 0 where
+        T : Kids Λ
+        u : Up x
+        W : Kids Λ
+        s' : ℕ
+        keep : Keep (pt x) W
+        has : Emb W T
+        lev : Lev x u s'
+        room : ksize W + s' ≤ s
+        moves : Moves x T u F m
+
+      -- x の子をそのまま使ってよいとき(上る途中)。複製が 1 つ減る
+      record Op (x : World Λ) (F : Kids Λ) (s m : ℕ) : Type 0 where
+        T : Kids Λ
+        u : Up x
+        W : Kids Λ
+        n : ℕ
+        s' : ℕ
+        eat : KRun lt rep n (kids (pt x)) W
+        has : Emb W T
+        lev : Lev x u s'
+        room : ksize W + s' ≤ ksize (kids (pt x)) + s
+        moves : Moves x T u F m
+
+      moves-more : {x : World Λ} {T F : Kids Λ} {u : Up x} {m m' : ℕ} → m ≤ m' → Moves x T u F m
+          → Moves x T u F m'
+      moves-more p f H w L g = let r = f H w L g in (r.0, r.1, r.2, le_trans r.3 p, r.4)
+
+      more : {x : World Λ} {F : Kids Λ} {s s₁ m m₁ : ℕ} → s ≤ s₁ → m ≤ m₁ → St x F s m → St x F s₁ m₁
+      more {x} p q t = record {
+        T = t.T;
+        u = t.u;
+        W = t.W;
+        s' = t.s';
+        keep = t.keep;
+        has = t.has;
+        lev = t.lev;
+        room = le_trans t.room p;
+        moves = moves-more {x = x} q t.moves;
+      }
+
+      open-of : {x : World Λ} {F : Kids Λ} {s m : ℕ} → St x F s m → Op x F s m
+      open-of {x} {s = s} t =
+          let k = t.keep none in
+          record {
+            T = t.T;
+            u = t.u;
+            W = app t.W (kids (pt x));
+            n = k.0;
+            s' = t.s';
+            eat = k.1;
+            has = emb-left (kids (pt x)) t.has;
+            lev = t.lev;
+            room =
+              given (std.Nat.le_of_eq (ksize-app t.W (kids (pt x)))) (
+                given t.room (
+                  lin
+                    (ksize t.W
+                      ∷ ksize (kids (pt x))
+                      ∷ t.s'
+                      ∷ s
+                      ∷ [ ksize (app t.W (kids (pt x))) ])
+                    (((v 4 ⊕ v 2) ⊕ (v 0 ⊕ v 1)) ⊕ v 3) (((v 1 ⊕ v 3) ⊕ v 4) ⊕ (v 0 ⊕ v 2)) refl));
+            moves = t.moves;
+          }
+
+      -- 辺 (k, c) を上るときの様相の歩。先に c の点へ動かし、最後に番号を β に下げる
+      up-moves : (β k : Λ) (c : Spf Λ) (x : World Λ) (T F : Kids Λ) (u : Up ((k, c) ∷ x)) (m : ℕ)
+          → Le lt β k
+          → Moves ((k, c) ∷ x) T u F m
+          → Moves x (kid k (vars c) T u.0) u.1 (kid β (vars c) F none) (suc m)
+      up-moves β k c x T F u m h f H w L g =
+          let start : Emb L (tower x (kid k (vars c) (app T none) (app u.0 H)) (plus x u.1 w)) =
+            emb-trans
+              (tower-emb x
+                (Emb.child Pick.here (λ p m. m) (equal-emb (sym (app-none T))) (emb-refl (app u.0 H)))
+                (up-refl x (plus x u.1 w))) g in
+          let r = f none (H, w) L start in
+          let mid : Emb r.0 (tower x (kid k (vars c) F H) w) =
+            emb-trans
+              (tower-emb x
+                (Emb.child Pick.here (λ p m. m) (equal-emb (app-none F)) (emb-refl H)) (up-refl x w))
+              r.4 in
+          lower h r.0 r.1 r.2 r.3 mid
+        where
+          lower : Le lt β k → (L₁ : Kids Λ) (n : ℕ) → KRun lt modal n L L₁ → n ≤ m
+              → Emb L₁ (tower x (kid k (vars c) F H) w)
+              → (L' : Kids Λ) × (n : ℕ) × KRun lt modal n L L' × (n ≤ suc m)
+                × Emb L' (tower x (kid β (vars c) F H) w)
+          lower (inl e) L₁ n r p q =
+              (L₁, n, r, le_step p,
+                subst (λ j. Emb L₁ (tower x (kid j (vars c) F H) w)) (sym e) q)
+          lower (inr h) L₁ n r p q =
+              let s = simulate (tower-step x (KStep.low h Repl.here)) q in
+              (s.0, n + 1, run-append r (KRun.step s.1 KRun.stop), suc-le-suc p, s.2)
+
+      -- 辺 (k, c) の先の部分木の大きさ
+      edge-size : (k : Λ) (c : Spf Λ) (x : World Λ) → On ((k, c) ∷ x)
+          → suc (len (vars c) + ksize (kids c)) ≤ N
+      edge-size k c x g =
+          le_trans (suc-le-suc (tree-size c)) (
+            le_trans (fac-size g.0) (
+              le_trans (le-add_left (size (pt x)) (wormlab.Rc.Bound.len x))
+                (wormlab.Rc.Bound.room-at {lt = lt} φ x g.1)))
+
+      up-open : (β k : Λ) (c : Spf Λ) (x : World Λ) {F : Kids Λ} {s m : ℕ} → On ((k, c) ∷ x)
+          → Le lt β k
+          → Op ((k, c) ∷ x) F s m
+          → Op x (kid β (vars c) F none) s (suc m)
+      up-open β k c x {F} {s} {m} g h t =
+          let l = t.lev in
+          let f = fac-pick g.0 in
+          let a = l.1 none in
+          let b = run-in t.eat (pick-right l.0 f.1) in
+          record {
+            T = kid k (vars c) t.T t.u.0;
+            u = t.u.1;
+            W = b.0;
+            n = a.0 + t.n;
+            s' = l.3;
+            eat = run-append a.1 b.1;
+            has = Emb.child b.2 (λ p m. m) t.has (emb-left f.0 l.2);
+            lev = l.4;
+            room =
+              given t.room (
+                given l.5 (
+                  given (std.Nat.le_of_eq (ksize-pick b.2)) (
+                    given (std.Nat.le_of_eq (sym (ksize-pick f.1))) (
+                      given (std.Nat.le_of_eq (ksize-app l.0 f.0)) (
+                        lin
+                          (ksize b.0
+                            ∷ l.3
+                            ∷ ksize (kids (pt x))
+                            ∷ s
+                            ∷ ksize t.W
+                            ∷ t.s'
+                            ∷ ksize (kids c)
+                            ∷ ksize l.0
+                            ∷ ksize f.0
+                            ∷ ksize (app l.0 f.0)
+                            ∷ [ len (vars c) ])
+                          ((((((v 0 ⊕ v 1) ⊕ (v 6 ⊕ v 3)) ⊕ v 5)
+                                ⊕ ((v 10 ⊕ (v 4 ⊕ v 9)) ⊕ cn 1))
+                              ⊕ v 2)
+                            ⊕ (v 7 ⊕ v 8))
+                          ((((((v 2 ⊕ v 3) ⊕ (v 4 ⊕ v 5)) ⊕ (v 7 ⊕ v 1)) ⊕ v 0)
+                              ⊕ ((v 10 ⊕ (v 6 ⊕ v 8)) ⊕ cn 1))
+                            ⊕ v 9)
+                          refl)))));
+            moves = up-moves β k c x t.T F t.u m h t.moves;
+          }
+
+      up-close : (β k : Λ) (c : Spf Λ) (x : World Λ) {F : Kids Λ} {s m : ℕ} → On ((k, c) ∷ x)
+          → Le lt β k
+          → Op ((k, c) ∷ x) F s m
+          → St x (kid β (vars c) F none) (s + N) (suc m)
+      up-close β k c x {F} {s} {m} g h t =
+          let l = t.lev in
+          let f = fac-pick g.0 in
+          record {
+            T = kid k (vars c) t.T t.u.0;
+            u = t.u.1;
+            W = kid k (vars c) t.W l.0;
+            s' = l.3;
+            keep = λ A.
+              let a = l.1 A in
+              (a.0 + suc t.n,
+                run-append a.1
+                  (KRun.step (KStep.dup (pick-right l.0 (pick-right A f.1)))
+                    (within (app l.0 (app A (kids (pt x)))) t.eat)));
+            has = Emb.child Pick.here (λ p m. m) t.has l.2;
+            lev = l.4;
+            room =
+              given t.room (
+                given l.5 (
+                  given (edge-size k c x g) (
+                    lin
+                      (l.3
+                        ∷ s
+                        ∷ ksize t.W
+                        ∷ t.s'
+                        ∷ ksize (kids c)
+                        ∷ ksize l.0
+                        ∷ len (vars c)
+                        ∷ [ N ])
+                      ((((((v 6 ⊕ (v 2 ⊕ v 5)) ⊕ cn 1) ⊕ v 0) ⊕ (v 4 ⊕ v 1)) ⊕ v 3) ⊕ v 7)
+                      ((((v 1 ⊕ v 7) ⊕ (v 2 ⊕ v 3)) ⊕ (v 5 ⊕ v 0)) ⊕ ((v 6 ⊕ v 4) ⊕ cn 1)) refl)));
+            moves = up-moves β k c x t.T F t.u m h t.moves;
+          }
+
+      -- 分岐点 a まで上る。最後の辺だけ複製する
+      climb : (β : Λ) (K : Kids Λ) {a x : World Λ} → Ext (Le lt β) a x
+          → (k : Λ) (c : Spf Λ) (F : Kids Λ) (s m : ℕ) → On ((k, c) ∷ x)
+          → Le lt β k
+          → Op ((k, c) ∷ x) F s m
+          → Shrinks (kid β (vars c) F none) K
+          → (Δ : List ℕ) × (Γ : Kids Λ) × St a (kid β Δ Γ none) (s + N) (m + suc (wormlab.Rc.Bound.len x))
+            × Shrinks (kid β Δ Γ none) K
+      climb β K (stop {x}) k c F s m g h t sh =
+          (vars c, F, more (le_refl (s + N))
+            (lin [ m, wormlab.Rc.Bound.len x ] (v 0 ⊕ cn 1) (v 0 ⊕ (v 1 ⊕ cn 1)) refl)
+            (up-close β k c x g h t),
+            sh)
+      climb β K (step {x} {k = k'} {c = c'} p e) k c F s m g h t sh =
+          let r =
+            climb β K e k' c' (kid β (vars c) F none) s (suc m) g.1 p
+              (up-open β k c ((k', c') ∷ x) g h t) (shrink-path sh) in
+          (r.0, r.1,
+            more (le_refl (s + N))
+              (lin [ m, wormlab.Rc.Bound.len x ] ((v 0 ⊕ cn 1) ⊕ (v 1 ⊕ cn 1))
+                (v 0 ⊕ ((v 1 ⊕ cn 1) ⊕ cn 1)) refl)
+              r.2,
+            r.3)
+
+      -- 辺 (k, c) を J で下る
+      down-edge : (β k : Λ) (c : Spf Λ) (x : World Λ) (Δ : List ℕ) (Γ : Kids Λ) (s m : ℕ) → lt β k
+          → St x (kid β Δ Γ none) s m
+          → St ((k, c) ∷ x) (kid β Δ Γ none) s (suc m)
+      down-edge β k c x Δ Γ s m h t = record {
+        T = none;
+        u = (t.T, t.u);
+        W = none;
+        s' = s;
+        keep = λ A. (0, KRun.stop);
+        has = Emb.empty;
+        lev = (t.W, t.keep, t.has, t.s', t.lev, t.room);
+        room = std.Nat.le_of_eq (std.Nat.zero-add s);
+        moves = go;
+      }
+        where
+          F : Kids Λ
+          F = kid β Δ Γ none
+          go : Moves ((k, c) ∷ x) none (t.T, t.u) (kid β Δ Γ none) (suc m)
+          go H w L g =
+              let start =
+                emb-trans
+                  (tower-emb x (emb-exchange (kid k (vars c) H none) t.T w.0)
+                    (up-refl x (plus x t.u w.1))) g in
+              let r = t.moves (kid k (vars c) H w.0) w.1 L start in
+              let s = simulate (tower-step x (KStep.jay h Pick.here Repl.here)) r.4 in
+              (s.0, r.1 + 1, run-append r.2 (KRun.step s.1 KRun.stop), suc-le-suc r.3,
+                emb-trans
+                  (tower-emb x
+                    (Emb.child Pick.here (λ p m. m)
+                      (subst (λ M. Emb (app H (kid β Δ Γ none)) (kid β Δ Γ M)) (app-none H)
+                        (emb-exchange H (kid β Δ Γ none) none))
+                      (emb-refl w.0))
+                    (up-refl x w.1))
+                  s.2)
+
+      dive : (β : Λ) (Δ : List ℕ) (Γ : Kids Λ) (s m : ℕ) {a x : World Λ} → Ext (lt β) a x
+          → St a (kid β Δ Γ none) s m
+          → St x (kid β Δ Γ none) s (m + wormlab.Rc.Bound.len x)
+      dive β Δ Γ s m (stop {x}) t =
+          more (le_refl s) (le-add_right m (wormlab.Rc.Bound.len x)) t
+      dive β Δ Γ s m (step {x} {k} {c} h e) t =
+          down-edge β k c x Δ Γ s (m + wormlab.Rc.Bound.len x) h (dive β Δ Γ s m e t)
+
+      -- 連言。2 つの複製を並べ、様相の歩を続ける
+      keep-both : (c : Spf Λ) (W W' : Kids Λ) → Keep c W → Keep c W' → Keep c (app W' W)
+      keep-both c W W' h h' A =
+          let a = h A in
+          let b = h' (app W A) in
+          (a.0 + b.0,
+            run-append a.1
+              (subst (λ M. KRun lt rep b.0 (app W (app A (kids c))) M)
+                (sym (app-assoc W' W (app A (kids c))))
+                (subst (λ M. KRun lt rep b.0 M (app W' M)) (app-assoc W A (kids c)) b.1)))
+
+      room-both : (W W' : Kids Λ) (r r' s s' : ℕ) → ksize W + r ≤ s → ksize W' + r' ≤ s'
+          → ksize (app W' W) + (r + r') ≤ s + s'
+      room-both W W' r r' s s' p p' =
+          given p (
+            given p' (
+              given (std.Nat.le_of_eq (ksize-app W' W)) (
+                lin (ksize W ∷ ksize W' ∷ r ∷ r' ∷ s ∷ s' ∷ [ ksize (app W' W) ])
+                  ((((v 6 ⊕ (v 2 ⊕ v 3)) ⊕ v 4) ⊕ v 5) ⊕ (v 1 ⊕ v 0))
+                  ((((v 4 ⊕ v 5) ⊕ (v 0 ⊕ v 2)) ⊕ (v 1 ⊕ v 3)) ⊕ v 6) refl)))
+
+      lev-both : (x : World Λ) (u u' : Up x) (s s' : ℕ) → Lev x u s → Lev x u' s'
+          → Lev x (plus x u' u) (s + s')
+      lev-both [] u u' s s' l l' = tt
+      lev-both (e ∷ x) u u' s s' l l' =
+          (app l'.0 l.0, keep-both (pt x) l.0 l'.0 l.1 l'.1, emb-app l'.2 l.2, l.3 + l'.3,
+            lev-both x u.1 u'.1 l.3 l'.3 l.4 l'.4, room-both l.0 l'.0 l.3 l'.3 s s' l.5 l'.5)
+
+      both : (x : World Λ) (F F' : Kids Λ) (s s' m m' : ℕ) → St x F s m → St x F' s' m'
+          → St x (app F F') (s + s') (m' + m)
+      both x F F' s s' m m' t t' = record {
+        T = app t'.T t.T;
+        u = plus x t'.u t.u;
+        W = app t'.W t.W;
+        s' = t.s' + t'.s';
+        keep = keep-both (pt x) t.W t'.W t.keep t'.keep;
+        has = emb-app t'.has t.has;
+        lev = lev-both x t.u t'.u t.s' t'.s' t.lev t'.lev;
+        room = room-both t.W t'.W t.s' t'.s' s s' t.room t'.room;
+        moves = go;
+      }
+        where
+          go : Moves x (app t'.T t.T) (plus x t'.u t.u) (app F F') (m' + m)
+          go H w L g =
+              let a =
+                t'.moves (app t.T H) (plus x t.u w) L (
+                  emb-trans
+                    (tower-emb x (equal-emb (app-assoc t'.T t.T H)) (up-assoc x t'.u t.u w)) g) in
+              let b =
+                t.moves (app F' H) w a.0 (
+                  emb-trans (tower-emb x (emb-exchange F' t.T H) (up-refl x (plus x t.u w))) a.4) in
+              (b.0, a.1 + b.1, run-append a.2 b.2, add-le-add a.3 b.3,
+                emb-trans (tower-emb x (equal-emb (sym (app-assoc F F' H))) (up-refl x w)) b.4)
+
+      lev-none : (x : World Λ) → Lev x (no-up x) 0
+      lev-none [] = tt
+      lev-none (e ∷ x) =
+          (none, λ A. (0, KRun.stop), Emb.empty, 0, lev-none x, lin [] (cn 0 ⊕ cn 0) (cn 0) refl)
+
+      nothing : (x : World Λ) → St x none 0 0
+      nothing x = record {
+        T = none;
+        u = no-up x;
+        W = none;
+        s' = 0;
+        keep = λ A. (0, KRun.stop);
+        has = Emb.empty;
+        lev = lev-none x;
+        room = lin [] (cn 0 ⊕ cn 0) (cn 0) refl;
+        moves = λ H w L g.
+          (L, 0, KRun.stop, le_refl 0, emb-trans (tower-emb x (emb-refl H) (up-zero x w)) g);
+      }
+
+      depth : (x : World Λ) → On x → suc (wormlab.Rc.Bound.len x) ≤ N
+      depth x g = given (wormlab.Rc.Bound.room-at {lt = lt} φ x g) (
+          given (pos (pt x)) (
+            lin (wormlab.Rc.Bound.len x ∷ size (pt x) ∷ [ N ]) (v 0 ⊕ cn 1 ⊕ v 2 ⊕ v 1)
+              (v 2 ⊕ (v 0 ⊕ v 1) ⊕ cn 1) refl))
+
+      mod _ (O : IsLinear lt) where
+        -- χ が点 x で真なら、状態を作れる
+        abbrev Built : Spf Λ → World Λ → Type 0
+        Built χ x =
+            (F : Kids Λ) × St x F (N * size χ) (2 * (N * size χ)) × Shrinks F (kids χ)
+            × Sub (vars χ) (vars (pt x))
+
+        eval : (χ : Spf Λ) (x : World Λ) → On x → Forces (frame φ O) (val φ O) x χ → Built χ x
+        eval ⊤ x g s = (none, more zero-le zero-le (nothing x), shrink-none, λ p m. elim m [ ])
+        eval (atom p) x g s =
+            (none, more zero-le zero-le (nothing x), shrink-none, only)
+          where
+            only : (q : ℕ) → q ∈ [ p ] → q ∈ vars (pt x)
+            only _ ◌∈◌.here = fac-var s
+            only _ (there m) = elim m [ ]
+        eval (a ⋏ b) x g s =
+            let r = eval a x g s.0 in
+            let r' = eval b x g s.1 in
+            let P : ℕ = N * size a in
+            let P' : ℕ = N * size b in
+            let whole : P + P' ≤ N * size (a ⋏ b) =
+              le_trans (std.Nat.le_of_eq (sym (std.Nat.mul-add N (size a) (size b))))
+                (le-add_right (N * (size a + size b)) N) in
+            (app r.0 r'.0,
+              more whole
+                (given (times-right 2 whole) (
+                  lin (P ∷ P' ∷ [ N * size (a ⋏ b) ]) ((2 ⊛ v 1 ⊕ 2 ⊛ v 0) ⊕ 2 ⊛ v 2)
+                    (2 ⊛ v 2 ⊕ 2 ⊛ (v 0 ⊕ v 1)) refl))
+                (both x r.0 r'.0 P P' (2 * P) (2 * P') r.1 r'.1),
+              shrink-app r.2 r'.2, sub-append (vars a) r.3 r'.3)
+        eval (⟨ l ⟩ χ) x g s = through s.0 s.1.0 s.1.1 (eval χ s.0 s.1.0 s.2)
+          where
+            through : (y : World Λ) → On y → Wit φ O l x y → Built χ y → Built (⟨ l ⟩ χ) x
+            through [] gy wit r = absurd wit.2
+            through ((k, c) ∷ y) gy wit r =
+                let P : ℕ = N * size χ in
+                let q =
+                  climb l (kid l (vars χ) (kids χ) none) wit.2.1 k c r.0 P (2 * P) gy wit.2.0
+                    (open-of r.1) (shrink-edge r.2 r.3) in
+                let t = dive l q.0 q.1 (P + N) (2 * P + suc (wormlab.Rc.Bound.len y)) wit.1 q.2 in
+                (kid l q.0 q.1 none,
+                  more (le_refl (P + N))
+                    (given (depth ((k, c) ∷ y) gy) (
+                      given (depth x g) (
+                        lin
+                          (P ∷ wormlab.Rc.Bound.len y ∷ wormlab.Rc.Bound.len x ∷ [ N ])
+                          ((((2 ⊛ v 0 ⊕ (v 1 ⊕ cn 1)) ⊕ v 2) ⊕ v 3) ⊕ v 3)
+                          ((2 ⊛ (v 0 ⊕ v 3) ⊕ ((v 1 ⊕ cn 1) ⊕ cn 1)) ⊕ (v 2 ⊕ cn 1)) refl)))
+                    t,
+                  q.3, λ p m. elim m [ ])
+
+-- ------------------------------------------------------------ 定理
+
+run-end : {Λ : Type 0} {lt : Λ → Λ → Type 0} {κ : Phase} {B n : ℕ} {T V : Tree Λ} → Run lt κ B n T V
+    → tsize V ≤ B
+run-end (Run.stop h) = h
+run-end (Run.step h s r) = run-end r
+
+-- 計算量のノートの Thm 8.3 の上界
+pub upper : {Λ : Type 0} {lt : Λ → Λ → Type 0} (O : IsLinear lt) (φ ψ : Spf Λ)
+    → Der lt φ ψ
+    → Normal lt (6 * (size φ * size ψ)) (9 * (size φ * size ψ)) (tree φ) (tree ψ)
+upper {Λ} {lt} O φ ψ d =
+    let P : ℕ = size φ * size ψ in
+    let B : ℕ = 6 * P in
+    let s = sound (frame φ O) (frame-rc φ O) d (val φ O) [] (forces-at φ O φ [] tt λ θ f. f) in
+    let r = eval φ O ψ [] tt s in
+    let t = r.1 in
+    -- 複製
+    let a = t.keep none in
+    let L₁ : Kids Λ = app t.W (kids φ) in
+    let start : Emb L₁ (app t.T none) =
+      subst (λ N. Emb L₁ N) (sym (app-none t.T)) (emb-left {lt = lt} (kids φ) t.has) in
+    -- 様相
+    let m = t.moves none tt L₁ start in
+    -- 減少
+    let c = r.2 m.0 none m.4 in
+    let e = clear {lt = lt} c.4 in
+    -- 原子と構造
+    let l = letters {lt = lt} e.3 in
+    let o = sort {lt = lt} (kids ψ) l.0 l.4 in
+    let vφ : ℕ = len (vars φ) in
+    let vψ : ℕ = len (vars ψ) in
+    let kφ : ℕ = ksize (kids φ) in
+    let kψ : ℕ = ksize (kids ψ) in
+    let hφ : vφ + kφ ≤ P =
+      le_trans (tree-size φ)
+        (le_trans (std.Nat.le_of_eq (sym (std.Nat.mul-one (size φ)))) (times-right (size φ) (pos ψ)))
+      in
+    let hψ : vψ + kψ ≤ P =
+      le_trans (tree-size ψ)
+        (le_trans (std.Nat.le_of_eq (sym (std.Nat.one-mul (size ψ))))
+          (times-both (pos φ) (le_refl (size ψ)))) in
+    let one : 1 ≤ P = times-both (pos φ) (pos ψ) in
+    let first : ksize L₁ ≤ P + kφ =
+      given (std.Nat.le_of_eq (ksize-app t.W (kids φ))) (
+        given t.room (
+          lin (ksize L₁ ∷ ksize t.W ∷ kφ ∷ t.s' ∷ [ P ]) ((v 0 ⊕ (v 1 ⊕ v 2)) ⊕ v 4)
+            (((v 4 ⊕ v 2) ⊕ v 0) ⊕ (v 1 ⊕ v 3)) refl)) in
+    let fit : suc (vφ + ksize L₁) ≤ B =
+      given first (
+        given hφ (
+          given one (
+            lin (vφ ∷ ksize L₁ ∷ kφ ∷ [ P ])
+              ((((v 0 ⊕ v 1) ⊕ cn 1) ⊕ (v 3 ⊕ v 2)) ⊕ v 3 ⊕ v 3)
+              (((6 ⊛ v 3 ⊕ v 1) ⊕ (v 0 ⊕ v 2)) ⊕ cn 1) refl))) in
+    let r₁ = rep-run (vars φ) B a.1 fit in
+    let r₂ = modal-run (vars φ) B m.2 fit in
+    let fit₂ : suc (vφ + ksize m.0) ≤ B =
+      le_trans (suc-le-suc (add-le-add (le_refl vφ) r₂.1)) fit in
+    let r₃ = dec-run (vars φ) B (run-append c.3 e.2) fit₂ in
+    let third : ksize e.0 ≤ P + kφ =
+      le_trans (le-add_left (ksize e.0) (c.2 + e.1)) (le_trans r₃.1 (le_trans r₂.1 first)) in
+    let r₄ : Run lt atm B (vψ + vφ) (vars φ, e.0) (vars ψ, e.0) =
+      root-rewrite {lt = lt} B e.0 (vars ψ) (vars φ) r.3
+        (given third (
+          given hφ (
+            given hφ (
+              given hψ (
+                given one (
+                  lin (vφ ∷ vψ ∷ kφ ∷ kψ ∷ ksize e.0 ∷ [ P ])
+                    (((((((v 0 ⊕ v 4) ⊕ cn 1) ⊕ (v 1 ⊕ v 0)) ⊕ (v 5 ⊕ v 2)) ⊕ v 5) ⊕ v 5) ⊕ v 5
+                      ⊕ v 5)
+                    (((((6 ⊛ v 5 ⊕ v 4) ⊕ (v 0 ⊕ v 2)) ⊕ (v 0 ⊕ v 2)) ⊕ (v 1 ⊕ v 3)) ⊕ cn 1) refl)))))) in
+    let r₅ =
+      atm-run (vars ψ) B l.2
+        (given l.3 (
+          given third (
+            given third (
+              given hφ (
+                given hφ (
+                  given hψ (
+                    given one (
+                      lin (vφ ∷ vψ ∷ kφ ∷ kψ ∷ ksize e.0 ∷ P ∷ [ l.1 ])
+                        (((((((((v 1 ⊕ v 4) ⊕ cn 1) ⊕ v 6) ⊕ (v 4 ⊕ v 3)) ⊕ (v 5 ⊕ v 2))
+                                  ⊕ (v 5 ⊕ v 2))
+                                ⊕ v 5)
+                              ⊕ v 5)
+                            ⊕ v 5
+                          ⊕ v 5)
+                        (((((((6 ⊛ v 5 ⊕ (v 6 ⊕ cn 0)) ⊕ v 4) ⊕ v 4) ⊕ (v 0 ⊕ v 2)) ⊕ (v 0 ⊕ v 2))
+                            ⊕ (v 1 ⊕ v 3))
+                          ⊕ cn 1)
+                        refl)))))))) in
+    let r₆ = str-run (vars ψ) B o.1 (run-end r₅) in
+    record {
+      n₁ = a.0;
+      n₂ = m.1;
+      n₃ = c.2 + e.1;
+      n₄ = vψ + vφ + l.1;
+      n₅ = o.0;
+      T₁ = (vars φ, L₁);
+      T₂ = (vars φ, m.0);
+      T₃ = (vars φ, e.0);
+      T₄ = (vars ψ, l.0);
+      copies = r₁.0;
+      moves = r₂.0;
+      cuts = r₃.0;
+      letters = run-join r₄ r₅;
+      order = r₆;
+      total =
+        given r₁.1 (
+          given first (
+            given m.3 (
+              given r₃.1 (
+                given r₂.1 (
+                  given first (
+                    given l.3 (
+                      given third (
+                        given o.2 (
+                          given hφ (
+                            given hφ (
+                              given hψ (
+                                given hψ (
+                                  lin
+                                    (a.0
+                                      ∷ m.1
+                                      ∷ (c.2 + e.1)
+                                      ∷ l.1
+                                      ∷ o.0
+                                      ∷ vφ
+                                      ∷ vψ
+                                      ∷ kφ
+                                      ∷ kψ
+                                      ∷ ksize L₁
+                                      ∷ ksize m.0
+                                      ∷ ksize e.0
+                                      ∷ [ P ])
+                                    ((v 0 ⊕ v 1 ⊕ v 2 ⊕ (v 6 ⊕ v 5 ⊕ v 3) ⊕ v 4)
+                                      ⊕ v 9
+                                      ⊕ (v 12 ⊕ v 7)
+                                      ⊕ 2 ⊛ v 12
+                                      ⊕ v 10
+                                      ⊕ v 9
+                                      ⊕ (v 12 ⊕ v 7)
+                                      ⊕ (v 11 ⊕ v 8)
+                                      ⊕ (v 12 ⊕ v 7)
+                                      ⊕ v 8
+                                      ⊕ v 12
+                                      ⊕ v 12
+                                      ⊕ v 12
+                                      ⊕ v 12)
+                                    (9 ⊛ v 12
+                                      ⊕ (v 0 ⊕ v 7)
+                                      ⊕ v 9
+                                      ⊕ v 1
+                                      ⊕ (v 2 ⊕ v 11)
+                                      ⊕ v 10
+                                      ⊕ v 9
+                                      ⊕ (v 3 ⊕ cn 0)
+                                      ⊕ v 11
+                                      ⊕ v 4
+                                      ⊕ (v 5 ⊕ v 7)
+                                      ⊕ (v 5 ⊕ v 7)
+                                      ⊕ (v 6 ⊕ v 8)
+                                      ⊕ (v 6 ⊕ v 8))
+                                    refl)))))))))))));
+    }

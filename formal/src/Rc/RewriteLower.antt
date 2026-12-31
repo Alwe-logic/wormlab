@@ -1,0 +1,317 @@
+-- 正規な書き換えの列の長さの下界。計算量のノートの Thm 8.3 の後半。
+--   lower :⟨0⟩^r p ⊢ ⟨0⟩p ∧ … ∧ ⟨0⟩p(s 個)の正規な書き換えの列は s (r − 1) 歩以上
+-- 複製のあと p は深さ r にだけあり、番号がすべて 0 なので様相の歩はない(Deep)。
+-- 減少の 1 歩で、p のある節への距離が縮む子は 1 つだけで、縮むのは 1(back)。
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    add-le-add, le_refl, le_trans, not-suc-le-zero, pred, suc,
+    suc-le-suc, zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Lin use cn, given, lin, times-both, v, ◌⊕◌
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Rewriting use
+    Atoms, Drop, Exch, KStep, Kids, Normal, Pick, Repl, Run, TStep, Tree, app, atm, dec,
+    kids, kid, modal, none, rep, str, tree, vars
+from wormlab.Rc.Syntax use Spf, atom, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Wc.Syntax use here, ◌∈◌
+
+abbrev K : Type 0
+K = Kids ℕ
+
+-- ------------------------------------------------------------ 複製のあとの形
+
+-- 番号はすべて 0 で、変数は深さ r の節にだけある
+abbrev Deep : ℕ → K → Type 0
+Deep r none = Unit {0}
+Deep r (kid α Δ Γ R) = (α ≡ 0) × ((Δ ≡ []) ⊎ (r ≡ 1)) × Deep (pred r) Γ × Deep r R
+
+deep-pick : {r α : ℕ} {Δ : List ℕ} {Γ L R : K} → Pick α Δ Γ L R → Deep r L
+    → (α ≡ 0) × ((Δ ≡ []) ⊎ (r ≡ 1)) × Deep (pred r) Γ
+deep-pick Pick.here d = (d.0, d.1, d.2)
+deep-pick (Pick.there p) d = deep-pick p d.3
+
+deep-repl : {r α : ℕ} {Δ : List ℕ} {Γ Γ' L L' : K} → Repl α Δ Γ α Δ Γ' L L' → Deep r L
+    → (Deep (pred r) Γ → Deep (pred r) Γ')
+    → Deep r L'
+deep-repl Repl.here d h = (d.0, d.1, h d.2, d.3)
+deep-repl (Repl.there p) d h = (d.0, d.1, d.2, deep-repl p d.3 h)
+
+deep-rep : (r : ℕ) {L L' : K} → KStep ◌<◌ rep L L' → Deep r L → Deep r L'
+deep-rep r (KStep.dup p) d = let q = deep-pick p d in (q.0, q.1, q.2, d)
+deep-rep r (KStep.inside s p) d = deep-repl p d (deep-rep (pred r) s)
+
+-- 番号がすべて 0 なら、様相の歩はない
+label : {α : ℕ} {β : ℕ} {Δ Δ' : List ℕ} {Γ Γ' L L' : K} (r : ℕ) → Repl α Δ Γ β Δ' Γ' L L'
+    → Deep r L
+    → (α ≡ 0) × Deep (pred r) Γ
+label r Repl.here d = (d.0, d.2)
+label r (Repl.there p) d = label r p d.3
+
+rest : {r α : ℕ} {Δ : List ℕ} {Γ L R : K} → Pick α Δ Γ L R → Deep r L → Deep r R
+rest Pick.here d = d.3
+rest (Pick.there p) d = (d.0, d.1, d.2, rest p d.3)
+
+no-modal : (r : ℕ) {L L' : K} → KStep ◌<◌ modal L L' → Deep r L → ⊥
+no-modal r (KStep.low {α} {β} h p) d =
+    not-suc-le-zero (subst (λ a. β < a) (label r p d).0 h)
+no-modal r (KStep.jay {α} {β} h q p) d =
+    not-suc-le-zero (subst (λ a. β < a) (label r p (rest q d)).0 h)
+no-modal r (KStep.inside s p) d = no-modal (pred r) s (label r p d).1
+
+-- ------------------------------------------------------------ p のある節への距離
+
+-- 列の中に、変数のある節への距離が d の子がある
+data Near : ℕ → K → Type 0 where
+  now : {α p : ℕ} {Δ : List ℕ} {Γ R : K} → p ∈ Δ → Near zero (kid α Δ Γ R)
+  down : {d α : ℕ} {Δ : List ℕ} {Γ R : K} → Near d Γ → Near (suc d) (kid α Δ Γ R)
+  next : {d α : ℕ} {Δ : List ℕ} {Γ R : K} → Near d R → Near d (kid α Δ Γ R)
+
+-- t 個の違う子があり、距離の和は n
+data Many : ℕ → ℕ → K → Type 0 where
+  nil : Many zero zero none
+  skip : {t n α : ℕ} {Δ : List ℕ} {Γ R : K} → Many t n R → Many t n (kid α Δ Γ R)
+  take : {t n d α : ℕ} {Δ : List ℕ} {Γ R : K} → Near d (kid α Δ Γ none) → Many t n R
+      → Many (suc t) (d + n) (kid α Δ Γ R)
+
+wide : {d α : ℕ} {Δ : List ℕ} {Γ R : K} → Near d (kid α Δ Γ none) → Near d (kid α Δ Γ R)
+wide (now m) = now m
+wide (down n) = down n
+wide (next n) = elim n [ ]
+
+near-pick : {d α : ℕ} {Δ : List ℕ} {Γ L R : K} → Pick α Δ Γ L R → Near d (kid α Δ Γ none) → Near d L
+near-pick Pick.here n = wide n
+near-pick (Pick.there p) n = next (near-pick p n)
+
+near-rest : {d α : ℕ} {Δ : List ℕ} {Γ L R : K} → Pick α Δ Γ L R → Near d R → Near d L
+near-rest Pick.here n = next n
+near-rest (Pick.there p) (now m) = now m
+near-rest (Pick.there p) (down n) = down n
+near-rest (Pick.there p) (next n) = next (near-rest p n)
+
+-- 減少の 1 歩を戻すと、距離は高々 1 増える
+abbrev Before : ℕ → K → Type 0
+Before d L = (d' : ℕ) × (d' ≤ suc d) × Near d' L
+
+same : {d : ℕ} {L : K} → Near d L → Before d L
+same {d} n = (d, std.Nat.le_step (le_refl d), n)
+
+near-repl : {α β : ℕ} {Δ Δ' : List ℕ} {Γ Γ' L L' : K} → Repl α Δ Γ β Δ' Γ' L L'
+    → ((d : ℕ) → Near d (kid β Δ' Γ' none) → Before d (kid α Δ Γ none))
+    → {d : ℕ} → Near d L'
+    → Before d L
+near-repl Repl.here h (now m) = let b = h zero (now m) in (b.0, b.1, wide b.2)
+near-repl Repl.here h (down {d} n) = let b = h (suc d) (down n) in (b.0, b.1, wide b.2)
+near-repl Repl.here h (next n) = same (next n)
+near-repl (Repl.there p) h (now m) = same (now m)
+near-repl (Repl.there p) h (down n) = same (down n)
+near-repl (Repl.there p) h (next n) = let b = near-repl p h n in (b.0, b.1, next b.2)
+
+-- 子の中で 1 歩
+deeper : {α : ℕ} {Δ : List ℕ} {Γ Γ' : K}
+    → ((d : ℕ) → Near d Γ' → Before d Γ)
+    → (d : ℕ) → Near d (kid α Δ Γ' none)
+    → Before d (kid α Δ Γ none)
+deeper h _ (now m) = same (now m)
+deeper h _ (down {d} n) = let b = h d n in (suc b.0, suc-le-suc b.1, down b.2)
+deeper h _ (next n) = elim n [ ]
+
+near-back : {L L' : K} → KStep ◌<◌ dec L L' → (d : ℕ) → Near d L' → Before d L
+near-back (KStep.del p) d n = same (near-rest p n)
+near-back (KStep.four q p) d n = near-repl p (λ d m. (suc d, le_refl _, down (near-pick q m))) n
+near-back (KStep.inside s p) d n = near-repl p (deeper (near-back s)) n
+
+many-rest : {α : ℕ} {Δ : List ℕ} {Γ L R : K} → Pick α Δ Γ L R → {t n : ℕ} → Many t n R
+    → Many t n L
+many-rest Pick.here m = skip m
+many-rest (Pick.there p) (skip m) = skip (many-rest p m)
+many-rest (Pick.there p) (take n m) = take n (many-rest p m)
+
+many-repl : {α β : ℕ} {Δ Δ' : List ℕ} {Γ Γ' L L' : K} → Repl α Δ Γ β Δ' Γ' L L'
+    → ((d : ℕ) → Near d (kid β Δ' Γ' none) → Before d (kid α Δ Γ none))
+    → {t n : ℕ} → Many t n L'
+    → (n' : ℕ) × (n' ≤ suc n) × Many t n' L
+many-repl Repl.here h {n = n} (skip m) = (n, std.Nat.le_step (le_refl n), skip m)
+many-repl Repl.here h (take {n} {d} e m) =
+    let b = h d e in
+    (b.0 + n,
+      le_trans (add-le-add b.1 (le_refl n)) (std.Nat.le_of_eq (std.Nat.suc-add d n)), take b.2 m)
+many-repl (Repl.there p) h (skip m) = let b = many-repl p h m in (b.0, b.1, skip b.2)
+many-repl (Repl.there p) h (take {n} {d} e m) =
+    let b = many-repl p h m in (d + b.0, add-le-add (le_refl d) b.1, take e b.2)
+
+many-back : {t n : ℕ} {L L' : K} → KStep ◌<◌ dec L L' → Many t n L'
+    → (n' : ℕ) × (n' ≤ suc n) × Many t n' L
+many-back {n = n} (KStep.del p) m = (n, std.Nat.le_step (le_refl n), many-rest p m)
+many-back (KStep.four q p) m = many-repl p (λ d e. (suc d, le_refl _, down (near-pick q e))) m
+many-back (KStep.inside s p) m = many-repl p (deeper (near-back s)) m
+
+-- 深さ r + 1 にしか変数がなければ、距離は r 以上
+far : (r : ℕ) {d : ℕ} {L : K} → Deep (suc r) L → Near d L → r ≤ d
+far r {L = kid α Δ Γ R} d (now {p} m) = elim d.1 [
+  | inl e ↦ elim (subst (λ Δ. p ∈ Δ) e m) [ ]
+  | inr e ↦ std.Nat.le_of_eq (std.Nat.suc_inj e)
+]
+far zero d (down n) = zero-le
+far (suc r) d (down n) = suc-le-suc (far r d.2 n)
+far r d (next n) = far r d.3 n
+
+all-far : (r : ℕ) {t n : ℕ} {L : K} → Deep (suc r) L → Many t n L → t * r ≤ n
+all-far r d nil = std.Nat.le_of_eq (std.Nat.zero-mul r)
+all-far r d (skip m) = all-far r d.3 m
+all-far r d (take {t} {n} {d = e} x m) =
+    given (std.Nat.le_of_eq (std.Nat.suc-mul t r)) (
+      given (all-far r d.3 m) (
+        given (far r {d = e} (d.0, d.1, d.2, tt) x) (
+          lin (suc t * r ∷ t * r ∷ r ∷ n ∷ [ e ]) (((v 0 ⊕ (v 1 ⊕ v 2)) ⊕ v 3) ⊕ v 4)
+            ((((v 4 ⊕ v 3) ⊕ v 0) ⊕ v 1) ⊕ v 2) refl)))
+
+-- ------------------------------------------------------------ 変数のある子の数
+
+abbrev flag : List ℕ → ℕ
+flag [] = zero
+flag (p ∷ Δ) = 1
+
+abbrev mark : K → ℕ
+mark none = zero
+mark (kid α Δ Γ R) = flag Δ + mark R
+
+flag-atoms : {Δ Δ' : List ℕ} → Atoms Δ Δ' → flag Δ' ≤ flag Δ
+flag-atoms (Atoms.copy {Δ = []} m) = elim m [ ]
+flag-atoms (Atoms.copy {Δ = q ∷ Δ} m) = le_refl 1
+flag-atoms (Atoms.erase Drop.here) = small _
+  where
+    small : (Δ : List ℕ) → flag Δ ≤ 1
+    small [] = zero-le
+    small (q ∷ Δ) = le_refl 1
+flag-atoms (Atoms.erase (Drop.there d)) = le_refl 1
+
+mark-repl : {α β : ℕ} {Δ Δ' : List ℕ} {Γ Γ' L L' : K} → Repl α Δ Γ β Δ' Γ' L L'
+    → mark L' + flag Δ ≡ mark L + flag Δ'
+mark-repl {Δ = Δ} {Δ' = Δ'} (Repl.here {R}) =
+    std.Nat.add_comm (flag Δ' + mark R) (flag Δ)
+    ∙ sym (std.Nat.add_assoc (flag Δ) (flag Δ') (mark R))
+    ∙ ap (λ t. t + mark R) (std.Nat.add_comm (flag Δ) (flag Δ'))
+    ∙ std.Nat.add_assoc (flag Δ') (flag Δ) (mark R)
+    ∙ std.Nat.add_comm (flag Δ') (flag Δ + mark R)
+mark-repl {Δ = Δ} {Δ' = Δ'} (Repl.there {Δ₀} {L} {L'} p) =
+    std.Nat.add_assoc (flag Δ₀) (mark L') (flag Δ)
+    ∙ ap (λ t. flag Δ₀ + t) (mark-repl p)
+    ∙ sym (std.Nat.add_assoc (flag Δ₀) (mark L) (flag Δ'))
+
+mark-exch : {L L' : K} → Exch L L' → mark L' ≤ mark L
+mark-exch (Exch.here {Δ} {Δ'} {L} {L'} p) =
+    given (std.Nat.le_of_eq (mark-repl p))
+      (lin (flag Δ ∷ flag Δ' ∷ mark L ∷ [ mark L' ]) ((v 1 ⊕ v 3) ⊕ (v 2 ⊕ v 0))
+        ((v 0 ⊕ v 2) ⊕ (v 3 ⊕ v 1)) refl)
+mark-exch (Exch.there {Δ} p) = add-le-add (le_refl (flag Δ)) (mark-exch p)
+
+mark-same : {α : ℕ} {Δ : List ℕ} {Γ Γ' L L' : K} → Repl α Δ Γ α Δ Γ' L L' → mark L' ≤ mark L
+mark-same {Δ = Δ} {L = L} {L' = L'} p =
+    given (std.Nat.le_of_eq (mark-repl p))
+      (lin (flag Δ ∷ mark L ∷ [ mark L' ]) (v 2 ⊕ (v 1 ⊕ v 0)) (v 1 ⊕ (v 2 ⊕ v 0)) refl)
+
+mark-str : {L L' : K} → KStep ◌<◌ str L L' → mark L' ≤ mark L
+mark-str (KStep.swap e) = mark-exch e
+mark-str (KStep.inside s p) = mark-same p
+
+mark-atm : {L L' : K} → KStep ◌<◌ atm L L' → mark L' ≤ mark L
+mark-atm (KStep.atoms {Δ} {Δ'} {L} {L'} a p) =
+    given (std.Nat.le_of_eq (mark-repl p)) (
+      given (flag-atoms a) (
+        lin (flag Δ ∷ flag Δ' ∷ mark L ∷ [ mark L' ]) ((v 3 ⊕ (v 2 ⊕ v 1)) ⊕ v 0)
+          ((v 2 ⊕ (v 3 ⊕ v 0)) ⊕ v 1) refl))
+mark-atm (KStep.inside s p) = mark-same p
+
+at-zero : (L : K) → Many (mark L) zero L
+at-zero none = nil
+at-zero (kid α [] Γ R) = subst (λ t. Many t zero (kid α [] Γ R)) (sym (std.Nat.zero-add _)) (skip (at-zero R))
+at-zero (kid α (p ∷ Δ) Γ R) =
+    subst (λ t. Many t zero (kid α (p ∷ Δ) Γ R)) (std.Nat.add_comm (mark R) 1)
+      (take (now here) (at-zero R))
+
+-- ------------------------------------------------------------ 列全体
+
+run-rep : (r : ℕ) {B n : ℕ} {T V : Tree ℕ} → Run ◌<◌ rep B n T V → Deep r T.1 → Deep r V.1
+run-rep r (Run.stop h) d = d
+run-rep r (Run.step h (TStep.below s) t) d = run-rep r t (deep-rep r s d)
+
+run-modal : (r : ℕ) {B n : ℕ} {T V : Tree ℕ} → Run ◌<◌ modal B n T V → Deep r T.1 → Deep r V.1
+run-modal r (Run.stop h) d = d
+run-modal r (Run.step h (TStep.below s) t) d = absurd (no-modal r s d)
+
+run-dec : {B n t m : ℕ} {T V : Tree ℕ} → Run ◌<◌ dec B n T V → Many t m V.1
+    → (m' : ℕ) × (m' ≤ n + m) × Many t m' T.1
+run-dec {m = m} (Run.stop h) x = (m, std.Nat.le_of_eq (sym (std.Nat.zero-add m)), x)
+run-dec {m = m} (Run.step {n} h (TStep.below s) t) x =
+    let b = run-dec t x in
+    let c = many-back s b.2 in
+    (c.0,
+      le_trans c.1
+        (le_trans (suc-le-suc b.1) (std.Nat.le_of_eq (sym (std.Nat.suc-add n m)))),
+      c.2)
+
+run-atm : {B n : ℕ} {T V : Tree ℕ} → Run ◌<◌ atm B n T V → mark V.1 ≤ mark T.1
+run-atm (Run.stop h) = le_refl _
+run-atm (Run.step h (TStep.below s) t) = le_trans (run-atm t) (mark-atm s)
+run-atm (Run.step h (TStep.root a) t) = run-atm t
+
+run-str : {B n : ℕ} {T V : Tree ℕ} → Run ◌<◌ str B n T V → mark V.1 ≤ mark T.1
+run-str (Run.stop h) = le_refl _
+run-str (Run.step h (TStep.below s) t) = le_trans (run-str t) (mark-str s)
+
+-- ⟨0⟩^r p と、⟨0⟩p の s + 1 個の連言
+abbrev pub power : ℕ → Spf ℕ
+power zero = atom zero
+power (suc r) = ⟨ zero ⟩ power r
+
+abbrev pub copies : ℕ → Spf ℕ
+copies zero = ⟨ zero ⟩ atom zero
+copies (suc s) = copies s ⋏ ⟨ zero ⟩ atom zero
+
+one : (r : ℕ) → Der ◌<◌ (power (suc r)) (⟨ zero ⟩ atom zero)
+one zero = Der.Id
+one (suc r) = Der.Cut Der.Four (one r)
+
+pub derivable : (r s : ℕ) → Der ◌<◌ (power (suc r)) (copies s)
+derivable r zero = one r
+derivable r (suc s) = Der.∧I (derivable r s) (one r)
+
+deep-power : (r : ℕ) → Deep r (kids (power r))
+deep-power zero = tt
+deep-power (suc r) = (refl, start r, deep-power r, tt)
+  where
+    start : (r : ℕ) → (vars (power r) ≡ []) ⊎ (suc r ≡ 1)
+    start zero = inr refl
+    start (suc r) = inl refl
+
+mark-app : (L M : K) → mark (app L M) ≡ mark L + mark M
+mark-app none M = sym (std.Nat.zero-add (mark M))
+mark-app (kid α Δ Γ R) M =
+    ap (λ t. flag Δ + t) (mark-app R M) ∙ sym (std.Nat.add_assoc (flag Δ) (mark R) (mark M))
+
+mark-copies : (s : ℕ) → mark (kids (copies s)) ≡ suc s
+mark-copies zero = refl
+mark-copies (suc s) =
+    mark-app (kids (copies s)) (kids (⟨ zero ⟩ atom zero)) ∙ ap (λ t. t + 1) (mark-copies s)
+
+-- 計算量のノートの Thm 8.3 の下界。ノートの r, s は、ここの r + 1, s + 1
+pub lower : (r s B n : ℕ)
+    → Normal ◌<◌ B n (tree (power (suc r))) (tree (copies s))
+    → suc s * r ≤ n
+lower r s B n w =
+    let marks : suc s ≤ mark w.T₃.1 =
+      le_trans (std.Nat.le_of_eq (sym (mark-copies s)))
+        (le_trans (run-str w.order) (run-atm w.letters)) in
+    let deep : Deep (suc r) w.T₂.1 =
+      run-modal (suc r) w.moves (run-rep (suc r) w.copies (deep-power (suc r))) in
+    let b = run-dec w.cuts (at-zero w.T₃.1) in
+    le_trans (std.Nat.le_of_eq refl)
+      (le_trans
+        (times-both marks (le_refl r))
+        (le_trans (all-far r deep b.2)
+          (le_trans b.1
+            (le_trans
+              (lin (w.n₁ ∷ w.n₂ ∷ w.n₃ ∷ w.n₄ ∷ [ w.n₅ ]) (v 2 ⊕ cn 0)
+                (v 0 ⊕ v 1 ⊕ v 2 ⊕ v 3 ⊕ v 4) refl)
+              w.total))))
