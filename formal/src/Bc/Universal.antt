@@ -1,0 +1,179 @@
+-- 閉断片の普遍モデル。論文 §6.4(Def 6.16・Prop 6.17 と、そのあとの段落)。
+-- 点は括弧語、x R_a y :⟺ x ⊢ (a)y。Beklemishev の双対フレーム(arXiv:1703.09314 §10)の点を括弧語だけにしたもの。
+from std.Bool use false
+from std.List use [], ◌∷◌
+from std.Logic use ◌↔◌
+from std.Nat use suc, ℕ
+from std.Path use ap₂, subst, sym, ◌∙◌, ◌≡◌
+from std.WellFounded use Acc
+from wormlab.Bc.Basic use lt-to-le
+from wormlab.Bc.Derivation use BC, Le, Lt
+from wormlab.Bc.Final use B-equivalence, B-irreflexive, D
+from wormlab.Bc.Frame use IsBC
+from wormlab.Bc.Lambda use order
+from wormlab.Bc.Letters use letters, spf-letters
+from wormlab.Bc.Nesting use mu-irrefl, nest-lt, nest-μ, μ
+from wormlab.Bc.Syntax use nest, word
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Kripke use Forces, Frame, Validates, Valuation
+from wormlab.Rc.Syntax use Spf, atom, rename, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Rc.Transport use Occurs
+from wormlab.Rc.Worms use Closed, Normal, worm-of
+from wormlab.Wc.Syntax use Worm, here, spf, there, ◌∈◌
+
+-- ------------------------------------------------------------ 変数のない式は括弧語と同値
+
+closed-τ : (f : 𝔅 → order.Λ) (φ : Spf 𝔅) → Closed φ → Closed (rename f φ)
+closed-τ f ⊤ c = tt
+closed-τ f (atom p) c = c
+closed-τ f (a ⋏ b) c = (closed-τ f a c.0, closed-τ f b c.1)
+closed-τ f (⟨ n ⟩ a) c = closed-τ f a c
+
+-- 付け替えた式に現れる番号は、もとの番号の像
+origin : {X Y : Type 0} (f : X → Y) (φ : Spf X) (y : Y) → Occurs y (rename f φ) → (x : X) × (f x ≡ y)
+origin f ⊤ y o = elim o [ ]
+origin f (atom p) y o = elim o [ ]
+origin f (a ⋏ b) y (Occurs.left o) = origin f a y o
+origin f (a ⋏ b) y (Occurs.right o) = origin f b y o
+origin f (⟨ n ⟩ a) _ Occurs.here = (n, std.Path.refl)
+origin f (⟨ n ⟩ a) y (Occurs.under o) = origin f a y o
+
+-- 文字がすべて類の worm を括弧語に戻す
+pick : (w : Worm order.Λ)
+    → ((x : order.Λ) → x ∈ w → (a : 𝔅) × (order.cls a ≡ x))
+    → (b : 𝔅) × (letters order.cls b ≡ w)
+pick [] h = (𝔅.⊤, std.Path.refl)
+pick (x ∷ w) h =
+    let r = pick w (λ y m. h y (there m)) in
+    let a = h x here in (𝔅.⟨◌⟩◌ a.0 r.0, ap₂ (λ y v. y ∷ v) a.1 r.1)
+
+pub record Word (φ : Spf 𝔅) : Type 0 where
+  pub w : 𝔅
+  pub to : BC φ (word w)
+  pub back : BC (word w) φ
+
+pub word-of : (φ : Spf 𝔅) → Closed φ → Word φ
+word-of φ c = record {
+  w = b.0;
+  to =
+    (B-equivalence φ (word b.0)).1 (subst (λ ψ. Der order.lt (rename order.cls φ) ψ) (sym same) n.to);
+  back =
+    (B-equivalence (word b.0) φ).1
+      (subst (λ ψ. Der order.lt ψ (rename order.cls φ)) (sym same) n.back);
+}
+  where
+    n : Normal order.linear (rename order.cls φ)
+    n = worm-of order.linear (rename order.cls φ) (closed-τ order.cls φ c)
+
+    b : (b : 𝔅) × (letters order.cls b ≡ n.word)
+    b = pick n.word λ x m. origin order.cls φ x (n.letters x m)
+
+    same : rename order.cls (word b.0) ≡ spf n.word
+    same = sym (spf-letters order.cls b.0) ∙ std.Path.ap spf b.1
+
+-- ------------------------------------------------------------ モデル
+
+abbrev pub universal : Frame 𝔅
+universal = record { World = 𝔅; Rel = λ a x y. BC (word x) (⟨ a ⟩ word y) }
+
+nec : {a : 𝔅} {φ ψ : Spf 𝔅} → BC φ ψ → BC (⟨ a ⟩ φ) (⟨ a ⟩ ψ)
+nec d = BC.Mon false d BC.Id
+
+-- 論文 Prop 6.17 (i)
+pub truth : (V : Valuation universal) (φ : Spf 𝔅) → Closed φ
+    → (x : 𝔅) → Forces universal V x φ ↔ BC (word x) φ
+truth V ⊤ c x = (λ h. BC.Top, λ d. tt)
+truth V (atom p) c x = absurd c
+truth V (a ⋏ b) c x =
+    let p = truth V a c.0 x in
+    let q = truth V b c.1 x in
+    (λ h. BC.∧I (p.0 h.0) (q.0 h.1), λ d. (p.1 (BC.Cut d BC.∧E1), q.1 (BC.Cut d BC.∧E2)))
+truth V (⟨ n ⟩ a) c x =
+    (λ h. BC.Cut h.1 (nec ((truth V a c h.0).0 h.2)),
+      λ d. let k = word-of a c in (k.w, BC.Cut d (nec k.to), (truth V a c k.w).1 k.back))
+
+-- 論文 Prop 6.17 (ii)
+pub universal-complete :
+    (φ ψ : Spf 𝔅) → Closed φ → Closed ψ → BC φ ψ ↔ Validates universal φ ψ
+universal-complete φ ψ c e =
+    (λ d V x h. (truth V ψ e x).1 (BC.Cut ((truth V φ c x).0 h) d),
+      λ v.
+        let k = word-of φ c in
+        let V : Valuation universal = λ x p. ⊥ in
+        BC.Cut k.to ((truth V ψ e k.w).0 (v V k.w ((truth V φ c k.w).1 k.back))))
+
+-- x R_a y なら y ◁ x。a = ⊤ なら逆も
+pub rel-lt : (a x y : 𝔅) → universal.Rel a x y → Lt y x
+rel-lt a x y r = BC.Cut r (BC.Mon false BC.Id BC.Top)
+
+-- 逆整礎:R_a を先へたどる列が必ず止まる
+abbrev pub Converse-wf : (F : Frame 𝔅) → 𝔅 → Type 0
+Converse-wf F a = (x : F.World) → Acc (λ y z. F.Rel a z y) x
+
+-- 論文 Prop 6.17 (iii)
+pub converse-wf : ((a : 𝔅) → Converse-wf universal a) ↔ ((x : 𝔅) → Acc Lt x)
+converse-wf = (λ h. h 𝔅.⊤, λ h a x. go a x (h x))
+  where
+    go : (a x : 𝔅) → Acc Lt x → Acc (λ y z. universal.Rel a z y) x
+    go a x (Acc.intro _ f) = Acc.intro x λ y r. go a y (f y (rel-lt a x y r))
+
+-- (B1) と (B2) は成り立つ
+pub b1 : (a x y z : 𝔅) → universal.Rel a x y → universal.Rel a y z → universal.Rel a x z
+b1 a x y z r s = BC.Cut r (BC.Cut (nec s) (BC.Trans false BC.Id BC.Id))
+
+pub b2 : (a b x y : 𝔅) → Le b a → universal.Rel a x y → universal.Rel b x y
+b2 a b x y l r = BC.Cut r (BC.Mon l.0 BC.Id l.1)
+
+-- (B3) は成り立たない:x = (())、a = ()、b = ⊤
+pub not-b3 : ¬ (IsBC universal)
+not-b3 c =
+    B-irreflexive 𝔅.⊤
+      (c.b3 (μ 1) 𝔅.⊤ (μ 2) 𝔅.⊤ 𝔅.⊤ (BC.Mon false BC.Id BC.Id) BC.Id (BC.Mon false BC.Id BC.Top))
+
+-- ------------------------------------------------------------ (B3) の失敗は避けられない
+
+-- 導出できない閉じたシーケントを反証するフレーム
+abbrev pub Refutes : Frame 𝔅 → Type 1
+Refutes F =
+    (φ ψ : Spf 𝔅)
+      → Closed φ
+      → Closed ψ
+      → ¬ (BC φ ψ)
+      → (V : Valuation F) × (x : F.World) × Forces F V x φ × ¬ (Forces F V x ψ)
+
+closed-word : (a : 𝔅) → Closed (word a)
+closed-word 𝔅.⊤ = tt
+closed-word (𝔅.⟨◌⟩◌ x c) = closed-word c
+
+-- そのような BC-フレームでは、どの番号 b の関係もループを持つ。だから逆整礎でない
+pub looped : (F : Frame 𝔅) → IsBC F → Refutes F → (b : 𝔅) → (y : F.World) × F.Rel b y y
+looped F c h b = (y, c.b3 (μ k) b x y y l r (c.b2 (μ k) b x y (lt-to-le (μ k) b l) r))
+  where
+    k : ℕ
+    k = suc (nest b)
+
+    l : Lt b (μ k)
+    l = nest-lt D b (μ k) (nest-μ k)
+
+    p : (V : Valuation F)
+      × (x : F.World) × Forces F V x (word (μ (suc k)))
+      × ¬ (Forces F V x (⟨ 𝔅.⊤ ⟩ word (μ (suc k))))
+    p =
+        h (word (μ (suc k))) (⟨ 𝔅.⊤ ⟩ word (μ (suc k))) (closed-word (μ (suc k)))
+          (closed-word (μ (suc k))) (mu-irrefl D (suc k))
+
+    x : F.World
+    x = p.1
+
+    y : F.World
+    y = p.2.0
+
+    r : F.Rel (μ k) x y
+    r = p.2.1
+
+no-loop : {W : Type 0} (R : W → W → Type 0) (x : W) → Acc (λ y z. R z y) x → ¬ (R x x)
+no-loop R x (Acc.intro _ f) r = no-loop R x (f x r) r
+
+pub not-converse-wf : (F : Frame 𝔅) → IsBC F → Refutes F → (b : 𝔅) → ¬ (Converse-wf F b)
+not-converse-wf F c h b w = let p = looped F c h b in no-loop (F.Rel b) p.0 (w p.0) p.1

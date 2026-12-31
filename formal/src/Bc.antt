@@ -7,6 +7,7 @@ pub mod Basic
 pub mod Canonical
 pub mod Direct
 pub mod Nesting
+pub mod Optimal
 pub mod Closure
 pub mod TreeClosure
 pub mod Size
@@ -14,6 +15,11 @@ pub mod Shared
 pub mod TreeSize
 pub mod TreeLower
 pub mod TreeUpper
+pub mod Dag
+pub mod FamilyH
+pub mod Short
+pub mod Counting
+pub mod TreeShort
 pub mod Compare
 pub mod Rank
 pub mod Autonomous
@@ -28,3 +34,4 @@ pub mod Refute
 pub mod Sharp
 pub mod Syntactic
 pub mod Final
+pub mod Universal

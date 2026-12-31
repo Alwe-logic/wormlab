@@ -62,13 +62,13 @@ abbrev Head : 𝔅 → Type 0
 Head 𝔅.⊤ = Empty {0}
 Head (𝔅.⟨◌⟩◌ x c) = Unit {0}
 
-top? : (c : 𝔅) → Dec (c ≡ 𝔅.⊤)
+pub top? : (c : 𝔅) → Dec (c ≡ 𝔅.⊤)
 top? 𝔅.⊤ = yes refl
 top? (𝔅.⟨◌⟩◌ x c) = no λ e. elim (subst Head e tt) [ ]
 
 -- ------------------------------------------------------------ u ⊢ ()v
 
-unfoldable pub more : {u v : 𝔅} {φ : Spf 𝔅}
+abbrev pub more : {u v : 𝔅} {φ : Spf 𝔅}
     → BC (word u) (word (right v true))
     → BC (⟨ u ⟩ ⊤) (⟨ v ⟩ φ)
     → BC (⟨ u ⟩ ⊤) (⟨ 𝔅.⊤ ⟩ ⟨ v ⟩ φ)

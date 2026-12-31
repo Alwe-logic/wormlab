@@ -1,0 +1,358 @@
+-- BC の木の導出の大きさ。計算量のノートの Thm 6.14(ii)。
+--   tree :φ ⊢ ψ が成り立ち、φ の番号がどれも(または ψ の番号がどれも)深さ d 以下なら、木の導出で、
+--         歩数 270 · 2^d ‖φ‖ ‖ψ‖ 以下、記号の数 1080 · 2^d ‖φ‖ ‖ψ‖ (‖φ‖ + ‖ψ‖) 以下のものがある
+-- Bc.Short の主部の副条件 k ⊢ l、k ⊢ ()l(k は φ の、l は ψ の番号の出現)を、使うたびに、同じ構成で再帰的に導く。
+-- 番号の組ごとに副条件は 2 つなので、深さが 1 増えるごとに 2 倍になる。
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    add-le-add, le-add_left, le-add_right, le_of_suc-le-suc, le_refl, le_trans,
+    not-suc-le-zero, suc, zero, ℕ, ◌*◌, ◌+◌, ◌^◌, ◌≤◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bc.Counting use
+    brs, brs-right, cnt, cnt-right, cnt-size, corners, cross, msum-add,
+    msum-pairs, nest-right, nest-word, no-top, parts, size-left, size-right, width, width-le, width-mods, width-one, width-word,
+    word-size
+from wormlab.Bc.Dag use tsymbols
+from wormlab.Bc.Derivation use BC, Main, TBC, Theory
+from wormlab.Bc.FamilyH use bsize-word
+from wormlab.Bc.Nesting use max-left
+from wormlab.Bc.Short use Sides, Weight, msum, short, tally
+from wormlab.Bc.Size use Each, Under, br, bsize
+from wormlab.Bc.Syntactic use mods
+from wormlab.Bc.Syntax use cmp, nest, right, word
+from wormlab.Bc.TreeSize use tsize
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Lin use cn, given, lin, times-both, times-right, v, ◌⊕◌, ◌⊛◌
+from wormlab.Rc.Size use size
+from wormlab.Rc.Syntax use Spf
+from wormlab.Wc.Syntax use ◌∈◌
+
+-- 副条件 1 つの入れ子を 1 段ほどく計算。a・c は左右の文字の数、p・q は文字の中の括弧の数
+-- A = ac、B = pq として、主部 37 s t ≤ 222 A、番号の組ごとの 4 が 2 · 8 A、再帰が 2 k B
+unfold-once : (k a p c q s t c' X Y : ℕ)
+    → 135 ≤ k
+    → s ≤ 2 * a
+    → t ≤ 3 * c
+    → c' ≤ 2 * c
+    → a + p ≤ X
+    → c + q ≤ Y
+    → 37 * s * t + 2 * (4 * a * c' + k * p * q) ≤ (k + k) * Y * X
+unfold-once k a p c q s t c' X Y hk hs ht hc hX hY =
+    let main : 37 * s * t ≤ 37 * (6 * (a * c)) =
+      le_trans (std.Nat.le_of_eq (std.Nat.mul_assoc 37 s t))
+        (times-right 37 (
+          le_trans (times-both hs ht) (std.Nat.le_of_eq (cross 2 a 3 c)))) in
+    let pairs : 4 * a * c' ≤ 4 * (2 * (a * c)) =
+      le_trans (std.Nat.le_of_eq (std.Nat.mul_assoc 4 a c'))
+        (times-right 4 (
+          le_trans (times-right a hc)
+            (std.Nat.le_of_eq (
+              sym (std.Nat.mul_assoc a 2 c) ∙ ap (λ t. t * c) (std.Nat.mul_comm a 2)
+              ∙ std.Nat.mul_assoc 2 a c)))) in
+    let deep : k * p * q ≤ k * (p * q) = std.Nat.le_of_eq (std.Nat.mul_assoc k p q) in
+    let big : 135 * (a * c) ≤ k * (a * c) = times-both hk (le_refl (a * c)) in
+    let out : k * (a * c) + k * (p * q) ≤ k * (Y * X) =
+      le_trans (std.Nat.le_of_eq (sym (std.Nat.mul-add k (a * c) (p * q))))
+        (times-right k (
+          le_trans (corners a p c q)
+            (le_trans (times-both hX hY) (std.Nat.le_of_eq (std.Nat.mul_comm X Y))))) in
+    let twice : k * (Y * X) + k * (Y * X) ≤ (k + k) * Y * X =
+      std.Nat.le_of_eq (
+        sym (std.Nat.add-mul k k (Y * X)) ∙ sym (std.Nat.mul_assoc (k + k) Y X)) in
+    given main (
+      given pairs (
+        given pairs (
+          given deep (
+            given deep (
+              given big (
+                given big (
+                  given out (
+                    given out (
+                      given twice (
+                        lin
+                          (37 * s * t
+                            ∷ 4 * a * c'
+                            ∷ k * p * q
+                            ∷ a * c
+                            ∷ k * (a * c)
+                            ∷ k * (p * q)
+                            ∷ k * (Y * X)
+                            ∷ [ (k + k) * Y * X ])
+                          (v 0
+                            ⊕ 2 ⊛ (v 1 ⊕ v 2)
+                            ⊕ 37 ⊛ (6 ⊛ v 3)
+                            ⊕ 4 ⊛ (2 ⊛ v 3)
+                            ⊕ 4 ⊛ (2 ⊛ v 3)
+                            ⊕ v 5
+                            ⊕ v 5
+                            ⊕ v 4
+                            ⊕ v 4
+                            ⊕ v 6
+                            ⊕ v 6
+                            ⊕ v 7)
+                          (v 7
+                            ⊕ v 0
+                            ⊕ v 1
+                            ⊕ v 1
+                            ⊕ v 2
+                            ⊕ v 2
+                            ⊕ 135 ⊛ v 3
+                            ⊕ 135 ⊛ v 3
+                            ⊕ (v 4 ⊕ v 5)
+                            ⊕ (v 4 ⊕ v 5)
+                            ⊕ (v 6 ⊕ v 6))
+                          refl))))))))))
+
+-- 深さ h の副条件の係数
+abbrev level : ℕ → ℕ
+level zero = 135
+level (suc h) = level h + level h
+
+level-big : (h : ℕ) → 135 ≤ level h
+level-big zero = le_refl 135
+level-big (suc h) = le_trans (level-big h) (le-add_right (level h) (level h))
+
+level-pow : (h : ℕ) → level h ≡ 135 * 2 ^ h
+level-pow zero = refl
+level-pow (suc h) =
+    ap₂ (λ s t. s + t) (level-pow h) (level-pow h)
+    ∙ sym (std.Nat.mul-add 135 (2 ^ h) (2 ^ h))
+    ∙ ap (λ t. 135 * t) (sym (std.Nat.two-mul (2 ^ h)) ∙ std.Nat.mul_comm 2 (2 ^ h))
+
+-- ------------------------------------------------------------ 木の導出
+
+-- 副条件の導出も含め、現れる式がすべて ‖·‖ ≤ M
+abbrev Pair-under : ℕ → Spf 𝔅 → Spf 𝔅 → Type 0
+Pair-under M φ ψ = (bsize φ ≤ M) × (bsize ψ ≤ M)
+
+abbrev pub All-under : (M : ℕ) {φ ψ : Spf 𝔅} → BC φ ψ → Type 0
+All-under M {φ} {ψ} BC.Id = Pair-under M φ ψ
+All-under M {φ} {ψ} BC.Top = Pair-under M φ ψ
+All-under M {φ} {ψ} BC.∧E1 = Pair-under M φ ψ
+All-under M {φ} {ψ} BC.∧E2 = Pair-under M φ ψ
+All-under M {φ} {ψ} (BC.∧I d e) = Pair-under M φ ψ × (All-under M d × All-under M e)
+All-under M {φ} {ψ} (BC.Cut d e) = Pair-under M φ ψ × (All-under M d × All-under M e)
+All-under M {φ} {ψ} (BC.Mon i d s) = Pair-under M φ ψ × (All-under M d × All-under M s)
+All-under M {φ} {ψ} (BC.Trans i d s) = Pair-under M φ ψ × (All-under M d × All-under M s)
+All-under M {φ} {ψ} (BC.J s) = Pair-under M φ ψ × All-under M s
+
+node : (B w s k : ℕ) → w ≤ B → s ≤ k * B → w + s ≤ suc k * B
+node B w s k p q =
+    subst (λ t. w + s ≤ t) (std.Nat.add_comm B (k * B) ∙ sym (std.Nat.suc-mul k B)) (add-le-add p q)
+
+leaf : (B w : ℕ) → w ≤ B → w ≤ 1 * B
+leaf B w p = subst (λ t. w ≤ t) (sym (std.Nat.one-mul B)) p
+
+two : (B j k s t : ℕ) → s ≤ j * B → t ≤ k * B → s + t ≤ (j + k) * B
+two B j k s t p q = subst (λ u. s + t ≤ u) (sym (std.Nat.add-mul j k B)) (add-le-add p q)
+
+mod _ (M : ℕ) where
+  tsymbols-bound : {φ ψ : Spf 𝔅} (d : BC φ ψ)
+      → All-under M d
+      → tsymbols d ≤ tsize d * (M + M)
+  tsymbols-bound BC.Id f = leaf (M + M) _ (add-le-add f.0 f.1)
+  tsymbols-bound BC.Top f = leaf (M + M) _ (add-le-add f.0 f.1)
+  tsymbols-bound BC.∧E1 f = leaf (M + M) _ (add-le-add f.0 f.1)
+  tsymbols-bound BC.∧E2 f = leaf (M + M) _ (add-le-add f.0 f.1)
+  tsymbols-bound (BC.∧I d e) f =
+      node (M + M) _ _ (tsize d + tsize e) (add-le-add f.0.0 f.0.1)
+        (two (M + M) (tsize d) (tsize e) _ _ (tsymbols-bound d f.1.0) (tsymbols-bound e f.1.1))
+  tsymbols-bound (BC.Cut d e) f =
+      node (M + M) _ _ (tsize d + tsize e) (add-le-add f.0.0 f.0.1)
+        (two (M + M) (tsize d) (tsize e) _ _ (tsymbols-bound d f.1.0) (tsymbols-bound e f.1.1))
+  tsymbols-bound (BC.Mon i d e) f =
+      node (M + M) _ _ (tsize d + tsize e) (add-le-add f.0.0 f.0.1)
+        (two (M + M) (tsize d) (tsize e) _ _ (tsymbols-bound d f.1.0) (tsymbols-bound e f.1.1))
+  tsymbols-bound (BC.Trans i d e) f =
+      node (M + M) _ _ (tsize d + tsize e) (add-le-add f.0.0 f.0.1)
+        (two (M + M) (tsize d) (tsize e) _ _ (tsymbols-bound d f.1.0) (tsymbols-bound e f.1.1))
+  tsymbols-bound (BC.J e) f =
+      node (M + M) _ _ (tsize e) (add-le-add f.0.0 f.0.1) (tsymbols-bound e f.1)
+
+  -- 副条件として、その導出を持つ
+  abbrev Derived : Theory
+  Derived σ = (s : TBC σ) × All-under M s
+
+  abbrev by-size : Weight Derived
+  by-size σ s = tsize s.0
+
+  record Tree (n : ℕ) (φ ψ : Spf 𝔅) : Type 0 where
+    der : BC φ ψ
+    steps : tsize der ≤ n
+    under : All-under M der
+
+  plug : {φ ψ : Spf 𝔅} (d : Main Derived φ ψ)
+      → Each (Under M) d
+      → (e : BC φ ψ) × (tsize e ≡ tally by-size d) × All-under M e
+  plug Main.Id f = (BC.Id, refl, f)
+  plug Main.Top f = (BC.Top, refl, f)
+  plug Main.∧E1 f = (BC.∧E1, refl, f)
+  plug Main.∧E2 f = (BC.∧E2, refl, f)
+  plug (Main.∧I d e) f =
+      let p = plug d f.1.0 in
+      let q = plug e f.1.1 in
+      (BC.∧I p.0 q.0, ap₂ (λ s t. suc (s + t)) p.1 q.1, (f.0, (p.2, q.2)))
+  plug (Main.Cut d e) f =
+      let p = plug d f.1.0 in
+      let q = plug e f.1.1 in
+      (BC.Cut p.0 q.0, ap₂ (λ s t. suc (s + t)) p.1 q.1, (f.0, (p.2, q.2)))
+  plug (Main.Mon i d s) f =
+      let p = plug d f.1 in
+      (BC.Mon i p.0 s.0, ap (λ t. suc (t + tsize s.0)) p.1, (f.0, (p.2, s.1)))
+  plug (Main.Trans i d s) f =
+      let p = plug d f.1 in
+      (BC.Trans i p.0 s.0, ap (λ t. suc (t + tsize s.0)) p.1, (f.0, (p.2, s.1)))
+  plug (Main.J s) f = (BC.J s.0, refl, (f, s.1))
+
+  same-side : (k : 𝔅) → bsize (word k) ≤ M → (s : Derived (cmp k k false)) × (by-size (cmp k k false) s ≤ 1)
+  same-side k p = ((BC.Id, (p, p)), le_refl 1)
+
+  -- 主部を 1 段導き、副条件は IH で導く
+  tree-step : (K : ℕ) (φ ψ : Spf 𝔅)
+      → bsize φ + 2 * bsize ψ + 1 ≤ M
+      → ((k l : 𝔅) (i : Bool) → k ∈ mods φ → l ∈ mods ψ → br k + 2 * br l + 6 ≤ M
+          → TBC (cmp k l i) → Tree (4 + K * br l * br k) (word k) (word (right l i)))
+      → BC φ ψ
+      → Tree (37 * size φ * size ψ + 2 * (4 * cnt φ * cnt ψ + K * brs φ * brs ψ)) φ ψ
+  tree-step K φ ψ r ih d =
+      let P : 𝔅 → 𝔅 → ℕ = λ k l. 4 + K * br l * br k in
+      let room : (k l : 𝔅) → k ∈ mods φ → l ∈ mods ψ → br k + 2 * br l + 6 ≤ M =
+        λ k l m n. le_trans (width-mods φ ψ k l m n) r in
+      let sides : Sides Derived by-size φ ψ P P = record {
+        same = λ k m.
+          same-side k
+            (le_trans (std.Nat.le_of_eq (bsize-word k))
+              (le_trans (std.Nat.le_step (le_refl (suc (br k)))) (le_trans (width-one φ ψ k m) r)));
+        mon = λ k l m n e. let t = ih k l e.0 m n (room k l m n) e.1 in (e.0, (t.der, t.under), t.steps);
+        jj = λ k l m n e. let t = ih k l true m n (room k l m n) e in ((t.der, t.under), t.steps);
+      } in
+      let s = short φ ψ sides M r d in
+      let p = plug s.tree s.fits in
+      let sum : msum (λ l. msum (λ k. P k l) φ) ψ ≤ 4 * cnt φ * cnt ψ + K * brs φ * brs ψ =
+        msum-pairs 4 K φ ψ in
+      record {
+        der = p.0;
+        steps =
+          le_trans (std.Nat.le_of_eq p.1) (
+            le_trans s.count (
+              add-le-add (le_refl (37 * size φ * size ψ)) (
+                le_trans
+                  (msum-add (λ l. msum (λ k. P k l) φ) (λ l. msum (λ k. P k l) φ) ψ)
+                  (given sum (
+                    given sum (
+                      lin
+                        (msum (λ l. msum (λ k. P k l) φ) ψ
+                          ∷ [ 4 * cnt φ * cnt ψ + K * brs φ * brs ψ ])
+                        (v 0 ⊕ v 0 ⊕ v 1 ⊕ v 1) (2 ⊛ v 1 ⊕ v 0 ⊕ v 0) refl))))));
+        under = p.2;
+      }
+
+  lift : {m n : ℕ} {φ ψ : Spf 𝔅} → m ≤ n → Tree m φ ψ → Tree n φ ψ
+  lift p t = record { der = t.der; steps = le_trans t.steps p; under = t.under }
+
+  -- 語の比較。深さ h についての再帰
+  words : (h : ℕ) (x y : 𝔅) (i : Bool)
+      → (nest x ≤ h) ⊎ (nest y ≤ h)
+      → br x + 2 * br y + 6 ≤ M
+      → TBC (cmp x y i)
+      → Tree (4 + level h * br y * br x) (word x) (word (right y i))
+  words h x 𝔅.⊤ false n r d =
+      let p : bsize (word x) ≤ M =
+        le_trans (std.Nat.le_of_eq (bsize-word x))
+          (le_trans (lin [ br x ] (v 0 ⊕ cn 1) (v 0 ⊕ 2 ⊛ cn 0 ⊕ cn 6) refl) r) in
+      record {
+        der = BC.Top;
+        steps = le_trans (lin [] (cn 1) (cn 4) refl) (le-add_right 4 (level h * zero * br x));
+        under = (p, le_trans (lin [ br x ] (cn 1) (v 0 ⊕ 2 ⊛ cn 0 ⊕ cn 6) refl) r);
+      }
+  words h 𝔅.⊤ 𝔅.⊤ true n r d = absurd (no-top 𝔅.⊤ 𝔅.⊤ d)
+  words h (𝔅.⟨◌⟩◌ y x) 𝔅.⊤ true n r d =
+      let env : List ℕ = [ br y, br x ] in
+      let all = (v 0 ⊕ v 1 ⊕ cn 1) ⊕ 2 ⊛ cn 0 ⊕ cn 6 in
+      let one : 1 ≤ M = le_trans (lin env (cn 1) all refl) r in
+      let py : bsize (word y) ≤ M =
+        le_trans (std.Nat.le_of_eq (bsize-word y)) (le_trans (lin env (v 0 ⊕ cn 1) all refl) r) in
+      let px : bsize (word x) ≤ M =
+        le_trans (std.Nat.le_of_eq (bsize-word x)) (le_trans (lin env (v 1 ⊕ cn 1) all refl) r) in
+      let pw : bsize (word (𝔅.⟨◌⟩◌ y x)) ≤ M =
+        le_trans (std.Nat.le_of_eq (bsize-word (𝔅.⟨◌⟩◌ y x)))
+          (le_trans (lin env (v 0 ⊕ v 1 ⊕ cn 2) all refl) r) in
+      record {
+        der = BC.Mon false BC.Top BC.Top;
+        steps =
+          le_trans (lin [] (cn 3) (cn 4) refl)
+            (le-add_right 4 (level h * zero * br (𝔅.⟨◌⟩◌ y x)));
+        under = ((pw, le_trans (lin env (cn 2) all refl) r), ((px, one), (py, one)));
+      }
+  words h 𝔅.⊤ (𝔅.⟨◌⟩◌ z c) i n r d = absurd (none i d)
+    where
+      none : (i : Bool) → TBC (cmp 𝔅.⊤ (𝔅.⟨◌⟩◌ z c) i) → ⊥
+      none false = no-top z c
+      none true = no-top 𝔅.⊤ (𝔅.⟨◌⟩◌ z c)
+  words zero (𝔅.⟨◌⟩◌ y x) (𝔅.⟨◌⟩◌ z c) i n r d = absurd (elim n [
+    | inl p ↦ not-suc-le-zero (le_trans (max-left (suc (nest y)) (nest x)) p)
+    | inr p ↦ not-suc-le-zero (le_trans (max-left (suc (nest z)) (nest c)) p)
+  ])
+  words (suc h) (𝔅.⟨◌⟩◌ y x) (𝔅.⟨◌⟩◌ z c) i n r d =
+      let a : 𝔅 = 𝔅.⟨◌⟩◌ y x in
+      let b : 𝔅 = 𝔅.⟨◌⟩◌ z c in
+      let sub : (k l : 𝔅) → k ∈ mods (word a) → l ∈ mods (word (right b i))
+          → (nest k ≤ h) ⊎ (nest l ≤ h) =
+        λ k l m m'. elim n [
+          | inl p ↦ inl (le_of_suc-le-suc (le_trans (nest-word k a m) p))
+          | inr p ↦ inr (le_of_suc-le-suc (le_trans (nest-right l z c i m') p))
+        ] in
+      let t =
+        tree-step (level h) (word a) (word (right b i)) (le_trans (width-word a b i) r)
+          (λ k l j m m' r' e. words h k l j (sub k l m m') r' e) d in
+      lift
+        (le_trans
+          (unfold-once (level h) (cnt (word a)) (brs (word a)) (cnt (word b))
+            (brs (word (right b i))) (size (word a)) (size (word (right b i)))
+            (cnt (word (right b i))) (br a) (br b) (level-big h) (size-left y x)
+            (size-right z c i) (cnt-right z c i) (std.Nat.le_of_eq (word-size a)) (brs-right b i))
+          (le-add_left (level (suc h) * br b * br a) 4))
+        t
+
+abbrev pub Nesting : ℕ → Spf 𝔅 → Type 0
+Nesting d φ = (k : 𝔅) → k ∈ mods φ → nest k ≤ d
+
+-- 計算量のノートの Thm 6.14(ii)。φ の番号がどれも深さ d 以下か、ψ の番号がどれも深さ d 以下ならよい
+pub tree : (d : ℕ) (φ ψ : Spf 𝔅)
+    → Nesting d φ ⊎ Nesting d ψ
+    → BC φ ψ
+    → (π : BC φ ψ) × (tsize π ≤ 270 * 2 ^ d * bsize φ * bsize ψ)
+      × (tsymbols π ≤ (270 * 2 ^ d * bsize φ * bsize ψ) * (4 * (bsize φ + bsize ψ)))
+tree d φ ψ n e =
+    let M : ℕ = width φ ψ in
+    let deep : (k l : 𝔅) → k ∈ mods φ → l ∈ mods ψ → (nest k ≤ d) ⊎ (nest l ≤ d) =
+      λ k l m m'. elim n [
+        | inl p ↦ inl (p k m)
+        | inr p ↦ inr (p l m')
+      ] in
+    let t =
+      tree-step M (level d) φ ψ (le_refl M)
+        (λ k l i m m' r s. words M d k l i (deep k l m m') r s) e in
+    let count : tsize t.der ≤ 270 * 2 ^ d * bsize φ * bsize ψ =
+      le_trans t.steps (
+        le_trans
+          (add-le-add (le_refl (37 * size φ * size ψ))
+            (times-right 2
+              (add-le-add
+                (times-both (times-right 4 (cnt-size φ)) (le_refl (cnt ψ)))
+                (le_refl (level d * brs φ * brs ψ)))))
+          (le_trans
+            (unfold-once (level d) (size φ) (brs φ) (size ψ) (brs ψ) (size φ) (size ψ) (cnt ψ)
+              (bsize φ) (bsize ψ) (level-big d) (lin [ size φ ] (v 0) (2 ⊛ v 0) refl)
+              (lin [ size ψ ] (v 0) (3 ⊛ v 0) refl)
+              (le_trans (cnt-size ψ) (lin [ size ψ ] (v 0) (2 ⊛ v 0) refl))
+              (std.Nat.le_of_eq (parts φ)) (std.Nat.le_of_eq (parts ψ)))
+            (std.Nat.le_of_eq (
+              std.Nat.mul_right_comm (level d + level d) (bsize ψ) (bsize φ)
+              ∙ ap (λ s. s * bsize φ * bsize ψ)
+                (ap₂ (λ s t. s + t) (level-pow d) (level-pow d)
+                  ∙ sym (std.Nat.add-mul 135 135 (2 ^ d))))))) in
+    (t.der, count,
+      le_trans (tsymbols-bound M t.der t.under) (times-both count (width-le φ ψ)))

@@ -1,17 +1,11 @@
--- BC の導出の大きさ(仕様)。計算量のノートの定理 D (iii)。
--- BC の副条件は導出の前提なので、同じ副条件の導出を何度も使うかどうかで大きさが変わる。ここでは共有する:
---   Shared l:比較のシーケントの列 l の導出の表。各行は主部の導出で、その副条件は表の前の行(列では後ろ)にある
---   Shared l と、副条件が l に入る主部 Main (Listed l) φ ψ の組が、φ ⊢ ψ の(木とは限らない)導出
+-- BC の導出の主部の大きさ(仕様)。計算量のノートの Def 6.2。
 -- 歩数は節の数、記号の数はシーケントの記号の数の合計で、番号の括弧の対も 1 個ずつ数える。
-from std.List use List, [], ◌∷◌
-from std.Nat use
-    add-le-add, add_comm, suc, suc-mul, zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌≤◌
+-- 副条件の導出の大きさは、共有する導出では Bc.Dag、木の導出では Bc.TreeSize・Bc.Dag の tsymbols で数える。
+from std.Nat use add-le-add, add_comm, suc, suc-mul, zero, ℕ, ◌*◌, ◌+◌, ◌≤◌
 from std.Path use subst, sym, ◌∙◌
-from wormlab.Bc.Derivation use BC, Main, TBC, Theory, from-main
-from wormlab.Bc.Syntax use Cmp, right, word
+from wormlab.Bc.Derivation use Main, Theory
 from wormlab.Bwc.Syntax use 𝔅
 from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
-from wormlab.Wc.Syntax use here, there, ◌∈◌
 
 -- 括弧の対の数
 abbrev pub br : 𝔅 → ℕ
@@ -47,44 +41,6 @@ symbols {φ} {ψ} (Main.Cut d e) = (bsize φ + bsize ψ) + (symbols d + symbols 
 symbols {φ} {ψ} (Main.Mon i d s) = (bsize φ + bsize ψ) + symbols d
 symbols {φ} {ψ} (Main.Trans i d s) = (bsize φ + bsize ψ) + symbols d
 symbols {φ} {ψ} (Main.J s) = bsize φ + bsize ψ
-
--- 副条件が列 l にある
-abbrev pub Listed : List Cmp → Theory
-Listed l σ = σ ∈ l
-
-pub data Shared : List Cmp → Type 0 where
-  none : Shared []
-  row : {l : List Cmp} (σ : Cmp) → Main (Listed l) (word σ.src) (word (right σ.tgt σ.strict))
-      → Shared l → Shared (σ ∷ l)
-
-abbrev pub all-steps : {l : List Cmp} → Shared l → ℕ
-all-steps none = zero
-all-steps (row σ d t) = steps d + all-steps t
-
-abbrev pub all-symbols : {l : List Cmp} → Shared l → ℕ
-all-symbols none = zero
-all-symbols (row σ d t) = symbols d + all-symbols t
-
--- 表と主部から、ふつうの BC の導出ができる(共有は大きさのためだけ)
-mod _ {T T' : Theory} (h : (σ : Cmp) → T σ → T' σ) where
-  pub weaken : {φ ψ : Spf 𝔅} → Main T φ ψ → Main T' φ ψ
-  weaken Main.Id = Main.Id
-  weaken Main.Top = Main.Top
-  weaken Main.∧E1 = Main.∧E1
-  weaken Main.∧E2 = Main.∧E2
-  weaken (Main.∧I d e) = Main.∧I (weaken d) (weaken e)
-  weaken (Main.Cut d e) = Main.Cut (weaken d) (weaken e)
-  weaken (Main.Mon i d s) = Main.Mon i (weaken d) (h _ s)
-  weaken (Main.Trans i d s) = Main.Trans i (weaken d) (h _ s)
-  weaken (Main.J s) = Main.J (h _ s)
-
-pub unshare : {l : List Cmp} → Shared l → (σ : Cmp) → σ ∈ l → TBC σ
-unshare none ρ m = elim m [ ]
-unshare (row σ d t) _ here = from-main (weaken (unshare t) d)
-unshare (row σ d t) ρ (there m) = unshare t ρ m
-
-pub shared-sound : {l : List Cmp} {φ ψ : Spf 𝔅} → Shared l → Main (Listed l) φ ψ → BC φ ψ
-shared-sound t d = from-main (weaken (unshare t) d)
 
 -- ---------------------------------------------------------------- 式の大きさの上限と記号の数
 
@@ -130,12 +86,3 @@ mod _ (B : ℕ) where
   symbols-bound (Main.Mon i d s) f = node (B + B) _ _ (steps d) (add-le-add f.0.0 f.0.1) (symbols-bound d f.1)
   symbols-bound (Main.Trans i d s) f = node (B + B) _ _ (steps d) (add-le-add f.0.0 f.0.1) (symbols-bound d f.1)
   symbols-bound {φ = φ} {ψ = ψ} (Main.J s) f = leaf φ ψ f
-
-  abbrev pub Each-row : {l : List Cmp} → Shared l → Type 0
-  Each-row none = Unit {0}
-  Each-row (row σ d t) = Each Under d × Each-row t
-
-  pub all-symbols-bound : {l : List Cmp} (t : Shared l) → Each-row t → all-symbols t ≤ all-steps t * (B + B)
-  all-symbols-bound none f = zero-le
-  all-symbols-bound (row σ d t) f =
-      two (B + B) (steps d) (all-steps t) _ _ (symbols-bound d f.0) (all-symbols-bound t f.1)

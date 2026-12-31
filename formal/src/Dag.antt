@@ -1,0 +1,201 @@
+-- 共有を許す導出(証明複雑性の「列としての導出」)。計算量のノートの Def 2.4。
+-- 導出はシーケントの列で、どの行も公理か、前の行(列では後ろ)から規則 1 つで出る。同じ行を何度使ってもよい。
+--   R l φ ψ   :φ ⊢ ψ が公理か、l にある行を前提にした規則の結論(体系ごとに Rc.Dag・Wc.Dag・Bc.Dag で定める)
+--   Proof R l :列 l は導出
+--   len l     :歩数。total w l:大きさ(w は式の大きさ)
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Nat use
+    add-le-add, le-add_left, le-add_right, le_refl, le_trans, suc, zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Lin use lin, v, ◌⊕◌
+from wormlab.Wc.Basic use in-left
+from wormlab.Wc.Size use len
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+pub data Proof {X : Type 0} (R : List (X × X) → X → X → Type 0) : List (X × X) → Type 0 where
+  none : Proof R []
+  step : {l : List (X × X)} {φ ψ : X} → R l φ ψ → Proof R l → Proof R ((φ, ψ) ∷ l)
+
+abbrev pub total : {X : Type 0} → (X → ℕ) → List (X × X) → ℕ
+total w [] = zero
+total w (s ∷ l) = (w s.0 + w s.1) + total w l
+
+abbrev pub Sublist : {X : Type 0} → List X → List X → Type 0
+Sublist {X} l l' = (x : X) → x ∈ l → x ∈ l'
+
+-- 2 つの導出を並べる。規則は前提の列について単調
+mod _ {X : Type 0} {R : List (X × X) → X → X → Type 0}
+    (mono : (l l' : List (X × X)) → Sublist l l' → (φ ψ : X) → R l φ ψ → R l' φ ψ) where
+  pub append : {l l' : List (X × X)} → Proof R l → Proof R l' → Proof R (l ++ l')
+  append none q = q
+  append {l' = l'} (step {l} {φ} {ψ} r p) q =
+      step (mono l (l ++ l') (λ x m. in-left l' m) φ ψ r) (append p q)
+
+pub len-append : {X : Type 0} (l l' : List X) → len (l ++ l') ≡ len l + len l'
+len-append [] l' = sym (std.Nat.zero-add (len l'))
+len-append (x ∷ l) l' = ap suc (len-append l l') ∙ sym (std.Nat.suc-add (len l) (len l'))
+
+pub total-append : {X : Type 0} (w : X → ℕ) (l l' : List (X × X))
+    → total w (l ++ l') ≡ total w l + total w l'
+total-append w [] l' = sym (std.Nat.zero-add (total w l'))
+total-append w (s ∷ l) l' =
+    ap (λ t. (w s.0 + w s.1) + t) (total-append w l l')
+    ∙ sym (std.Nat.add_assoc (w s.0 + w s.1) (total w l) (total w l'))
+
+-- ------------------------------------------------------------ 違う行を数える
+-- code : X → ℕ があり、どの j = 1, …, k にも code が j の右辺をもつ行があれば、行は k 本以上、code の和は 1 + … + k 以上
+
+abbrev pub eqn : ℕ → ℕ → Bool
+eqn zero zero = true
+eqn zero (suc n) = false
+eqn (suc m) zero = false
+eqn (suc m) (suc n) = eqn m n
+
+eqn-refl : (n : ℕ) → eqn n n ≡ true
+eqn-refl zero = refl
+eqn-refl (suc n) = eqn-refl n
+
+eqn-true : (m n : ℕ) → eqn m n ≡ true → m ≡ n
+eqn-true zero zero e = refl
+eqn-true zero (suc n) e = absurd (std.Bool.false≢true e)
+eqn-true (suc m) zero e = absurd (std.Bool.false≢true e)
+eqn-true (suc m) (suc n) e = ap suc (eqn-true m n e)
+
+abbrev when : Bool → ℕ → ℕ
+when true n = n
+when false n = zero
+
+-- f 1 + … + f k
+abbrev pub sum : (ℕ → ℕ) → ℕ → ℕ
+sum f zero = zero
+sum f (suc k) = sum f k + f (suc k)
+
+mod _ (f : ℕ → ℕ) where
+  -- n が 1, …, k のどれかなら f n、そうでなければ 0
+  abbrev pick : ℕ → ℕ → ℕ
+  pick zero n = zero
+  pick (suc k) n = pick k n + when (eqn n (suc k)) (f n)
+
+  pick-high : (k n : ℕ) → suc k ≤ n → pick k n ≡ zero
+  pick-high zero n h = refl
+  pick-high (suc k) n h =
+      std.Path.ap₂ (λ s t. s + t) (pick-high k n (std.Nat.le_of_suc-le h))
+        (ap (λ b. when b (f n)) (off (eqn n (suc k)) refl))
+    where
+      off : (b : Bool) → eqn n (suc k) ≡ b → eqn n (suc k) ≡ false
+      off false e = e
+      off true e =
+          absurd (
+            wormlab.Order.nat-irrefl (suc k)
+              (subst (λ t. suc (suc k) ≤ t) (eqn-true n (suc k) e) h))
+
+  pick-le : (k n : ℕ) → pick k n ≤ f n
+  pick-le zero n = zero-le
+  pick-le (suc k) n = go (pick-le k n) (eqn n (suc k)) refl
+    where
+      go : pick k n ≤ f n → (b : Bool) → eqn n (suc k) ≡ b → pick k n + when b (f n) ≤ f n
+      go h false e = h
+      go h true e =
+          subst (λ t. t + f n ≤ f n)
+            (sym (pick-high k n (std.Nat.le_of_eq (sym (eqn-true n (suc k) e)))))
+            (std.Nat.le_of_eq (std.Nat.zero-add (f n)))
+
+  mod _ {X : Type 0} (code : X → ℕ) where
+    abbrev row : ℕ → List (X × X) → ℕ
+    row k [] = zero
+    row k (s ∷ l) = pick k (code s.1) + row k l
+
+    abbrev at : ℕ → List (X × X) → ℕ
+    at j [] = zero
+    at j (s ∷ l) = when (eqn (code s.1) j) (f (code s.1)) + at j l
+
+    split : (k : ℕ) (l : List (X × X)) → row k l + at (suc k) l ≤ row (suc k) l
+    split k [] = zero-le
+    split k (s ∷ l) =
+        wormlab.Lin.given (split k l) (
+          lin
+            (pick k (code s.1)
+              ∷ row k l
+              ∷ when (eqn (code s.1) (suc k)) (f (code s.1))
+              ∷ at (suc k) l
+              ∷ [ row (suc k) l ])
+            ((((v 0 ⊕ v 1) ⊕ (v 2 ⊕ v 3))) ⊕ v 4) (((v 0 ⊕ v 2) ⊕ v 4) ⊕ (v 1 ⊕ v 3)) refl)
+
+    hit : (j : ℕ) (φ ψ : X) (l : List (X × X)) → (φ, ψ) ∈ l → code ψ ≡ j → f j ≤ at j l
+    hit j φ ψ [] m e = elim m [ ]
+    hit j φ ψ (_ ∷ l) here e =
+        le_trans
+          (std.Nat.le_of_eq (
+            ap f (sym e)
+            ∙ ap (λ b. when b (f (code ψ)))
+              (sym (subst (λ t. eqn (code ψ) t ≡ true) e (eqn-refl (code ψ))))))
+          (le-add_right (when (eqn (code ψ) j) (f (code ψ))) (at j l))
+    hit j φ ψ (s ∷ l) (there m) e =
+        le_trans (hit j φ ψ l m e) (le-add_left (at j l) (when (eqn (code s.1) j) (f (code s.1))))
+
+    rows : (k : ℕ) (l : List (X × X))
+        → ((j : ℕ) → 1 ≤ j → j ≤ k → (φ : X) × (ψ : X) × (φ, ψ) ∈ l × (code ψ ≡ j))
+        → sum f k ≤ row k l
+    rows zero l h = zero-le
+    rows (suc k) l h =
+        let p = h (suc k) (std.Nat.suc-le-suc zero-le) (le_refl (suc k)) in
+        le_trans
+          (add-le-add (rows k l λ j a b. h j a (std.Nat.le_step b))
+            (hit (suc k) p.0 p.1 l p.2 p.3))
+          (split k l)
+
+    abbrev all : List (X × X) → ℕ
+    all [] = zero
+    all (s ∷ l) = f (code s.1) + all l
+
+    row-all : (k : ℕ) (l : List (X × X)) → row k l ≤ all l
+    row-all k [] = zero-le
+    row-all k (s ∷ l) = add-le-add (pick-le k (code s.1)) (row-all k l)
+
+    pub distinct : (k : ℕ) (l : List (X × X))
+        → ((j : ℕ) → 1 ≤ j → j ≤ k → (φ : X) × (ψ : X) × (φ, ψ) ∈ l × (code ψ ≡ j))
+        → sum f k ≤ all l
+    distinct k l h = le_trans (rows k l h) (row-all k l)
+
+sum-one : (k : ℕ) → sum (λ n. 1) k ≡ k
+sum-one zero = refl
+sum-one (suc k) = ap suc (sum-one k)
+
+pub square : (k : ℕ) → suc k * suc k ≡ suc (k * k + (k + k))
+square k = std.Nat.suc-mul k (suc k) ∙ ap suc (std.Nat.add_assoc (k * k) k k)
+
+-- k² ≤ 2(1 + … + k)
+sum-square : (k : ℕ) → k * k ≤ sum (λ n. n) k + sum (λ n. n) k
+sum-square zero = zero-le
+sum-square (suc k) =
+    wormlab.Lin.given (sum-square k) (
+      subst (λ t. t + (s + s) ≤ ((s + suc k) + (s + suc k)) + k * k) (sym (square k))
+        (lin (k * k ∷ k ∷ [ s ]) (((v 0 ⊕ (v 1 ⊕ v 1)) ⊕ wormlab.Lin.cn 1) ⊕ (v 2 ⊕ v 2))
+          (((v 2 ⊕ (v 1 ⊕ wormlab.Lin.cn 1)) ⊕ (v 2 ⊕ (v 1 ⊕ wormlab.Lin.cn 1))) ⊕ v 0) refl))
+  where
+    s : ℕ
+    s = sum (λ n. n) k
+
+all-len : {X : Type 0} (code : X → ℕ) (l : List (X × X)) → all (λ n. 1) code l ≡ len l
+all-len code [] = refl
+all-len code (s ∷ l) = std.Nat.add_comm 1 (all (λ n. 1) code l) ∙ ap suc (all-len code l)
+
+all-total : {X : Type 0} (w code : X → ℕ)
+    → ((x : X) → code x ≤ w x)
+    → (l : List (X × X)) → all (λ n. n) code l ≤ total w l
+all-total w code h [] = zero-le
+all-total w code h (s ∷ l) =
+    add-le-add (le_trans (h s.1) (le-add_left (w s.1) (w s.0))) (all-total w code h l)
+
+-- まとめ:code が大きさ以下なら、k 本以上、大きさは k²/2 以上
+pub many : {X : Type 0} (w code : X → ℕ)
+    → ((x : X) → code x ≤ w x)
+    → (k : ℕ) (l : List (X × X))
+    → ((j : ℕ) → 1 ≤ j → j ≤ k → (φ : X) × (ψ : X) × (φ, ψ) ∈ l × (code ψ ≡ j))
+    → (k ≤ len l) × (k * k ≤ total w l + total w l)
+many w code b k l h =
+    (subst (λ t. t ≤ len l) (sum-one k)
+        (subst (λ t. sum (λ n. 1) k ≤ t) (all-len code l) (distinct (λ n. 1) code k l h)),
+      let p = le_trans (distinct (λ n. n) code k l h) (all-total w code b l) in
+      le_trans (sum-square k) (add-le-add p p))
