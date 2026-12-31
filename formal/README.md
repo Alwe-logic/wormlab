@@ -11,7 +11,7 @@ wormlab の答えに証拠（導出か反例モデル）を付けて、[AnTT](ht
 | `Rc.Complete.decide` | どの a, b でも、a ⊢ b の導出か有限の反例モデルが得られる | [Bek14, Cor 4.8] |
 | `Rc.Complete.complete-finite` | 有限フレームについての完全性 | 同上 |
 | `Rc.Irrefl.irreflexive` | worm a について a ⊬ ⟨n⟩a | [FD, Lemma 3.8] |
-| `Rc.Bound.short-proof`・`cubic-steps` | φ ⊢ ψ が成り立てば、n = \|φ\| + \|ψ\| として 56n³ 歩以下の木の RC 導出がある。現れる式の大きさは 2n 以下、記号の数は 224n⁴ 以下 | 計算量のノートの定理 B（導出の大きさ）。ノートの上界 O(n⁵) 歩・O(n⁸) 記号より小さい |
+| `Rc.Bound.short-proof`・`cubic-symbols` | φ ⊢ ψ が成り立てば、36\|φ\|\|ψ\| 歩以下の木の RC 導出がある。現れる式の大きさは \|φ\| + 2\|ψ\| + 1 以下、記号の数は 144\|φ\|\|ψ\|(\|φ\| + \|ψ\|) 以下 | 計算量のノートの定理 B（導出の大きさ） |
 | `Rc.Horn.program-correct`・`program-size`・`two-premises` | φ ⊢ ψ は、命題 Horn 節の列の最小モデルに (根, ψ) が入ることと同じ。節は 3\|φ\|\|ψ\| 個以下、前提はどれも 2 個以下 | 計算量のノートの定理 A（節の列を作る時間と、最小モデルを線形時間で計算できることは形式化していない） |
 | `Rc.PathClosure.closure-explicit`・`closure-decides` | φ の標準木の閉包（辺・推移性・単調性・J の最小の関係）の明示式。φ ⊢ ψ ⟺ 閉包の根で ψ が真 | 計算量のノートの Prop 3.8・Fact 2.1 |
 | `Rc.Hitting.hitting` | 様相が最小の 1 つだけのシーケントで、「どの A_i も、ある B_j と交わらない」を表せる | 計算量のノートの Prop 3.7 の中の同値（予想と計算時間は形式化していない） |
@@ -42,7 +42,7 @@ BC の意味論の論文（claude/bc-semantics-paper.tex）。仮定をすべて
 | `Bc.Final.closure-model`・`closure-BC` | 閉包モデル M_T(φ) は、任意の式 φ について T-フレームでの妥当性を決める。T = T_BC なら BC の導出可能性 | Prop 5.2（語の連言の場合を含む） |
 | `Bc.Final.appendix-A` | RC_Λ の導出を BC の導出に直接書き換える。副条件は ⊤ と φ, ψ の番号の比較だけ | 付録 A |
 | `Bc.Final.decidable` | BC の決定可能性 | §5 |
-| `Bc.Shared.shared-proof` | BC で φ ⊢ ψ が成り立てば、n = \|φ\| + \|ψ\| として、副条件の導出を共有する 12862n³ 歩・514480n⁵ 記号以下の導出がある | 計算量のノートの定理 D (iii) |
+| `Bc.Shared.shared-proof` | BC で φ ⊢ ψ が成り立てば、n = \|φ\| + \|ψ\|（番号の括弧も数える）として、副条件の導出を共有する 1596n² 歩・63840n⁴ 記号以下の導出がある | 計算量のノートの定理 D (iii)（歩数。記号の数は、ノートの上界 O(n³) より弱い） |
 | `Bc.TreeSize.normal-exists`・`Bc.TreeLower.normal-tree-lower` | 導出できるシーケントには正規形の導出（副条件は結論に出る語と ⊤ の比較だけ）があるが、X_d ⊢ ()Y_d の正規形の導出を木に書くと、どれも 2^{d+1} − 1 節以上 | bc-tree-size.md §2 |
 | `Bc.TreeUpper.tree-upper` | 同じシーケントに、結論に出ない語を副条件に使う 3(d + 1)³ 節以下の木の導出がある | bc-tree-size.md §3 |
 | `Bc.Compare.compare-correct` | 括弧語の構文的な比較の手続きは正しい | bracket.rs の `cmp_syntactic` |
@@ -135,7 +135,7 @@ Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Fi
 - `src/Bc/Size.antt`：BC の導出の歩数・記号の数と、副条件の導出を共有する導出 `Shared`（`Bc.Shared` の文に出てくる）
 - `src/Bc/TreeSize.antt`：BC の導出を木として数えた大きさ `tsize`、正規形 `Normal`
 - `src/Wc/Heads.antt`・`src/Wc/Bnf.antt`・`src/Wc/Rel.antt`・`src/Wc/Rank.antt`・`src/Wc/Minima.antt`・`src/Bc/Compare.antt`・`src/Bc/Rank.antt` の「手続き」の節：比較・正規形・順位付けの手続き
-- `src/Wc/Size.antt`：導出の歩数 `steps`・記号の数 `symbols`・長さの上限 `Fit`（`Wc.Bound` の文に出てくる）
+- `src/Wc/Size.antt`：導出の歩数 `steps`・記号の数 `symbols`・長さの上限 `Fit`（`Wc.Bound`・`Wc.Quadratic` の文に出てくる）
 - `src/Bi/Approx.antt`・`src/Bi/Linear.antt`：W_BI の式 `WB`、順序 `≺`・`≈`、極限形 `Lim`、近似列 `app`、整礎性の仮定 `WF`
 - `src/Bi/Stop.antt`：小さい式へ下りる操作 `Step`、停止性 `Stops`、⟨2⟩_{n+2}⊤ を表す `tower`
 - `src/Order.antt`：順序の仮定 `IsLinear`
@@ -157,7 +157,7 @@ AnTT は commit 3237c1496bb7566637d2bacf51c67d8c984d4e56 で確認した（研�
 
 ## 言えること・言えないこと
 - 言える：検査を通った証拠について、その a ⊢ b（または ¬ (a ⊢ b)）が仕様の体系で成り立つ。公理は使っていない。
-- `Rc.Bound`・`Wc.Bound`・`Bc.Shared` は導出の大きさ、`Rc.Horn` は節の数についての定理で、判定や証明器の実行時間（O(n log n) など）は形式化していない。wormlab の `prove` が出す導出が同じ上界に収まることは、テスト `proofs_stay_within_the_verified_bound` で確かめている。
+- `Rc.Bound`・`Wc.Bound`・`Wc.Quadratic`・`Bc.Shared` は導出の大きさ、`Rc.Horn` は節の数についての定理で、判定や証明器の実行時間（O(n log n) など）は形式化していない。wormlab の `prove` が出す WC の導出が `Wc.Bound` の上界に収まることは、テスト `proofs_stay_within_the_verified_bound` で確かめている。
 - 言えない：wormlab の Rust のコードがすべての入力で正しいこと。モダリティが順序数の式は、番号を順位に直して検査している。導出は `transfer` で元の番号に移るが、反例を順序数の番号に移すには `Rc.Transport.transport` が使えるが、書き出しはまだ対応していない。BC の否定の証明書は順位の証拠を含むので、この穴はない。
 
 ## 参考
