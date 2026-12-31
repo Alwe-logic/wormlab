@@ -1,0 +1,185 @@
+-- 木の書き換え(Rc.Rewriting)の道具。計算量のノートの Thm 8.3 の上界(Rc.RewriteUpper)で使う。
+--   Emb L K   :K の子を、順序を問わず、L の違う子に(深い所も含めて)埋め込める。余分な子や変数があってもよい
+--   simulate  :K での様相の歩は、K を埋め込む L でも同じ歩数でできる
+--   Pick に沿って、1 つの子の中の歩や、残りの子の歩を、列全体の歩に直す(run-in・run-rest)
+from std.List use List
+from std.Nat use suc, zero, ℕ, ◌+◌
+from std.Path use ap, refl, subst, sym, ◌≡◌
+from wormlab.Rc.Rewriting use Exch, KStep, Kids, Phase, Pick, Repl, app, kid, modal, none
+from wormlab.Wc.Syntax use ◌∈◌
+
+-- 子の列での n 歩
+pub data KRun {Λ : Type 0} (lt : Λ → Λ → Type 0) (κ : Phase) : ℕ → Kids Λ → Kids Λ → Type 0 where
+  stop : {L : Kids Λ} → KRun lt κ zero L L
+  step : {n : ℕ} {L M N : Kids Λ} → KStep lt κ L M → KRun lt κ n M N → KRun lt κ (suc n) L N
+
+abbrev pub Sub : List ℕ → List ℕ → Type 0
+Sub Δ Δ' = (p : ℕ) → p ∈ Δ → p ∈ Δ'
+
+mod _ {Λ : Type 0} where
+  pub app-none : (L : Kids Λ) → app L none ≡ L
+  app-none none = refl
+  app-none (kid α Δ Γ R) = ap (λ t. kid α Δ Γ t) (app-none R)
+
+  pub app-assoc : (A B C : Kids Λ) → app (app A B) C ≡ app A (app B C)
+  app-assoc none B C = refl
+  app-assoc (kid α Δ Γ R) B C = ap (λ t. kid α Δ Γ t) (app-assoc R B C)
+
+  -- ---------------------------------------------------------------- Pick と Repl
+
+  mod _ {α : Λ} {Δ : List ℕ} {Γ : Kids Λ} where
+    pub pick-right : (A : Kids Λ) {L R : Kids Λ} → Pick α Δ Γ L R → Pick α Δ Γ (app A L) (app A R)
+    pick-right none p = p
+    pick-right (kid β Δ' Γ' A) p = Pick.there (pick-right A p)
+
+    pub pick-left : (A : Kids Λ) {L R : Kids Λ} → Pick α Δ Γ L R → Pick α Δ Γ (app L A) (app R A)
+    pick-left A Pick.here = Pick.here
+    pick-left A (Pick.there p) = Pick.there (pick-left A p)
+
+    -- その場所の子を取り替える
+    pub pick-repl : {L R : Kids Λ} → Pick α Δ Γ L R
+        → (α' : Λ) (Δ' : List ℕ) (Γ' : Kids Λ)
+        → (L' : Kids Λ) × Repl α Δ Γ α' Δ' Γ' L L' × Pick α' Δ' Γ' L' R
+    pick-repl (Pick.here {R}) α' Δ' Γ' = (kid α' Δ' Γ' R, Repl.here, Pick.here)
+    pick-repl (Pick.there {β} {Δ' = Δ₀} {Γ' = Γ₀} p) α' Δ' Γ' =
+        let q = pick-repl p α' Δ' Γ' in (kid β Δ₀ Γ₀ q.0, Repl.there q.1, Pick.there q.2)
+
+    -- 違う 2 つの子はどちらから取り出してもよい
+    pub pick-comm : {β : Λ} {Δ' : List ℕ} {Γ' L R S : Kids Λ} → Pick α Δ Γ L R → Pick β Δ' Γ' R S
+        → (M : Kids Λ) × Pick β Δ' Γ' L M × Pick α Δ Γ M S
+    pick-comm {S = S} Pick.here q = (kid α Δ Γ S, Pick.there q, Pick.here)
+    pick-comm (Pick.there {L} p) Pick.here = (L, Pick.here, p)
+    pick-comm (Pick.there {β} {Δ' = Δ₀} {Γ' = Γ₀} p) (Pick.there q) =
+        let r = pick-comm p q in (kid β Δ₀ Γ₀ r.0, Pick.there r.1, Pick.there r.2)
+
+    -- 残りの子での取り替え
+    pub repl-rest : {β β' : Λ} {Δ₁ Δ₂ : List ℕ} {Γ₁ Γ₂ L R R' : Kids Λ} → Pick α Δ Γ L R
+        → Repl β Δ₁ Γ₁ β' Δ₂ Γ₂ R R'
+        → (L' : Kids Λ) × Repl β Δ₁ Γ₁ β' Δ₂ Γ₂ L L' × Pick α Δ Γ L' R'
+    repl-rest {R' = R'} Pick.here q = (kid α Δ Γ R', Repl.there q, Pick.here)
+    repl-rest {β'} {Δ₂} {Γ₂} (Pick.there {L} p) Repl.here = (kid β' Δ₂ Γ₂ L, Repl.here, Pick.there p)
+    repl-rest (Pick.there {β} {Δ' = Δ₀} {Γ' = Γ₀} p) (Repl.there q) =
+        let r = repl-rest p q in (kid β Δ₀ Γ₀ r.0, Repl.there r.1, Pick.there r.2)
+
+    exch-rest : {L R R' : Kids Λ} → Pick α Δ Γ L R → Exch R R'
+        → (L' : Kids Λ) × Exch L L' × Pick α Δ Γ L' R'
+    exch-rest {R' = R'} Pick.here q = (kid α Δ Γ R', Exch.there q, Pick.here)
+    exch-rest (Pick.there p) (Exch.here {β} {Δ' = Δ₁} {Γ' = Γ₁} q) =
+        let r = repl-rest p q in (kid β Δ₁ Γ₁ r.0, Exch.here r.1, Pick.there r.2)
+    exch-rest (Pick.there {β} {Δ' = Δ₀} {Γ' = Γ₀} p) (Exch.there q) =
+        let r = exch-rest p q in (kid β Δ₀ Γ₀ r.0, Exch.there r.1, Pick.there r.2)
+
+  -- ---------------------------------------------------------------- 埋め込み
+
+  pub data Emb : Kids Λ → Kids Λ → Type 0 where
+    empty : {L : Kids Λ} → Emb L none
+    child : {β : Λ} {Δ Δ' : List ℕ} {Γ Γ' L R K : Kids Λ} → Pick β Δ' Γ' L R → Sub Δ Δ' → Emb Γ' Γ
+        → Emb R K
+        → Emb L (kid β Δ Γ K)
+
+  pub emb-refl : (L : Kids Λ) → Emb L L
+  emb-refl none = Emb.empty
+  emb-refl (kid α Δ Γ R) = Emb.child Pick.here (λ p m. m) (emb-refl Γ) (emb-refl R)
+
+  pub emb-pick : {β : Λ} {Δ : List ℕ} {Γ K K' L : Kids Λ} → Pick β Δ Γ K K' → Emb L K
+      → (Δ' : List ℕ) × (Γ' : Kids Λ) × (L' : Kids Λ) × Pick β Δ' Γ' L L' × Sub Δ Δ' × Emb Γ' Γ
+        × Emb L' K'
+  emb-pick Pick.here (Emb.child {Δ'} {Γ'} {R} q s g e) = (Δ', Γ', R, q, s, g, e)
+  emb-pick (Pick.there p) (Emb.child q s g e) =
+      let r = emb-pick p e in
+      let c = pick-comm q r.3 in (r.0, r.1, c.0, c.1, r.4, r.5, Emb.child c.2 s g r.6)
+
+  pub emb-trans : {K J L : Kids Λ} → Emb K J → Emb L K → Emb L J
+  emb-trans Emb.empty f = Emb.empty
+  emb-trans (Emb.child q s g e) f =
+      let r = emb-pick q f in
+      Emb.child r.3 (λ p m. r.4 p (s p m)) (emb-trans g r.5) (emb-trans e r.6)
+
+  pub emb-grow : (A : Kids Λ) {K L : Kids Λ} → Emb L K → Emb (app A L) K
+  emb-grow A Emb.empty = Emb.empty
+  emb-grow A (Emb.child q s g e) = Emb.child (pick-right A q) s g (emb-grow A e)
+
+  pub emb-app : {L L' K K' : Kids Λ} → Emb L K → Emb L' K' → Emb (app L L') (app K K')
+  emb-app {L = L} Emb.empty f = emb-grow L f
+  emb-app {L' = L'} (Emb.child q s g e) f = Emb.child (pick-left L' q) s g (emb-app e f)
+
+  -- 子の順序
+  pub emb-exchange : (F T H : Kids Λ) → Emb (app F (app T H)) (app T (app F H))
+  emb-exchange F none H = emb-refl (app F H)
+  emb-exchange F (kid α Δ Γ T) H =
+      Emb.child (pick-right F Pick.here) (λ p m. m) (emb-refl Γ) (emb-exchange F T H)
+
+  -- ---------------------------------------------------------------- 様相の歩をまねる
+
+  pub emb-repl : {α α' : Λ} {Δ Δ' : List ℕ} {Γ Γ' A A' L : Kids Λ} → Repl α Δ Γ α' Δ' Γ' A A'
+      → Emb L A
+      → (Δ₁ : List ℕ) × (Γ₁ : Kids Λ) × (R : Kids Λ) × Pick α Δ₁ Γ₁ L R × Sub Δ Δ₁ × Emb Γ₁ Γ
+        × ((L' : Kids Λ) (Δ₂ : List ℕ) (Γ₂ : Kids Λ) → Pick α' Δ₂ Γ₂ L' R → Sub Δ' Δ₂ → Emb Γ₂ Γ'
+          → Emb L' A')
+  emb-repl Repl.here (Emb.child {Δ'} {Γ'} {R} q s g e) =
+      (Δ', Γ', R, q, s, g, λ L' Δ₂ Γ₂ q' s' g'. Emb.child q' s' g' e)
+  emb-repl (Repl.there p) (Emb.child q s g e) =
+      let r = emb-repl p e in
+      let c = pick-comm q r.3 in
+      (r.0, r.1, c.0, c.1, r.4, r.5,
+        λ L' Δ₂ Γ₂ q' s' g'.
+          let d = pick-comm q' c.2 in Emb.child d.1 s g (r.6 d.0 Δ₂ Γ₂ d.2 s' g'))
+
+  mod _ {lt : Λ → Λ → Type 0} where
+    pub run-append : {κ : Phase} {n m : ℕ} {L M N : Kids Λ} → KRun lt κ n L M → KRun lt κ m M N
+        → KRun lt κ (n + m) L N
+    run-append {κ = κ} {m = m} {L = L} {N = N} KRun.stop r =
+        subst (λ t. KRun lt κ t L N) (sym (std.Nat.zero-add m)) r
+    run-append {κ = κ} {m = m} {L = L} {N = N} (KRun.step {n} s q) r =
+        subst (λ t. KRun lt κ t L N) (sym (std.Nat.suc-add n m)) (KRun.step s (run-append q r))
+
+    pub simulate : {A A' L : Kids Λ} → KStep lt modal A A' → Emb L A
+        → (L' : Kids Λ) × KStep lt modal L L' × Emb L' A'
+    simulate (KStep.low {β} h p) f =
+        let r = emb-repl p f in
+        let q = pick-repl r.3 β r.0 r.1 in
+        (q.0, KStep.low h q.1, r.6 q.0 r.0 r.1 q.2 r.4 r.5)
+    simulate (KStep.jay {α} {β} h p q) f =
+        let r = emb-pick p f in
+        let c = emb-repl q r.6 in
+        let Γ₂ : Kids Λ = app c.1 (kid β r.0 r.1 none) in
+        let d = pick-repl c.3 α c.0 Γ₂ in
+        (d.0, KStep.jay h r.3 d.1,
+          c.6 d.0 c.0 Γ₂ d.2 c.4 (emb-app c.5 (Emb.child Pick.here r.4 r.5 Emb.empty)))
+    simulate (KStep.inside {α} s p) f =
+        let r = emb-repl p f in
+        let t = simulate s r.5 in
+        let q = pick-repl r.3 α r.0 t.0 in
+        (q.0, KStep.inside t.1 q.1, r.6 q.0 r.0 t.0 q.2 r.4 t.2)
+
+    -- ---------------------------------------------------------------- 1 つの子の中と、残りの子
+
+    pub run-in : {κ : Phase} {n : ℕ} {α : Λ} {Δ : List ℕ} {Γ Γ' L R : Kids Λ} → KRun lt κ n Γ Γ'
+        → Pick α Δ Γ L R
+        → (L' : Kids Λ) × KRun lt κ n L L' × Pick α Δ Γ' L' R
+    run-in {L = L} KRun.stop p = (L, KRun.stop, p)
+    run-in {α = α} {Δ = Δ} (KRun.step {M} s r) p =
+        let q = pick-repl p α Δ M in
+        let t = run-in r q.2 in (t.0, KRun.step (KStep.inside s q.1) t.1, t.2)
+
+    step-rest : {κ : Phase} {α : Λ} {Δ : List ℕ} {Γ L R R' : Kids Λ} → KStep lt κ R R' → Pick α Δ Γ L R
+        → (L' : Kids Λ) × KStep lt κ L L' × Pick α Δ Γ L' R'
+    step-rest {L = L} (KStep.dup {α} {Δ} {Γ} q) p =
+        (kid α Δ Γ L, KStep.dup (pick-comm p q).1, Pick.there p)
+    step-rest (KStep.low h q) p = let r = repl-rest p q in (r.0, KStep.low h r.1, r.2)
+    step-rest (KStep.jay h q q') p =
+        let c = pick-comm p q in
+        let r = repl-rest c.2 q' in (r.0, KStep.jay h c.1 r.1, r.2)
+    step-rest (KStep.del q) p = let c = pick-comm p q in (c.0, KStep.del c.1, c.2)
+    step-rest (KStep.four g q) p = let r = repl-rest p q in (r.0, KStep.four g r.1, r.2)
+    step-rest (KStep.atoms a q) p = let r = repl-rest p q in (r.0, KStep.atoms a r.1, r.2)
+    step-rest (KStep.swap e) p = let r = exch-rest p e in (r.0, KStep.swap r.1, r.2)
+    step-rest (KStep.inside s q) p = let r = repl-rest p q in (r.0, KStep.inside s r.1, r.2)
+
+    pub run-rest : {κ : Phase} {n : ℕ} {α : Λ} {Δ : List ℕ} {Γ L R R' : Kids Λ} → KRun lt κ n R R'
+        → Pick α Δ Γ L R
+        → (L' : Kids Λ) × KRun lt κ n L L' × Pick α Δ Γ L' R'
+    run-rest {L = L} KRun.stop p = (L, KRun.stop, p)
+    run-rest (KRun.step s r) p =
+        let a = step-rest s p in
+        let b = run-rest r a.2 in (b.0, KRun.step a.1 b.1, b.2)

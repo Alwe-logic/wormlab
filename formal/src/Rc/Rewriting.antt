@@ -1,0 +1,137 @@
+-- 木の書き換えによる RC の計算体系 TRC と、正規な書き換えの列(仕様)。
+-- [SJFD24](arXiv:2407.13619)の Table 1 と Def 7.1、計算量のノートの Def 8.1・8.2。
+--   木 ⟨Δ; Γ⟩ は、変数の列 Δ と、子(番号と木の組)の列 Γ。子の列の型を Kids とし、木は組 (Δ, Γ) で表す。
+--   KStep κ L L':子の列 L のどこか(深い所も含む)で、種類 κ の規則を 1 度使うと L' になる
+--   種類は、複製 rep(π⁺)、様相 modal(λ と J)、減少 dec(π⁻ と 4)、原子 atm(ρ⁺ と ρ⁻)、構造 str(σ)
+-- 写しは列の先頭に足し、J で動かす子は行き先の列の最後に足す(原典のとおり)。
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Wc.Size use len
+from wormlab.Wc.Syntax use ◌∈◌
+
+-- 子の列。kid α Δ Γ R は、番号 α の辺の先に木 ⟨Δ; Γ⟩ がある子と、残りの子 R
+pub data Kids (Λ : Type 0) : Type 0 where
+  none : Kids Λ
+  kid : Λ → List ℕ → Kids Λ → Kids Λ → Kids Λ
+
+abbrev pub Tree : Type 0 → Type 0
+Tree Λ = List ℕ × Kids Λ
+
+abbrev pub app : {Λ : Type 0} → Kids Λ → Kids Λ → Kids Λ
+app none B = B
+app (kid α Δ Γ R) B = kid α Δ Γ (app R B)
+
+-- 節の数と、節にある変数の数の和
+abbrev pub ksize : {Λ : Type 0} → Kids Λ → ℕ
+ksize none = zero
+ksize (kid α Δ Γ R) = suc (len Δ + (ksize Γ + ksize R))
+
+abbrev pub tsize : {Λ : Type 0} → Tree Λ → ℕ
+tsize T = suc (len T.0 + ksize T.1)
+
+-- 式の木 𝔗(φ)
+abbrev pub vars : {Λ : Type 0} → Spf Λ → List ℕ
+vars ⊤ = []
+vars (atom p) = [ p ]
+vars (a ⋏ b) = vars a ++ vars b
+vars (⟨ k ⟩ a) = []
+
+abbrev pub kids : {Λ : Type 0} → Spf Λ → Kids Λ
+kids ⊤ = none
+kids (atom p) = none
+kids (a ⋏ b) = app (kids a) (kids b)
+kids (⟨ k ⟩ a) = kid k (vars a) (kids a) none
+
+abbrev pub tree : {Λ : Type 0} → Spf Λ → Tree Λ
+tree φ = (vars φ, kids φ)
+
+-- 列 L に子 (α, ⟨Δ; Γ⟩) があり、それを除いた残りが R
+pub data Pick {Λ : Type 0} (α : Λ) (Δ : List ℕ) (Γ : Kids Λ) : Kids Λ → Kids Λ → Type 0 where
+  here : {R : Kids Λ} → Pick α Δ Γ (kid α Δ Γ R) R
+  there : {β : Λ} {Δ' : List ℕ} {Γ' L R : Kids Λ} → Pick α Δ Γ L R
+      → Pick α Δ Γ (kid β Δ' Γ' L) (kid β Δ' Γ' R)
+
+-- 列 L の子 (α, ⟨Δ; Γ⟩) を、その場所で (α', ⟨Δ'; Γ'⟩) に替えると L'
+pub data Repl {Λ : Type 0} (α : Λ) (Δ : List ℕ) (Γ : Kids Λ) (α' : Λ) (Δ' : List ℕ) (Γ' : Kids Λ)
+    : Kids Λ → Kids Λ → Type 0 where
+  here : {R : Kids Λ} → Repl α Δ Γ α' Δ' Γ' (kid α Δ Γ R) (kid α' Δ' Γ' R)
+  there : {β : Λ} {Δ₀ : List ℕ} {Γ₀ L L' : Kids Λ} → Repl α Δ Γ α' Δ' Γ' L L'
+      → Repl α Δ Γ α' Δ' Γ' (kid β Δ₀ Γ₀ L) (kid β Δ₀ Γ₀ L')
+
+-- 2 つの子の交換
+pub data Exch {Λ : Type 0} : Kids Λ → Kids Λ → Type 0 where
+  here : {α β : Λ} {Δ Δ' : List ℕ} {Γ Γ' L L' : Kids Λ} → Repl β Δ' Γ' α Δ Γ L L'
+      → Exch (kid α Δ Γ L) (kid β Δ' Γ' L')
+  there : {β : Λ} {Δ : List ℕ} {Γ L L' : Kids Λ} → Exch L L' → Exch (kid β Δ Γ L) (kid β Δ Γ L')
+
+-- 変数の列の規則:写しを先頭に足す(ρ⁺)、1 つ消す(ρ⁻)
+pub data Drop (p : ℕ) : List ℕ → List ℕ → Type 0 where
+  here : {Δ : List ℕ} → Drop p (p ∷ Δ) Δ
+  there : {q : ℕ} {Δ Δ' : List ℕ} → Drop p Δ Δ' → Drop p (q ∷ Δ) (q ∷ Δ')
+
+pub data Atoms : List ℕ → List ℕ → Type 0 where
+  copy : {p : ℕ} {Δ : List ℕ} → p ∈ Δ → Atoms Δ (p ∷ Δ)
+  erase : {p : ℕ} {Δ Δ' : List ℕ} → Drop p Δ Δ' → Atoms Δ Δ'
+
+pub data Phase : Type 0 where
+  rep : Phase
+  modal : Phase
+  dec : Phase
+  atm : Phase
+  str : Phase
+
+pub data KStep {Λ : Type 0} (lt : Λ → Λ → Type 0) : Phase → Kids Λ → Kids Λ → Type 0 where
+  -- π⁺
+  dup : {α : Λ} {Δ : List ℕ} {Γ L R : Kids Λ} → Pick α Δ Γ L R → KStep lt rep L (kid α Δ Γ L)
+  -- λ
+  low : {α β : Λ} {Δ : List ℕ} {Γ L L' : Kids Λ} → lt β α → Repl α Δ Γ β Δ Γ L L' → KStep lt modal L L'
+  -- J
+  jay : {α β : Λ} {Δ Δ' : List ℕ} {Γ Γ' L R L' : Kids Λ} → lt β α → Pick β Δ' Γ' L R
+      → Repl α Δ Γ α Δ (app Γ (kid β Δ' Γ' none)) R L'
+      → KStep lt modal L L'
+  -- π⁻
+  del : {α : Λ} {Δ : List ℕ} {Γ L R : Kids Λ} → Pick α Δ Γ L R → KStep lt dec L R
+  -- 4
+  four : {β : Λ} {Δ Δ' : List ℕ} {Γ Γ' R L L' : Kids Λ} → Pick β Δ' Γ' Γ R
+      → Repl β Δ Γ β Δ' Γ' L L'
+      → KStep lt dec L L'
+  -- ρ⁺・ρ⁻
+  atoms : {α : Λ} {Δ Δ' : List ℕ} {Γ L L' : Kids Λ} → Atoms Δ Δ' → Repl α Δ Γ α Δ' Γ L L'
+      → KStep lt atm L L'
+  -- σ
+  swap : {L L' : Kids Λ} → Exch L L' → KStep lt str L L'
+  -- 深い所で
+  inside : {κ : Phase} {α : Λ} {Δ : List ℕ} {Γ Γ' L L' : Kids Λ} → KStep lt κ Γ Γ'
+      → Repl α Δ Γ α Δ Γ' L L'
+      → KStep lt κ L L'
+
+-- 木の 1 歩。根の変数にも規則が使える
+pub data TStep {Λ : Type 0} (lt : Λ → Λ → Type 0) : Phase → Tree Λ → Tree Λ → Type 0 where
+  below : {κ : Phase} {Δ : List ℕ} {Γ Γ' : Kids Λ} → KStep lt κ Γ Γ' → TStep lt κ (Δ, Γ) (Δ, Γ')
+  root : {Δ Δ' : List ℕ} {Γ : Kids Λ} → Atoms Δ Δ' → TStep lt atm (Δ, Γ) (Δ', Γ)
+
+-- 種類 κ の n 歩。現れる木の大きさはどれも B 以下
+pub data Run {Λ : Type 0} (lt : Λ → Λ → Type 0) (κ : Phase) (B : ℕ)
+    : ℕ → Tree Λ → Tree Λ → Type 0 where
+  stop : {T : Tree Λ} → tsize T ≤ B → Run lt κ B zero T T
+  step : {n : ℕ} {T U V : Tree Λ} → tsize T ≤ B → TStep lt κ T U → Run lt κ B n U V
+      → Run lt κ B (suc n) T V
+
+-- 正規な書き換えの列(Def 7.1):複製、様相、減少、原子、構造の順
+pub record Normal {Λ : Type 0} (lt : Λ → Λ → Type 0) (B n : ℕ) (T V : Tree Λ) : Type 0 where
+  pub n₁ : ℕ
+  pub n₂ : ℕ
+  pub n₃ : ℕ
+  pub n₄ : ℕ
+  pub n₅ : ℕ
+  pub T₁ : Tree Λ
+  pub T₂ : Tree Λ
+  pub T₃ : Tree Λ
+  pub T₄ : Tree Λ
+  pub copies : Run lt rep B n₁ T T₁
+  pub moves : Run lt modal B n₂ T₁ T₂
+  pub cuts : Run lt dec B n₃ T₂ T₃
+  pub letters : Run lt atm B n₄ T₃ T₄
+  pub order : Run lt str B n₅ T₄ V
+  pub total : n₁ + n₂ + n₃ + n₄ + n₅ ≤ n

@@ -1,0 +1,414 @@
+-- 減少・原子・構造の段階(計算量のノートの Thm 8.3 の上界の後半)と、各段階での木の大きさ。
+--   Fits A L K R :K の子が、順序を問わず、L の違う子と(深い所まで過不足なく)対応し、L の残りが R。変数の列は関係 A で対応する
+--   letters      :変数の列が足りている(Sub)なら、原子の歩で同じ列にできる
+--   sort         :順序だけが違うなら、構造の歩で K にできる。交換は節 1 つにつき高々 1 回
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Nat use
+    add-le-add, le-add_left, le-add_right, le_refl, le_trans, suc, suc-le-suc, zero, zero-le, ℕ,
+    ◌+◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Lin use cn, given, lin, v, ◌⊕◌
+from wormlab.Rc.Rewriting use
+    Atoms, Drop, Exch, KStep, Kids, Phase, Pick, Repl, Run, TStep, app, atm, dec, kid, ksize,
+    modal, none, rep, str
+from wormlab.Rc.RewriteTools use KRun, Sub, pick-comm, pick-repl, run-append, run-in, run-rest
+from wormlab.Wc.Size use len
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+mod _ {Λ : Type 0} where
+  -- ---------------------------------------------------------------- 大きさ
+
+  weight : List ℕ → Kids Λ → ℕ
+  weight Δ Γ = len Δ + ksize Γ
+
+  pub ksize-app : (L M : Kids Λ) → ksize (app L M) ≡ ksize L + ksize M
+  ksize-app none M = sym (std.Nat.zero-add (ksize M))
+  ksize-app (kid α Δ Γ R) M =
+      ap (λ t. suc (len Δ + (ksize Γ + t))) (ksize-app R M)
+      ∙ ap (λ t. suc (len Δ + t)) (sym (std.Nat.add_assoc (ksize Γ) (ksize R) (ksize M)))
+      ∙ ap suc (sym (std.Nat.add_assoc (len Δ) (ksize Γ + ksize R) (ksize M)))
+      ∙ sym (std.Nat.suc-add (len Δ + (ksize Γ + ksize R)) (ksize M))
+
+  pub ksize-pick : {α : Λ} {Δ : List ℕ} {Γ L R : Kids Λ} → Pick α Δ Γ L R
+      → ksize L ≡ ksize (kid α Δ Γ R)
+  ksize-pick Pick.here = refl
+  ksize-pick {Δ = Δ} {Γ = Γ} (Pick.there {Δ' = Δ₀} {Γ' = Γ₀} {R = R} p) =
+      ap (λ t. suc (len Δ₀ + (ksize Γ₀ + t))) (ksize-pick p)
+      ∙ std.Nat.le_antisymm
+        (lin (len Δ₀ ∷ ksize Γ₀ ∷ len Δ ∷ ksize Γ ∷ [ ksize R ])
+          ((v 0 ⊕ (v 1 ⊕ ((v 2 ⊕ (v 3 ⊕ v 4)) ⊕ cn 1))) ⊕ cn 1)
+          ((v 2 ⊕ (v 3 ⊕ ((v 0 ⊕ (v 1 ⊕ v 4)) ⊕ cn 1))) ⊕ cn 1) refl)
+        (lin (len Δ₀ ∷ ksize Γ₀ ∷ len Δ ∷ ksize Γ ∷ [ ksize R ])
+          ((v 2 ⊕ (v 3 ⊕ ((v 0 ⊕ (v 1 ⊕ v 4)) ⊕ cn 1))) ⊕ cn 1)
+          ((v 0 ⊕ (v 1 ⊕ ((v 2 ⊕ (v 3 ⊕ v 4)) ⊕ cn 1))) ⊕ cn 1) refl)
+
+  -- 1 つの子を替えたときの大きさ
+  ksize-repl : {α β : Λ} {Δ Δ' : List ℕ} {Γ Γ' L L' : Kids Λ} → Repl α Δ Γ β Δ' Γ' L L'
+      → ksize L' + (len Δ + ksize Γ) ≤ ksize L + (len Δ' + ksize Γ')
+  ksize-repl {Δ = Δ} {Δ' = Δ'} {Γ = Γ} {Γ' = Γ'} (Repl.here {R}) =
+      lin (len Δ ∷ ksize Γ ∷ len Δ' ∷ ksize Γ' ∷ [ ksize R ])
+        (((v 2 ⊕ (v 3 ⊕ v 4)) ⊕ cn 1) ⊕ (v 0 ⊕ v 1)) (((v 0 ⊕ (v 1 ⊕ v 4)) ⊕ cn 1) ⊕ (v 2 ⊕ v 3))
+        refl
+  ksize-repl {Δ = Δ} {Δ' = Δ'} {Γ = Γ} {Γ' = Γ'} (Repl.there {Δ₀} {Γ₀} {L} {L'} p) =
+      given (ksize-repl p) (
+        lin
+          (len Δ ∷ ksize Γ ∷ len Δ' ∷ ksize Γ' ∷ len Δ₀ ∷ ksize Γ₀ ∷ ksize L ∷ [ ksize L' ])
+          ((((v 4 ⊕ (v 5 ⊕ v 7)) ⊕ cn 1) ⊕ (v 0 ⊕ v 1)) ⊕ (v 6 ⊕ (v 2 ⊕ v 3)))
+          ((((v 4 ⊕ (v 5 ⊕ v 6)) ⊕ cn 1) ⊕ (v 2 ⊕ v 3)) ⊕ (v 7 ⊕ (v 0 ⊕ v 1))) refl)
+
+  repl-flip : {α β : Λ} {Δ Δ' : List ℕ} {Γ Γ' L L' : Kids Λ} → Repl α Δ Γ β Δ' Γ' L L'
+      → Repl β Δ' Γ' α Δ Γ L' L
+  repl-flip Repl.here = Repl.here
+  repl-flip (Repl.there p) = Repl.there (repl-flip p)
+
+  -- 子の中の大きさの変化は、列の大きさの変化
+  deeper : {α : Λ} {Δ : List ℕ} {Γ Γ' L L' : Kids Λ} (a b : ℕ) → Repl α Δ Γ α Δ Γ' L L'
+      → a + ksize Γ ≤ b + ksize Γ'
+      → a + ksize L ≤ b + ksize L'
+  deeper {Δ = Δ} {Γ = Γ} {Γ' = Γ'} {L = L} {L' = L'} a b p h =
+      given h (
+        given (ksize-repl (repl-flip p)) (
+          lin (a ∷ b ∷ ksize Γ ∷ ksize Γ' ∷ ksize L ∷ ksize L' ∷ [ len Δ ])
+            (((v 0 ⊕ v 4) ⊕ (v 1 ⊕ v 3)) ⊕ (v 5 ⊕ (v 6 ⊕ v 2)))
+            (((v 1 ⊕ v 5) ⊕ (v 0 ⊕ v 2)) ⊕ (v 4 ⊕ (v 6 ⊕ v 3))) refl))
+
+  mod _ {lt : Λ → Λ → Type 0} where
+    rep-size : {L M : Kids Λ} → KStep lt rep L M → 1 + ksize L ≤ 0 + ksize M
+    rep-size (KStep.dup {Δ} {Γ} {L} p) =
+        lin (len Δ ∷ ksize Γ ∷ [ ksize L ]) (cn 1 ⊕ v 2) (cn 0 ⊕ ((v 0 ⊕ (v 1 ⊕ v 2)) ⊕ cn 1)) refl
+    rep-size (KStep.inside s p) = deeper 1 0 p (rep-size s)
+
+    modal-size : {L M : Kids Λ} → KStep lt modal L M → 0 + ksize M ≤ 0 + ksize L
+    modal-size (KStep.low {Δ} {Γ} {L} {L'} h p) =
+        given (ksize-repl p)
+          (lin (len Δ ∷ ksize Γ ∷ ksize L ∷ [ ksize L' ]) ((cn 0 ⊕ v 3) ⊕ (v 2 ⊕ (v 0 ⊕ v 1)))
+            ((cn 0 ⊕ v 2) ⊕ (v 3 ⊕ (v 0 ⊕ v 1))) refl)
+    modal-size (KStep.jay {β} {Δ} {Δ'} {Γ} {Γ'} {L} {R} {L'} h q p) =
+        given (ksize-repl p) (
+          given (std.Nat.le_of_eq (ksize-app Γ (kid β Δ' Γ' none))) (
+            given (std.Nat.le_of_eq (sym (ksize-pick q))) (
+              lin
+                (len Δ
+                  ∷ ksize Γ
+                  ∷ ksize (app Γ (kid β Δ' Γ' none))
+                  ∷ len Δ'
+                  ∷ ksize Γ'
+                  ∷ ksize R
+                  ∷ ksize L
+                  ∷ [ ksize L' ])
+                ((((cn 0 ⊕ v 7) ⊕ (v 5 ⊕ (v 0 ⊕ v 2))) ⊕ (v 1 ⊕ ((v 3 ⊕ (v 4 ⊕ cn 0)) ⊕ cn 1))) ⊕ v 6)
+                ((((cn 0 ⊕ v 6) ⊕ (v 7 ⊕ (v 0 ⊕ v 1))) ⊕ v 2) ⊕ ((v 3 ⊕ (v 4 ⊕ v 5)) ⊕ cn 1)) refl)))
+    modal-size (KStep.inside s p) = deeper 0 0 (repl-flip p) (modal-size s)
+
+    dec-size : {L M : Kids Λ} → KStep lt dec L M → 1 + ksize M ≤ 0 + ksize L
+    dec-size (KStep.del {Δ} {Γ} {L} {R} p) =
+        given (std.Nat.le_of_eq (sym (ksize-pick p)))
+          (lin (len Δ ∷ ksize Γ ∷ ksize L ∷ [ ksize R ]) ((cn 1 ⊕ v 3) ⊕ v 2)
+            ((cn 0 ⊕ v 2) ⊕ ((v 0 ⊕ (v 1 ⊕ v 3)) ⊕ cn 1)) refl)
+    dec-size (KStep.four {Δ} {Δ'} {Γ} {Γ'} {R} {L} {L'} q p) =
+        given (ksize-repl p) (
+          given (std.Nat.le_of_eq (sym (ksize-pick q))) (
+            lin
+              (len Δ ∷ ksize Γ ∷ len Δ' ∷ ksize Γ' ∷ ksize R ∷ ksize L ∷ [ ksize L' ])
+              (((cn 1 ⊕ v 6) ⊕ (v 5 ⊕ (v 2 ⊕ v 3))) ⊕ v 1)
+              (((cn 0 ⊕ v 5) ⊕ (v 6 ⊕ (v 0 ⊕ v 1))) ⊕ ((v 2 ⊕ (v 3 ⊕ v 4)) ⊕ cn 1)) refl))
+    dec-size (KStep.inside s p) = deeper 1 0 (repl-flip p) (dec-size s)
+
+    drop-len : {p : ℕ} {Δ Δ' : List ℕ} → Drop p Δ Δ' → len Δ' ≤ 1 + len Δ
+    drop-len (Drop.here {Δ}) = lin [ len Δ ] (v 0) (cn 1 ⊕ (v 0 ⊕ cn 1)) refl
+    drop-len (Drop.there d) = suc-le-suc (drop-len d)
+
+    pub atoms-len : {Δ Δ' : List ℕ} → Atoms Δ Δ' → len Δ' ≤ 1 + len Δ
+    atoms-len (Atoms.copy {Δ} m) = std.Nat.le_of_eq (std.Nat.add_comm (len Δ) 1)
+    atoms-len (Atoms.erase d) = drop-len d
+
+    atm-size : {L M : Kids Λ} → KStep lt atm L M → 0 + ksize M ≤ 1 + ksize L
+    atm-size (KStep.atoms {Δ} {Δ'} {Γ} {L} {L'} a p) =
+        given (ksize-repl p) (
+          given (atoms-len a) (
+            lin (len Δ ∷ len Δ' ∷ ksize Γ ∷ ksize L ∷ [ ksize L' ])
+              (((cn 0 ⊕ v 4) ⊕ (v 3 ⊕ (v 1 ⊕ v 2))) ⊕ (cn 1 ⊕ v 0))
+              (((cn 1 ⊕ v 3) ⊕ (v 4 ⊕ (v 0 ⊕ v 2))) ⊕ v 1) refl))
+    atm-size (KStep.inside s p) = deeper 0 1 (repl-flip p) (atm-size s)
+
+    exch-size : {L M : Kids Λ} → Exch L M → 0 + ksize M ≤ 0 + ksize L
+    exch-size (Exch.here {Δ} {Δ'} {Γ} {Γ'} {L} {L'} p) =
+        given (ksize-repl p)
+          (lin (len Δ ∷ ksize Γ ∷ len Δ' ∷ ksize Γ' ∷ ksize L ∷ [ ksize L' ])
+            ((cn 0 ⊕ ((v 2 ⊕ (v 3 ⊕ v 5)) ⊕ cn 1)) ⊕ (v 4 ⊕ (v 0 ⊕ v 1)))
+            ((cn 0 ⊕ ((v 0 ⊕ (v 1 ⊕ v 4)) ⊕ cn 1)) ⊕ (v 5 ⊕ (v 2 ⊕ v 3))) refl)
+    exch-size (Exch.there {Δ} {Γ} {L} {L'} e) =
+        given (exch-size e)
+          (lin (len Δ ∷ ksize Γ ∷ ksize L ∷ [ ksize L' ])
+            ((cn 0 ⊕ ((v 0 ⊕ (v 1 ⊕ v 3)) ⊕ cn 1)) ⊕ (cn 0 ⊕ v 2))
+            ((cn 0 ⊕ ((v 0 ⊕ (v 1 ⊕ v 2)) ⊕ cn 1)) ⊕ (cn 0 ⊕ v 3)) refl)
+
+    str-size : {L M : Kids Λ} → KStep lt str L M → 0 + ksize M ≤ 0 + ksize L
+    str-size (KStep.swap e) = exch-size e
+    str-size (KStep.inside s p) = deeper 0 0 (repl-flip p) (str-size s)
+
+    -- ---------------------------------------------------------------- 木の列にする。Δ は根の変数
+
+    mod _ (Δ : List ℕ) (B : ℕ) where
+      small : {L M : Kids Λ} → ksize L ≤ ksize M → suc (len Δ + ksize M) ≤ B
+          → suc (len Δ + ksize L) ≤ B
+      small p h = le_trans (suc-le-suc (add-le-add (le_refl (len Δ)) p)) h
+
+      drop-zero : {a b : ℕ} → 0 + a ≤ 0 + b → a ≤ b
+      drop-zero {a} {b} p =
+          given p (lin [ a, b ] (v 0 ⊕ (cn 0 ⊕ v 1)) (v 1 ⊕ (cn 0 ⊕ v 0)) refl)
+
+      pub rep-run : {n : ℕ} {L M : Kids Λ} → KRun lt rep n L M → suc (len Δ + ksize M) ≤ B
+          → Run lt rep B n (Δ, L) (Δ, M) × (n + ksize L ≤ ksize M)
+      rep-run {L = L} KRun.stop h = (Run.stop h, std.Nat.le_of_eq (std.Nat.zero-add (ksize L)))
+      rep-run {L = L} (KRun.step {n} {M} s r) h =
+          let t = rep-run r h in
+          let q : suc n + ksize L ≤ _ =
+            given (rep-size s) (
+              given t.1 (
+                lin (n ∷ ksize L ∷ ksize M ∷ [ _ ])
+                  (((v 0 ⊕ cn 1) ⊕ v 1) ⊕ (cn 0 ⊕ v 2) ⊕ v 3) ((v 3 ⊕ (cn 1 ⊕ v 1)) ⊕ (v 0 ⊕ v 2))
+                  refl)) in
+          (Run.step (small (le_trans (le-add_left (ksize L) (suc n)) q) h) (TStep.below s) t.0, q)
+
+      pub modal-run : {n : ℕ} {L M : Kids Λ} → KRun lt modal n L M → suc (len Δ + ksize L) ≤ B
+          → Run lt modal B n (Δ, L) (Δ, M) × (ksize M ≤ ksize L)
+      modal-run {L = L} KRun.stop h = (Run.stop h, le_refl (ksize L))
+      modal-run (KRun.step s r) h =
+          let p = drop-zero (modal-size s) in
+          let t = modal-run r (small p h) in (Run.step h (TStep.below s) t.0, le_trans t.1 p)
+
+      pub str-run : {n : ℕ} {L M : Kids Λ} → KRun lt str n L M → suc (len Δ + ksize L) ≤ B
+          → Run lt str B n (Δ, L) (Δ, M)
+      str-run KRun.stop h = Run.stop h
+      str-run (KRun.step s r) h =
+          Run.step h (TStep.below s) (str-run r (small (drop-zero (str-size s)) h))
+
+      pub dec-run : {n : ℕ} {L M : Kids Λ} → KRun lt dec n L M → suc (len Δ + ksize L) ≤ B
+          → Run lt dec B n (Δ, L) (Δ, M) × (n + ksize M ≤ ksize L)
+      dec-run {L = L} KRun.stop h = (Run.stop h, std.Nat.le_of_eq (std.Nat.zero-add (ksize L)))
+      dec-run {L = L} {M = N} (KRun.step {n} {M} s r) h =
+          let p : ksize M ≤ ksize L =
+            given (dec-size s)
+              (lin [ ksize L, ksize M ] (v 1 ⊕ (cn 0 ⊕ v 0)) (v 0 ⊕ (cn 1 ⊕ v 1)) refl) in
+          let t = dec-run r (small p h) in
+          (Run.step h (TStep.below s) t.0,
+            given (dec-size s) (
+              given t.1 (
+                lin (n ∷ ksize L ∷ ksize M ∷ [ ksize N ])
+                  (((v 0 ⊕ cn 1) ⊕ v 3) ⊕ (cn 0 ⊕ v 1) ⊕ v 2) ((v 1 ⊕ (cn 1 ⊕ v 2)) ⊕ (v 0 ⊕ v 3))
+                  refl)))
+
+      -- 原子の歩では 1 歩で高々 1 大きくなる
+      pub atm-run : {n : ℕ} {L M : Kids Λ} → KRun lt atm n L M → suc (len Δ + ksize L) + n ≤ B
+          → Run lt atm B n (Δ, L) (Δ, M)
+      atm-run KRun.stop h = Run.stop h
+      atm-run {L = L} (KRun.step {n} {M} s r) h =
+          Run.step (le_trans (le-add_right (suc (len Δ + ksize L)) (suc n)) h) (TStep.below s)
+            (atm-run r
+              (le_trans
+                (given (atm-size s) (
+                  lin (len Δ ∷ ksize L ∷ ksize M ∷ [ n ])
+                    ((((v 0 ⊕ v 2) ⊕ cn 1) ⊕ v 3) ⊕ (cn 1 ⊕ v 1))
+                    ((((v 0 ⊕ v 1) ⊕ cn 1) ⊕ (v 3 ⊕ cn 1)) ⊕ (cn 0 ⊕ v 2)) refl))
+                h))
+
+    pub run-join : {κ : Phase} {B n m : ℕ} {T U V : List ℕ × Kids Λ} → Run lt κ B n T U → Run lt κ B m U V
+        → Run lt κ B (n + m) T V
+    run-join {κ = κ} {B = B} {m = m} {T = T} {V = V} (Run.stop h) r =
+        subst (λ t. Run lt κ B t T V) (sym (std.Nat.zero-add m)) r
+    run-join {κ = κ} {B = B} {m = m} {T = T} {V = V} (Run.step {n} h s q) r =
+        subst (λ t. Run lt κ B t T V) (sym (std.Nat.suc-add n m)) (Run.step h s (run-join q r))
+
+  -- ---------------------------------------------------------------- 過不足のない対応
+
+  pub data Fits (A : List ℕ → List ℕ → Type 0) : Kids Λ → Kids Λ → Kids Λ → Type 0 where
+    empty : {L : Kids Λ} → Fits A L none L
+    child : {β : Λ} {Δ Δ' : List ℕ} {Γ Γ' L M K R : Kids Λ} → Pick β Δ' Γ' L M → A Δ Δ'
+        → Fits A Γ' Γ none
+        → Fits A M K R
+        → Fits A L (kid β Δ Γ K) R
+
+  mod _ {A : List ℕ → List ℕ → Type 0} where
+    pub fits-append : {L K R K' S : Kids Λ} → Fits A L K R → Fits A R K' S → Fits A L (app K K') S
+    fits-append Fits.empty g = g
+    fits-append (Fits.child p s f e) g = Fits.child p s f (fits-append e g)
+
+    mod _ {lt : Λ → Λ → Type 0} where
+      -- 残りでの歩
+      pub fits-rest : {κ : Phase} {n : ℕ} {L K R R' : Kids Λ} → Fits A L K R → KRun lt κ n R R'
+          → (L' : Kids Λ) × KRun lt κ n L L' × Fits A L' K R'
+      fits-rest {R' = R'} Fits.empty r = (R', r, Fits.empty)
+      fits-rest (Fits.child p s f e) r =
+          let a = fits-rest e r in
+          let b = run-rest a.1 p in (b.0, b.1, Fits.child b.2 s f a.2)
+
+      wipe : (R : Kids Λ) → (n : ℕ) × KRun lt dec n R none
+      wipe none = (0, KRun.stop)
+      wipe (kid α Δ Γ R) = let r = wipe R in (suc r.0, KRun.step (KStep.del Pick.here) r.1)
+
+      -- 残りを消す
+      pub clear : {L K R : Kids Λ} → Fits A L K R
+          → (L' : Kids Λ) × (n : ℕ) × KRun lt dec n L L' × Fits A L' K none
+      clear {R = R} f = let w = wipe R in let r = fits-rest f w.1 in (r.0, w.0, r.1, r.2)
+
+  -- ---------------------------------------------------------------- 原子の歩
+
+  pub data Letters : ℕ → List ℕ → List ℕ → Type 0 where
+    stop : {Δ : List ℕ} → Letters zero Δ Δ
+    step : {n : ℕ} {Δ Δ' Δ'' : List ℕ} → Atoms Δ Δ' → Letters n Δ' Δ'' → Letters (suc n) Δ Δ''
+
+  letters-append : {n m : ℕ} {Δ Δ' Δ'' : List ℕ} → Letters n Δ Δ' → Letters m Δ' Δ''
+      → Letters (n + m) Δ Δ''
+  letters-append {m = m} {Δ = Δ} {Δ'' = Δ''} Letters.stop r =
+      subst (λ t. Letters t Δ Δ'') (sym (std.Nat.zero-add m)) r
+  letters-append {m = m} {Δ = Δ} {Δ'' = Δ''} (Letters.step {n} a q) r =
+      subst (λ t. Letters t Δ Δ'') (sym (std.Nat.suc-add n m)) (Letters.step a (letters-append q r))
+
+  in-tail : {p : ℕ} (Δ : List ℕ) {Δ' : List ℕ} → p ∈ Δ' → p ∈ (Δ ++ Δ')
+  in-tail [] m = m
+  in-tail (q ∷ Δ) m = there (in-tail Δ m)
+
+  copy-all : (Δ Δ' : List ℕ) → Sub Δ Δ' → Letters (len Δ) Δ' (Δ ++ Δ')
+  copy-all [] Δ' s = Letters.stop
+  copy-all (p ∷ Δ) Δ' s =
+      letters-append (copy-all Δ Δ' (λ q m. s q (there m)))
+        (Letters.step (Atoms.copy (in-tail Δ (s p here))) Letters.stop)
+
+  erase-all : (Δ Δ' : List ℕ) → Letters (len Δ') (Δ ++ Δ') Δ
+  erase-all Δ [] = subst (λ D. Letters zero (Δ ++ []) D) (nil-right Δ) Letters.stop
+    where
+      nil-right : (Δ : List ℕ) → Δ ++ [] ≡ Δ
+      nil-right [] = refl
+      nil-right (p ∷ Δ) = ap (λ D. p ∷ D) (nil-right Δ)
+  erase-all Δ (p ∷ Δ') =
+      Letters.step (Atoms.erase (drop-at Δ)) (erase-all Δ Δ')
+    where
+      drop-at : (Δ : List ℕ) → Drop p (Δ ++ (p ∷ Δ')) (Δ ++ Δ')
+      drop-at [] = Drop.here
+      drop-at (q ∷ Δ) = Drop.there (drop-at Δ)
+
+  -- 足りている列から目的の列を作る。写しを先頭に並べてから、もとの列を消す
+  rewrite : (Δ Δ' : List ℕ) → Sub Δ Δ' → Letters (len Δ + len Δ') Δ' Δ
+  rewrite Δ Δ' s = letters-append (copy-all Δ Δ' s) (erase-all Δ Δ')
+
+  abbrev pub Same : List ℕ → List ℕ → Type 0
+  Same Δ Δ' = Δ ≡ Δ'
+
+  mod _ {lt : Λ → Λ → Type 0} where
+    letters-in : {n : ℕ} {α : Λ} {Δ Δ' : List ℕ} {Γ L R : Kids Λ} → Letters n Δ Δ' → Pick α Δ Γ L R
+        → (L' : Kids Λ) × KRun lt atm n L L' × Pick α Δ' Γ L' R
+    letters-in {L = L} Letters.stop p = (L, KRun.stop, p)
+    letters-in {α = α} {Γ = Γ} (Letters.step {Δ' = D} a r) p =
+        let q = pick-repl p α D Γ in
+        let t = letters-in r q.2 in (t.0, KRun.step (KStep.atoms a q.1) t.1, t.2)
+
+    pub root-letters : (B : ℕ) (Γ : Kids Λ) {n : ℕ} {Δ Δ' : List ℕ} → Letters n Δ Δ'
+        → suc (len Δ + ksize Γ) + n ≤ B
+        → Run lt atm B n (Δ, Γ) (Δ', Γ)
+    root-letters B Γ Letters.stop h = Run.stop h
+    root-letters B Γ {Δ = Δ} (Letters.step {n} {Δ' = D} a r) h =
+        Run.step (le_trans (le-add_right (suc (len Δ + ksize Γ)) (suc n)) h) (TStep.root a)
+          (root-letters B Γ r
+            (le_trans
+              (given (atoms-len {lt = lt} a) (
+                lin (len Δ ∷ len D ∷ ksize Γ ∷ [ n ]) ((((v 1 ⊕ v 2) ⊕ cn 1) ⊕ v 3) ⊕ (cn 1 ⊕ v 0))
+                  ((((v 0 ⊕ v 2) ⊕ cn 1) ⊕ (v 3 ⊕ cn 1)) ⊕ v 1) refl))
+              h))
+
+    pub root-rewrite : (B : ℕ) (Γ : Kids Λ) (Δ Δ' : List ℕ) → Sub Δ Δ'
+        → suc (len Δ' + ksize Γ) + (len Δ + len Δ') ≤ B
+        → Run lt atm B (len Δ + len Δ') (Δ', Γ) (Δ, Γ)
+    root-rewrite B Γ Δ Δ' s h = root-letters B Γ (rewrite Δ Δ' s) h
+
+    pub letters : {L K R : Kids Λ} → Fits Sub L K R
+        → (L' : Kids Λ) × (n : ℕ) × KRun lt atm n L L' × (n + ksize R ≤ ksize L + ksize K)
+          × Fits Same L' K R
+    letters {L = L} Fits.empty =
+        (L, 0, KRun.stop, lin [ ksize L ] (cn 0 ⊕ v 0) (v 0 ⊕ cn 0) refl, Fits.empty)
+    letters {L = L} {R = R} (Fits.child {Δ} {Δ'} {Γ} {Γ'} {M} {K} p s f e) =
+        let a = letters f in
+        let b = letters e in
+        let r₁ = run-rest b.2 p in
+        let r₂ = run-in a.2 r₁.2 in
+        let r₃ = letters-in (rewrite Δ Δ' s) r₂.2 in
+        (r₃.0, b.1 + a.1 + (len Δ + len Δ'), run-append (run-append r₁.1 r₂.1) r₃.1,
+          given a.3 (
+            given b.3 (
+              given (std.Nat.le_of_eq (sym (ksize-pick p))) (
+                lin
+                  (a.1
+                    ∷ b.1
+                    ∷ len Δ
+                    ∷ len Δ'
+                    ∷ ksize Γ
+                    ∷ ksize Γ'
+                    ∷ ksize M
+                    ∷ ksize K
+                    ∷ ksize R
+                    ∷ [ ksize L ])
+                  (((((v 1 ⊕ v 0) ⊕ (v 2 ⊕ v 3)) ⊕ v 8) ⊕ (v 5 ⊕ v 4) ⊕ (v 6 ⊕ v 7)) ⊕ v 9)
+                  ((((v 9 ⊕ ((v 2 ⊕ (v 4 ⊕ v 7)) ⊕ cn 1)) ⊕ (v 0 ⊕ cn 0)) ⊕ (v 1 ⊕ v 8))
+                    ⊕ ((v 3 ⊕ (v 5 ⊕ v 6)) ⊕ cn 1)) refl))),
+          Fits.child r₃.2 refl a.4 b.4)
+
+  -- ---------------------------------------------------------------- 構造の歩
+
+  fits-refl : (L : Kids Λ) → Fits Same L L none
+  fits-refl none = Fits.empty
+  fits-refl (kid α Δ Γ R) = Fits.child Pick.here refl (fits-refl Γ) (fits-refl R)
+
+  fits-pick : {β : Λ} {Δ : List ℕ} {Γ K K' L R : Kids Λ} → Pick β Δ Γ K K' → Fits Same L K R
+      → (Δ' : List ℕ) × (Γ' : Kids Λ) × (M : Kids Λ) × Pick β Δ' Γ' L M × (Δ ≡ Δ')
+        × Fits Same Γ' Γ none
+        × Fits Same M K' R
+  fits-pick Pick.here (Fits.child {Δ'} {Γ'} {M} q s g e) = (Δ', Γ', M, q, s, g, e)
+  fits-pick (Pick.there p) (Fits.child q s g e) =
+      let r = fits-pick p e in
+      let c = pick-comm q r.3 in (r.0, r.1, c.0, c.1, r.4, r.5, Fits.child c.2 s g r.6)
+
+  fits-trans : {K J S L : Kids Λ} → Fits Same K J S → Fits Same L K none → S ≡ none
+      → Fits Same L J none
+  fits-trans {L = L} Fits.empty f z = subst (λ K. Fits Same L K none) z f
+  fits-trans (Fits.child q s g e) f z =
+      let r = fits-pick q f in
+      Fits.child r.3 (s ∙ r.4) (fits-trans g r.5 refl) (fits-trans e r.6 z)
+
+  mod _ {lt : Λ → Λ → Type 0} where
+    -- 対応する子を先頭へ
+    front : {β : Λ} {Δ : List ℕ} {Γ L M : Kids Λ} → Pick β Δ Γ L M
+        → (R : Kids Λ) × (m : ℕ) × KRun lt str m L (kid β Δ Γ R) × (m ≤ 1) × Fits Same R M none
+    front (Pick.here {R}) = (R, 0, KRun.stop, zero-le, fits-refl R)
+    front (Pick.there {β = α} {Δ' = Δ₀} {Γ' = Γ₀} {R} p) =
+        let q = pick-repl p α Δ₀ Γ₀ in
+        (q.0, 1, KRun.step (KStep.swap (Exch.here q.1)) KRun.stop, le_refl 1,
+          Fits.child q.2 refl (fits-refl Γ₀) (fits-refl R))
+
+    run-head : {n : ℕ} {β : Λ} {Δ : List ℕ} {Γ Γ' : Kids Λ} (R : Kids Λ) → KRun lt str n Γ Γ'
+        → KRun lt str n (kid β Δ Γ R) (kid β Δ Γ' R)
+    run-head R KRun.stop = KRun.stop
+    run-head R (KRun.step s r) = KRun.step (KStep.inside s Repl.here) (run-head R r)
+
+    step-tail : {β : Λ} {Δ : List ℕ} {Γ R R' : Kids Λ} → KStep lt str R R'
+        → KStep lt str (kid β Δ Γ R) (kid β Δ Γ R')
+    step-tail (KStep.swap e) = KStep.swap (Exch.there e)
+    step-tail (KStep.inside s p) = KStep.inside s (Repl.there p)
+
+    run-tail : {n : ℕ} {β : Λ} {Δ : List ℕ} {Γ R R' : Kids Λ} → KRun lt str n R R'
+        → KRun lt str n (kid β Δ Γ R) (kid β Δ Γ R')
+    run-tail KRun.stop = KRun.stop
+    run-tail (KRun.step s r) = KRun.step (step-tail s) (run-tail r)
+
+    pub sort : (K L : Kids Λ) → Fits Same L K none → (n : ℕ) × KRun lt str n L K × (n ≤ ksize K)
+    sort none _ Fits.empty = (0, KRun.stop, zero-le)
+    sort (kid β Δ Γ K) L (Fits.child {Δ'} {Γ'} p s f e) =
+        let a = front (subst (λ D. Pick β D Γ' L _) (sym s) p) in
+        let b = sort Γ Γ' f in
+        let c = sort K a.0 (fits-trans e a.4 refl) in
+        (a.1 + (b.0 + c.0), run-append a.2 (run-append (run-head a.0 b.1) (run-tail c.1)),
+          given a.3 (
+            given b.2 (
+              given c.2 (
+                lin (a.1 ∷ b.0 ∷ c.0 ∷ len Δ ∷ ksize Γ ∷ [ ksize K ])
+                  ((((v 0 ⊕ (v 1 ⊕ v 2)) ⊕ cn 1) ⊕ v 4) ⊕ v 5)
+                  ((((v 3 ⊕ (v 4 ⊕ v 5)) ⊕ cn 1) ⊕ v 0) ⊕ v 1 ⊕ v 2) refl))))
