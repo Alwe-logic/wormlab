@@ -13,7 +13,7 @@ wormlab の答えに証拠（導出か反例モデル）を付けて、[AnTT](ht
 | `Rc.Irrefl.irreflexive` | worm a について a ⊬ ⟨n⟩a | [FD, Lemma 3.8] |
 | `Rc.Bound.short-proof`・`cubic-symbols` | φ ⊢ ψ が成り立てば、36\|φ\|\|ψ\| 歩以下の木の RC 導出がある。現れる式の大きさは \|φ\| + 2\|ψ\| + 1 以下、記号の数は 144\|φ\|\|ψ\|(\|φ\| + \|ψ\|) 以下 | 計算量のノートの定理 B（導出の大きさ） |
 | `Rc.Horn.program-correct`・`program-size`・`two-premises` | φ ⊢ ψ は、命題 Horn 節の列の最小モデルに (根, ψ) が入ることと同じ。節は 3\|φ\|\|ψ\| 個以下、前提はどれも 2 個以下 | 計算量のノートの定理 A（節の列を作る時間と、最小モデルを線形時間で計算できることは形式化していない） |
-| `Rc.PathClosure.closure-explicit`・`closure-decides` | φ の標準木の閉包（辺・推移性・単調性・J の最小の関係）の明示式。φ ⊢ ψ ⟺ 閉包の根で ψ が真 | 計算量のノートの Prop 3.9・Fact 2.8 |
+| `Rc.PathClosure.closure-explicit`・`closure-decides` | φ の標準木の閉包（辺・推移性・単調性・J の最小の関係）の明示式。φ ⊢ ψ ⟺ 閉包の根で ψ が真 | 計算量のノートの Prop 3.9・Fact 2.9 |
 | `Rc.Hitting.hitting` | 様相が最小の 1 つだけのシーケントで、「どの A_i も、ある B_j と交わらない」を表せる | 計算量のノートの Thm 3.7 の中の同値（予想と計算時間は形式化していない） |
 | `Rc.Dag.linear-lower`・`nested-symbols`、`Wc.Dag`・`Bc.Dag` の同じ名前の定理 | ⟨0⟩^k⟨1⟩⊤ ⊢ ⟨0⟩^k⊤ と、それに当たる WC・BC のシーケントの導出は、行の共有を許しても k 歩以上・大きさ k²/2 以上。k に比例する歩数・k² に比例する大きさの木がある | 計算量のノートの Prop 7.1 |
 | `Rc.RewriteUpper.upper` | φ ⊢ ψ が成り立てば、[SJFD] の木の書き換えの正規な列で、9\|φ\|\|ψ\| 歩以下、どの木の大きさも 6\|φ\|\|ψ\| 以下のものがある | 計算量のノートの Thm 8.3（上界。計算の時間は形式化していない） |
