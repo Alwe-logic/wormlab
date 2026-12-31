@@ -13,7 +13,7 @@ from std.Nat use
     zero-le, ℕ, ◌*◌, ◌+◌, ◌≤◌
 from std.Path use refl, sym
 from wormlab.Bc.Basic use le-lt, le-trans, lt-le, lt-to-le, sound
-from wormlab.Bc.Derivation use BC, Le, Lt, Main, Theory
+from wormlab.Bc.Derivation use BC, Le, Lt, Main, TBC, Theory, from-main
 from wormlab.Bc.Frame use IsBC
 from wormlab.Bc.Size use Each, Under, br, bsize, steps
 from wormlab.Bc.Syntactic use mods
@@ -204,7 +204,7 @@ mod _ (φ : Spf 𝔅) where
   at-mods [] g k m = m
   at-mods (e ∷ x) g k m = at-mods x g.1 k (fac-mods g.0 k (there m))
 
-  edge-mods : (e : 𝔅 × Spf 𝔅) (x : World 𝔅) → Good (e ∷ x) → e.0 ∈ mods φ
+  pub edge-mods : (e : 𝔅 × Spf 𝔅) (x : World 𝔅) → Good (e ∷ x) → e.0 ∈ mods φ
   edge-mods e x g = at-mods x g.1 e.0 (fac-mods g.0 e.0 here)
 
   -- 道の上の和は、φ 全体の和以下
@@ -811,13 +811,31 @@ mod _ {T : Theory} {w : Weight T} {φ ψ : Spf 𝔅} {Mc Jc : 𝔅 → 𝔅 → 
             (le_trans (lin [ br l, bsize χ ] (2 ⊛ v 1) (2 ⊛ ((v 0 ⊕ cn 1) ⊕ v 1)) refl) p)
             (λ k m. q k (there m)) s.0 s.1.0 s.2)
 
--- 主定理。M は ‖φ‖ + 2‖ψ‖ + 1 以上ならよい
-pub short : {T : Theory} {w : Weight T} (φ ψ : Spf 𝔅) {Mc Jc : 𝔅 → 𝔅 → ℕ}
-    → Sides T w φ ψ Mc Jc
-    → (M : ℕ) → bsize φ + 2 * bsize ψ + 1 ≤ M
-    → BC φ ψ
-    → Sz T w M
-      (37 * size φ * size ψ + msum (λ l. msum (λ k. Mc k l) φ + msum (λ k. Jc k l) φ) ψ) φ ψ
-short φ ψ S M r d =
-    let s = sound φ ψ d (frame φ) (frame-bc φ) (val φ) [] (forces-at φ φ [] tt λ θ f. f) in
-    eval S M (2 * bsize ψ) r ψ (le_refl _) (λ l m. m) [] tt s
+-- 主定理。M は ‖φ‖ + 2‖ψ‖ + 1 以上ならよい。根で ψ が真であることだけを使う
+mod _ (φ ψ : Spf 𝔅) where
+  abbrev pub At-root : Type 0
+  At-root = Forces (frame φ) (val φ) [] ψ
+
+  pub at-root : BC φ ψ → At-root
+  at-root d = sound φ ψ d (frame φ) (frame-bc φ) (val φ) [] (forces-at φ φ [] tt λ θ f. f)
+
+  abbrev pub budget : (Mc Jc : 𝔅 → 𝔅 → ℕ) → ℕ
+  budget Mc Jc =
+      37 * size φ * size ψ + msum (λ l. msum (λ k. Mc k l) φ + msum (λ k. Jc k l) φ) ψ
+
+  pub short : {T : Theory} {w : Weight T} {Mc Jc : 𝔅 → 𝔅 → ℕ}
+      → Sides T w φ ψ Mc Jc
+      → (M : ℕ) → bsize φ + 2 * bsize ψ + 1 ≤ M
+      → At-root
+      → Sz T w M (budget Mc Jc) φ ψ
+  short S M r s = eval S M (2 * bsize ψ) r ψ (le_refl _) (λ l m. m) [] tt s
+
+  -- 根で ψ が真なら φ ⊢ ψ
+  pub from-root : At-root → BC φ ψ
+  from-root s =
+      let sides : Sides TBC (λ σ d. 0) φ ψ (λ k l. 0) (λ k l. 0) = record {
+        same = λ k m. (BC.Id, zero-le);
+        mon = λ k l m n h. (h.0, h.1, zero-le);
+        jj = λ k l m n h. (h, zero-le);
+      } in
+      from-main (short sides (bsize φ + 2 * bsize ψ + 1) (le_refl _) s).tree

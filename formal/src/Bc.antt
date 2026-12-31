@@ -20,6 +20,8 @@ pub mod FamilyH
 pub mod Short
 pub mod Counting
 pub mod TreeShort
+pub mod Relabel
+pub mod Subexp
 pub mod Compare
 pub mod Rank
 pub mod Autonomous
