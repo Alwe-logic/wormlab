@@ -1,4 +1,4 @@
--- 木の BC 導出(Bc.TreeShort の Tree)の組み立ての道具。計算量のノートの Thm 6.20 の証明の Claim 1。
+-- 木の BC 導出(Bc.TreeShort の Tree)の組み立ての道具。計算量のノートの Lemma 6.21。
 --   erase :末尾 t(⊤ か () で始まる語)の前の語 u を消す。u t ⊢ t
 --   join  :文字 ⊤ を持たない語 v のうしろに ()r をつなぐ。v ∧ ()r ⊢ v ()r
 -- 語 x の式の大きさは br x + 1。現れる式はどれも M 以下。
@@ -215,7 +215,7 @@ mod _ {M : ℕ} where
             (le_trans (lin [ br u, br a ] (v 0 ⊕ cn 0 ⊕ cn 1) (v 0 ⊕ v 1 ⊕ cn 1) refl) p)
             (top! (fits a (le_trans (lin [ br a, br u ] (v 0 ⊕ cn 1) (v 1 ⊕ v 0 ⊕ cn 1) refl) p)))))
 
-  -- ノートの Claim 1 (1)
+  -- ノートの Lemma 6.21 (ii)
   erase-go : (u r : 𝔅)
       → br u + br r + 2 ≤ M
       → Tree M (6 * br u + 1) (word (u ⋅ 𝔅.⟨◌⟩◌ 𝔅.⊤ r)) (word (𝔅.⟨◌⟩◌ 𝔅.⊤ r))
@@ -261,7 +261,7 @@ mod _ {M : ℕ} where
       erase-go u r
         (le_trans (lin [ br u, br r ] (v 0 ⊕ v 1 ⊕ cn 2) (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1) ⊕ cn 1) refl) p)
 
-  -- ノートの Claim 1 (2)
+  -- ノートの Lemma 6.21 (iii)
   pub join : {u : 𝔅}
       → NoTop u
       → (r : 𝔅) → br u + br r + 4 ≤ M

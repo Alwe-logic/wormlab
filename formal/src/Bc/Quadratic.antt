@@ -1,4 +1,4 @@
--- BC の木の導出の二次の上界。計算量のノートの Thm 6.20(定理 D (iii))。
+-- BC の木の導出の二次の上界。計算量のノートの Thm 6.29(定理 D (iii))。
 --   quadratic :φ ⊢ ψ が成り立てば、歩数が ‖φ‖ ‖ψ‖ の定数倍以下で、どの式の大きさも ‖φ‖ + ‖ψ‖ の定数倍以下の木の導出がある
 -- 語の比較 x ⊢ z を、Bc.Route の道に沿って、ノートの j-chain で導く。z の文字 c と x の文字 k が (Mon) と (J) の
 -- 両方で比べられるのは、c ◁ k で道が折り返すところだけ。そこでは Bc.Halve の分割を使い、挿入 k ⊢ k[c] を
@@ -87,7 +87,7 @@ mod _ {M : ℕ} where
         pair! q (cut! f (mon! false (rhs f) (rhs g) (id! (wormlab.Bc.Build.inner l a (rhs f))) t))
           (snd! p))
 
-  -- ノートの「One step up」。l' = k[p, q]。p は消費する記録の挿入、q は新しく使う挿入
+  -- ノートの Prop 6.28 の証明の Claim 3。l' = k[p, q]。p は消費する記録の挿入、q は新しく使う挿入
   core : (k a : 𝔅) (p q : Ins) (d' d c w : 𝔅) {n0 n1 na nj nf : ℕ} (i : Bool)
       → br k + bi p + bi q + br a + br d + 4 ≤ M
       → br k + bi p + bi q + br a + br d' + 4 ≤ M
@@ -1286,7 +1286,7 @@ mod _ (N : ℕ) where
           lift wide-enough (both-large (br k) (br l) (suc-le-suc zero-le) (suc-le-suc zero-le))
             (ask! (oracle wide-enough N N (le_refl N) (le_refl _)) k l i p d)
 
--- 計算量のノートの Thm 6.20(定理 D (iii))
+-- 計算量のノートの Thm 6.29(定理 D (iii))
 pub quadratic : (φ ψ : Spf 𝔅)
     → BC φ ψ
     → (π : BC φ ψ) × (tsize π ≤ 432 * bsize φ * bsize ψ)
