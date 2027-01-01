@@ -1,4 +1,4 @@
--- 族 H(TreeLower の X_d、Y_d)は、結論に出ない語を副条件に使えば、木としても O(d³) 節で導出できる。
+-- 族 H(TreeLower の e_d、f_d)は、結論に出ない語を副条件に使えば、木としても O(d³) 節で導出できる。
 -- だから正規形の導出(TreeLower の下界 2^{d+1} − 1)は、木の大きさでは指数的に損をする。
 -- 塔 wrap i (ones n) は ()^n に括弧を i 重にかぶせた語。a ⊢ q、a ⊢ ()q、q ⊢ y から (a)⊤ ⊢ ()(y)⊤ が、
 -- それぞれを 1 回ずつ使って出る(loop)。q を a のすぐ下の塔に取ると、高い副条件は q ⊢ y の 1 回で済む。
@@ -148,7 +148,7 @@ spread k c i =
 
 -- ------------------------------------------------------------ 高い副条件の側
 
--- 塔 wrap i ()^{i+2} ⊢ Y_{i+1}
+-- 塔 wrap i ()^{i+2} ⊢ f_{i+1}
 climb : (i : ℕ)
     → Sized
         (word (wrap i (ones (suc (suc i)))))
@@ -189,7 +189,7 @@ X-wrap (suc e) = ap (λ z. 𝔅.⟨◌⟩◌ z 𝔅.⊤) (X-wrap e)
 peak : ℕ → ℕ
 peak e = ((2 * cu e + 21 * sq e) + 62 * e) + 53
 
--- X_{e+2} ⊢ Y_{e+2}
+-- e_{e+2} ⊢ f_{e+2}
 weak-peak : (e : ℕ) → Sized (word (X (suc (suc e)))) (word (Y (suc (suc e)))) (peak e)
 unfolding peak
 weak-peak e =

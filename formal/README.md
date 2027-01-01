@@ -13,8 +13,10 @@ wormlab の答えに証拠（導出か反例モデル）を付けて、[AnTT](ht
 | `Rc.Irrefl.irreflexive` | worm a について a ⊬ ⟨n⟩a | [FD, Lemma 3.8] |
 | `Rc.Bound.short-proof`・`cubic-symbols` | φ ⊢ ψ が成り立てば、36\|φ\|\|ψ\| 歩以下の木の RC 導出がある。現れる式の大きさは \|φ\| + 2\|ψ\| + 1 以下、記号の数は 144\|φ\|\|ψ\|(\|φ\| + \|ψ\|) 以下 | 計算量のノートの定理 B（導出の大きさ） |
 | `Rc.Horn.program-correct`・`program-size`・`two-premises` | φ ⊢ ψ は、命題 Horn 節の列の最小モデルに (根, ψ) が入ることと同じ。節は 3\|φ\|\|ψ\| 個以下、前提はどれも 2 個以下 | 計算量のノートの定理 A（節の列を作る時間と、最小モデルを線形時間で計算できることは形式化していない） |
-| `Rc.PathClosure.closure-explicit`・`closure-decides` | φ の標準木の閉包（辺・推移性・単調性・J の最小の関係）の明示式。φ ⊢ ψ ⟺ 閉包の根で ψ が真 | 計算量のノートの Prop 3.9・Fact 2.9 |
-| `Rc.Hitting.hitting` | 様相が最小の 1 つだけのシーケントで、「どの A_i も、ある B_j と交わらない」を表せる | 計算量のノートの Thm 3.7 の中の同値（予想と計算時間は形式化していない） |
+| `Rc.PathClosure.closure-explicit`・`closure-decides` | φ の標準木の閉包（辺・推移性・単調性・J の最小の関係）の明示式。φ ⊢ ψ ⟺ 閉包の根で ψ が真 | 計算量のノートの Prop 3.3 (i) ⟺ (iii)・Fact 2.9 |
+| `Rc.Ultra.ultra-zero`・`ultra-sym`・`ultra-triangle`・`ultra-branch`・`same-ball` | 標準木の 2 点を結ぶ道の最小ラベル μ は、順序を逆にした超距離。μ(x, y) > β ⟺ x と y の球のいちばん上の点 rt が同じ | 計算量のノートの Lemma 3.2 |
+| `Rc.Ultra.closure-distance`・`sheets` | 閉包の関係 x R_β y は「μ(x, y) ≥ β かつ rt_β(x) は y の真の祖先」。μ(x, y) > β は、R_γ（γ > β）が生成する同値関係 | 計算量のノートの Prop 3.3 (i) ⟺ (ii) と、そのあとの段落 |
+| `Rc.Hitting.hitting` | 様相が最小の 1 つだけのシーケントで、「どの A_i も、ある B_j と交わらない」を表せる | 計算量のノートの Thm 3.8 の中の同値（予想と計算時間は形式化していない） |
 | `Rc.Dag.linear-lower`・`nested-symbols`、`Wc.Dag`・`Bc.Dag` の同じ名前の定理 | ⟨0⟩^k⟨1⟩⊤ ⊢ ⟨0⟩^k⊤ と、それに当たる WC・BC のシーケントの導出は、行の共有を許しても k 歩以上・大きさ k²/2 以上。k に比例する歩数・k² に比例する大きさの木がある | 計算量のノートの Prop 7.1 |
 | `Rc.RewriteUpper.upper` | φ ⊢ ψ が成り立てば、[SJFD] の木の書き換えの正規な列で、9\|φ\|\|ψ\| 歩以下、どの木の大きさも 6\|φ\|\|ψ\| 以下のものがある | 計算量のノートの Thm 8.3（上界。計算の時間は形式化していない） |
 | `Rc.RewriteLower.lower`・`derivable` | ⟨0⟩^r p ⊢ ⟨0⟩p ∧ … ∧ ⟨0⟩p（s 個）の正規な列は s(r − 1) 歩以上 | 計算量のノートの Thm 8.3（下界） |
@@ -52,20 +54,20 @@ BC の意味論の論文（claude/bc-semantics-paper.tex）。仮定をすべて
 | `Bc.Shared.shared` | φ ⊢ ψ が成り立てば、455‖φ‖‖ψ‖ 歩以下、記号の数 1820‖φ‖‖ψ‖(‖φ‖ + ‖ψ‖) 以下の導出（行の共有を許す）がある。‖φ‖ は番号の括弧も数えた大きさ | 計算量のノートの定理 D (iii)、Thm 6.14 (i) |
 | `Bc.TreeShort.tree` | φ の番号がどれも（または ψ の番号がどれも）深さ d 以下なら、270·2^d‖φ‖‖ψ‖ 歩以下の木の導出がある。記号の数は、その 4(‖φ‖ + ‖ψ‖) 倍以下 | 計算量のノートの Thm 6.14 (ii) |
 | `Bc.Subexp.subexp` | n = ‖φ‖ + ‖ψ‖ ≤ r² なら、17400·2^{2r}(n + 1)²‖φ‖‖ψ‖ 歩以下で、どの式も大きさ 4n + 10 以下の木の導出がある（r = ⌈√n⌉ で 2^{O(√n)}） | 計算量のノートの定理 D (iv)、Thm 6.20 |
-| `Bc.Short.short` | 上の 3 つに共通の構成。副条件の費用を、番号の出現の組ごとに (Mon) 1 つと (J) 1 つの分だけ数える | 計算量のノートの Prop 4.7・Lemma 6.12 |
-| `Bc.FamilyH.strict-steps`・`weak-steps`・`strict-symbols`・`weak-symbols`・`linear-needed` | 族 x_d ⊢ y_d、x_d ⊢ ()y_d に、26d + 1 歩以下・大きさ 56(d + 1)² 以下の木の導出がある。どの導出も d + 1 歩以上・大きさ d(d + 1)/2 以上 | 計算量のノートの Prop 6.19 (ii) |
-| `Bc.TreeSize.normal-exists`・`Bc.TreeLower.normal-tree-lower` | 導出できるシーケントには正規形の導出（副条件は結論に出る語と ⊤ の比較だけ）があるが、X_d ⊢ ()Y_d の正規形の導出を木に書くと、どれも 2^{d+1} − 1 節以上 | bc-tree-size.md §2 |
+| `Bc.Short.short` | 上の 3 つに共通の構成。副条件の費用を、番号の出現の組ごとに (Mon) 1 つと (J) 1 つの分だけ数える | 計算量のノートの Prop 4.9・Lemma 6.13 |
+| `Bc.FamilyH.strict-steps`・`weak-steps`・`strict-symbols`・`weak-symbols`・`linear-needed` | 族 e_d ⊢ f_d、e_d ⊢ ()f_d に、26d + 1 歩以下・大きさ 56(d + 1)² 以下の木の導出がある。どの導出も d + 1 歩以上・大きさ d(d + 1)/2 以上 | 計算量のノートの Prop 6.19 (ii) |
+| `Bc.TreeSize.normal-exists`・`Bc.TreeLower.normal-tree-lower` | 導出できるシーケントには正規形の導出（副条件は結論に出る語と ⊤ の比較だけ）があるが、e_d ⊢ ()f_d の正規形の導出を木に書くと、どれも 2^{d+1} − 1 節以上 | bc-tree-size.md §2 |
 | `Bc.TreeUpper.tree-upper` | 同じシーケントに、結論に出ない語を副条件に使う 3(d + 1)³ 節以下の木の導出がある | bc-tree-size.md §3 |
 | `Bc.Compare.compare-correct` | 括弧語の構文的な比較の手続きは正しい | bracket.rs の `cmp_syntactic` |
 | `Bc.Compare.normal-equal`・`normal-unique`・`normal-iff` | 正規形の手続き：元の語と同値で、a ≡ b ⟺ 正規形が同じ文字列 | bracket.rs の `normal_form_syntactic` |
-| `Bc.Rank.rank-correct`・`sequent-by-ranks` | 括弧語の有限個に、深さごとに番号を付ける手続きは正しい。番号に直せば、BC のシーケントは自然数の RC のシーケント | 計算量のノートの Thm 6.8・定理 D (i)(ii)（時間は形式化していない） |
+| `Bc.Rank.rank-correct`・`sequent-by-ranks` | 括弧語の有限個に、深さごとに番号を付ける手続きは正しい。番号に直せば、BC のシーケントは自然数の RC のシーケント | 計算量のノートの Thm 6.9・6.10（定理 D (i)(ii)）（時間は形式化していない） |
 | `Bc.Sharp.sharp` | 副条件は「φ の番号と ψ の番号」の比較と k ⊢ k だけでよい | 論文にはない |
 | `Bwc.Final.theorem-a` | 括弧語のシーケントについて BWC = BC | bwc.md 定理 A |
 | `Bwc.Final.trichotomy`・`decidable`・`embeds`・`not-right-monotone`・`below-not-derivable` | 系 A2・A8・A7、§5 | bwc.md |
 | `Bwc.Theorems.local-bwc`、`Bwc.CutFree.D11` | 文字の性質、Cut は除けない | 系 A5、D11 |
 
 論文のうち形式化していないもの：Remark 4.10（RCA₀ で証明できること）、§7（問いだけ）。
-計算量のノートのうち形式化していないもの：実行時間（多項式時間・O(n log n) など）、Thm 3.7 の条件つき下界そのもの（予想を仮定する）、Thm 3.12（LOGCFL と NL）。どれも計算機械のモデルが要る。
+計算量のノートのうち形式化していないもの：実行時間（多項式時間・O(n log n) など）、Thm 3.8 の条件つき下界そのもの（予想を仮定する）、Thm 3.9（LOGCFL と NL）。どれも計算機械のモデルが要る。
 
 Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Final`。
 
@@ -143,6 +145,7 @@ Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Fi
 - `src/Rc/Kripke.antt`：フレーム・条件 `IsRC`・`Forces`（健全性・完全性の定理の文に出てくる）
 - `src/Wc/Syntax.antt`・`src/Wc/Derivation.antt`：worm と WC の規則
 - `src/Rc/Size.antt`：RC の導出の歩数 `steps`・記号の数 `symbols`・式の大きさの上限 `Fit`（`Rc.Bound` の文に出てくる）
+- `src/Rc/Ultra.antt` の `Val`・`μ`・`rt`・`Near`・`Sheet`：道の最小ラベル（`mu-low`・`mu-at` が、最小値であることを言う）、球のいちばん上の点、閉包の式
 - `src/Rc/Horn.antt`：Horn 節 `Clause`・最小モデル `Least`・節の列 `program`
 - `src/Dag.antt` の `Proof`・`total` と、`src/Rc/Dag.antt`・`src/Wc/Dag.antt`・`src/Bc/Dag.antt` の `Line`：行の共有を許す導出と、その大きさ
 - `src/Bc/Size.antt`：括弧語の括弧の数 `br`、BC の式の大きさ `bsize`

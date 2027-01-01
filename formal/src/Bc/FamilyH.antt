@@ -1,5 +1,5 @@
--- 族 H(Bc.TreeLower の X_d ⊢ Y_d と X_d ⊢ ()Y_d)の、制限のない導出。計算量のノートの Prop 6.19 (ii)。
---   上:副条件に結論にない語 ()Y_d を使えば、O(d + 1) 歩・大きさ O((d + 1)²) の木の導出がある
+-- 族 H(Bc.TreeLower の e_d ⊢ f_d と e_d ⊢ ()f_d)の、制限のない導出。計算量のノートの Prop 6.19 (ii)。
+--   上:副条件に結論にない語 ()f_d を使えば、O(d + 1) 歩・大きさ O((d + 1)²) の木の導出がある
 --   下:共有を許しても、d + 1 歩以上、大きさ 1 + … + d 以上が要る
 -- 下界の証明:P_i(Bc.Optimal)から出る比較 a ⊢ b(a ∈ P_(i+1)、b ∉ P_(i+1))の導出には、
 -- それより前に P_i から出る比較の行がある。1 点のフレームでの健全性から出る。
@@ -39,7 +39,7 @@ once b = more {u = up b} {v = b} {φ = ⊤} BC.Id (BC.Mon true BC.Id BC.Id)
 abbrev twice : (b : 𝔅) → BC (⟨ up b ⟩ ⊤) (⟨ 𝔅.⊤ ⟩ ⟨ 𝔅.⊤ ⟩ ⟨ b ⟩ ⊤)
 twice b = more {u = up b} {v = 𝔅.⊤} {φ = ⟨ b ⟩ ⊤} (BC.Mon false BC.Top BC.Id) (once b)
 
--- X_d ⊢ ()Y_d。1 つ小さい d の導出を 1 回だけ使う
+-- e_d ⊢ ()f_d。1 つ小さい d の導出を 1 回だけ使う
 abbrev pub strict : (d : ℕ) → BC (word (X d)) (word (right (Y d) true))
 strict zero = BC.Id
 strict (suc d) = BC.Cut (BC.Mon {b = up (Y d)} false BC.Id (strict d)) (twice (Y d))

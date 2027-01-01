@@ -1,7 +1,7 @@
--- 計算量のノートの定理 A:φ ⊢ ψ は、大きさ O(|φ| |ψ|) の命題 Horn プログラムの最小モデルで決まる。
+-- 計算量のノートの定理 A:φ ⊢ ψ は、大きさ O(|φ| |ψ|) の definite な Horn 論理式の最小モデルで決まる。
 -- 節は、φ の木の点 x と ψ の部分式の出現 χ の組ごとに 3 個以下で、前提はどれも 2 個以下。
--- Horn プログラムの最小モデルが線形時間で計算できること(Dowling–Gallier)と、節を作る時間は形式化していない。
---   (V)(∧) :点の中の規則。(U):辺を上る。(D):辺を下る(ノートの Definition 3.3)
+-- Horn 論理式の最小モデルに入るかが線形時間で計算できること(Dowling–Gallier)と、節を作る時間は形式化していない。
+--   (V)(∧) :点の中の規則。(U):辺を上る。(D):辺を下る(ノートの Definition 3.4)
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
 from std.Nat use le_refl, le_trans, suc, suc-le-suc, zero-le, ℕ, ◌*◌, ◌+◌, ◌≤◌
