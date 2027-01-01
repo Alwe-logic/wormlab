@@ -1,0 +1,257 @@
+-- 論文「判定の計算量」の Def 3.14〜Lemma 3.17:木 B(ψ の木)から木 A(φ の木)への準同型を、番号の小さい辺で切って調べる。
+--   Sat i v x = B の点 v から番号 ≥ i の辺だけで下りた部分に、v ↦ x となる準同型がある(ノートの h ∈ Hom(𝒬_q)、h(v) = x)
+--   M i f d q = そのような準同型で、q の行き先が d(f = at)、𝒟_d のどこか(f = all)、𝒟_d の d 以外(f = below)にあるものがある
+--     d, q が段 i の類のいちばん上の点なら、ノートの F_i^f(𝒟, 𝒬)。段 i + 1 の類のいちばん上の点なら M^f(d, q)
+-- Lemma 3.17(greedy):M i f d q は、M (i+1) f d q が成り立つなら q のすぐ下の類すべてについての M i below d q'、
+--   成り立たなければ d のすぐ下の類のどれかについての M i all d' q で決まる
+from std.List use List
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Nat use
+    dec_le, eq-or-lt_of_le, le_of_eq, le_refl, le_step, le_trans, lt_irrefl, suc, suc-le-suc, ℕ,
+    ℕ_discrete, ◌<◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Rc.Finite use dec-imp, dec-pair, ◌∈◌
+from wormlab.Space.Lists use in-keep, keep, keep-in, keep-once
+from wormlab.Space.Tree use
+    Above, Anc, Nx, Once, Tree, above-anc, anc-above-trans, anc-split, anc-trans, first-step, here,
+    no-loop, nx-above, nx-same, top, top-anc, top-cut, top-le, top-mid, top-up, up
+
+-- 行き先の条件(ノートの f = 0, 1, 2)
+pub data Aim : Type 0 where
+  at : Aim
+  all : Aim
+  below : Aim
+
+-- f ≠ 0
+abbrev pub Free : Aim → Type 0
+Free at = ⊥
+Free all = Unit {0}
+Free below = Unit {0}
+
+-- 段 i の類のすぐ下の類の列
+unfoldable pub nx? : (T : Tree) (i : ℕ) (d y : T.Node) → Dec (Nx T i d y)
+nx? T i d y =
+    elim (dec-pair (dec-imp (T.same? y T.root) (no λ b. b))
+      (dec-pair (ℕ_discrete (T.lab y) i) (T.same? (top T (suc i) (T.par y)) d))) [
+        | yes p ↦ yes (p.0, p.1.0, p.1.1)
+        | no n ↦ no λ p. n (p.0, (p.1, p.2))
+      ]
+
+pub nexts : (T : Tree) → ℕ → T.Node → List T.Node
+nexts T i d = keep (nx? T i d) T.all
+
+pub in-nexts : (T : Tree) (i : ℕ) (d y : T.Node) → (y ∈ nexts T i d) ↔ Nx T i d y
+unfolding nexts
+in-nexts T i d y =
+    (λ h. (keep-in (nx? T i d) T.all y h).1, λ n. in-keep (nx? T i d) T.all y (T.every y) n)
+
+pub nexts-once : (T : Tree) (i : ℕ) (d : T.Node) → Once (nexts T i d)
+unfolding nexts
+nexts-once T i d = keep-once (nx? T i d) T.all T.once
+
+mod _ (A B : Tree) where
+  -- 閉包の関係(論文の Prop 3.3 (ii)):同じ段 β の類にあり、x の段 β + 1 の類のいちばん上の点は y の真の祖先
+  abbrev pub Rel : ℕ → A.Node → A.Node → Type 0
+  Rel β x y = (top A β x ≡ top A β y) × Above A (top A (suc β) x) y
+
+  abbrev pub Props : B.Node → A.Node → Type 0
+  Props v x = (p : ℕ) → p ∈ B.at v → p ∈ A.at x
+
+  pub data Sat (i : ℕ) : B.Node → A.Node → Type 0 where
+    sat : {v : B.Node} {x : A.Node}
+        → Props v x
+        → (y : (w : B.Node) → w ≢ B.root → B.par w ≡ v → i ≤ B.lab w → A.Node)
+        → ((w : B.Node) (n : w ≢ B.root) (e : B.par w ≡ v) (l : i ≤ B.lab w)
+            → Rel (B.lab w) x (y w n e l))
+        → ((w : B.Node) (n : w ≢ B.root) (e : B.par w ≡ v) (l : i ≤ B.lab w) → Sat i w (y w n e l))
+        → Sat i v x
+
+  -- 子 w ごとの行き先
+  abbrev pub Kids : (i : ℕ) → (B.Node → A.Node → Type 0) → B.Node → A.Node → Type 0
+  Kids i S v x =
+      (w : B.Node)
+      → w ≢ B.root
+      → B.par w ≡ v
+      → i ≤ B.lab w
+      → (y : A.Node) × Rel (B.lab w) x y × S w y
+
+  pub make : {i : ℕ} {v : B.Node} {x : A.Node} → Props v x → Kids i (Sat i) v x → Sat i v x
+  make a c = sat a (λ w n e l. (c w n e l).0) (λ w n e l. (c w n e l).1) λ w n e l. (c w n e l).2
+
+  pub kids-of : {i : ℕ} {v : B.Node} {x : A.Node} → Sat i v x → Kids i (Sat i) v x
+  kids-of (sat a y r c) w n e l = (y w n e l, r w n e l, c w n e l)
+
+  pub props-of : {i : ℕ} {v : B.Node} {x : A.Node} → Sat i v x → Props v x
+  props-of (sat a y r c) = a
+
+  pub weaken : {i j : ℕ} {v : B.Node} {x : A.Node} → i ≤ j → Sat i v x → Sat j v x
+  weaken h (sat a y r c) =
+      sat a (λ w n e l. y w n e (le_trans h l)) (λ w n e l. r w n e (le_trans h l))
+        λ w n e l. weaken h (c w n e (le_trans h l))
+
+  abbrev pub Hit : ℕ → Aim → A.Node → A.Node → Type 0
+  Hit i at d x = x ≡ d
+  Hit i all d x = (top A i x ≡ top A i d) × Anc A d x
+  Hit i below d x = (top A i x ≡ top A i d) × Above A d x
+
+  abbrev pub M : ℕ → Aim → A.Node → B.Node → Type 0
+  M i f d q = (x : A.Node) × Hit i f d x × Sat i q x
+
+  hit-in : (i : ℕ) (f : Aim) {d x : A.Node} → Hit i f d x → (top A i x ≡ top A i d) × Anc A d x
+  hit-in i at {d} {x} h = (ap (top A i) h, subst (λ r. Anc A d r) (sym h) here)
+  hit-in i all h = h
+  hit-in i below h = (h.0, above-anc A h.1)
+
+  -- 段 i + 1 の類のいちばん上の点は、下の点の類のいちばん上の点より下にない
+  low : (j : ℕ) {d x : A.Node} → top A j d ≡ d → Anc A d x → Anc A d (top A j x)
+  low j {d} {x} t p = elim (anc-split A p (top-anc A j x)) [
+    | inl q ↦ q
+    | inr q ↦ subst (λ r. Anc A r (top A j x)) (sym (top-mid A j q p) ∙ t) here
+  ]
+
+  -- 段 i + 1 の類の中は、1 つの類の中へ写る
+  walk : (i : ℕ) {q : B.Node} {x : A.Node}
+      → top B (suc i) q ≡ q
+      → Sat i q x
+      → {v : B.Node} → Anc B q v
+      → top B (suc i) v ≡ q
+      → (z : A.Node) × Sat i v z × (top A (suc i) z ≡ top A (suc i) x)
+  walk i {q} {x} t s here e = (x, s, refl)
+  walk i {q} {x} t s (up {x = v} n p) e = go (dec_le (suc i) (B.lab v)) λ r. walk i t s p r
+    where
+      next :
+          suc i ≤ B.lab v
+          → ((z : A.Node) × Sat i (B.par v) z × (top A (suc i) z ≡ top A (suc i) x))
+          → (z : A.Node) × Sat i v z × (top A (suc i) z ≡ top A (suc i) x)
+      next l (z, c, r) =
+          let s' = kids-of c v n refl (le_trans (le_step (le_refl i)) l) in
+          (s'.0, s'.2,
+            sym (top-le A (suc i) (B.lab v) l s'.0)
+              ∙ (ap (top A (suc i)) (sym s'.1.0) ∙ (top-le A (suc i) (B.lab v) l z ∙ r)))
+
+      go :
+          Dec (suc i ≤ B.lab v)
+          → (top B (suc i) (B.par v) ≡ q
+              → (z : A.Node) × Sat i (B.par v) z × (top A (suc i) z ≡ top A (suc i) x))
+          → (z : A.Node) × Sat i v z × (top A (suc i) z ≡ top A (suc i) x)
+      go (yes l) f = next l (f (sym (top-up B (suc i) v n l) ∙ e))
+      go (no l) f =
+          absurd (
+            no-loop B here (subst (λ r. Above B q r) (sym (top-cut B (suc i) v λ _. l) ∙ e) (n, p)))
+
+  -- Lemma 3.17 の四つの部分
+  pub split-down : (i : ℕ) (f : Aim) {d : A.Node} {q q' : B.Node}
+      → top A (suc i) d ≡ d
+      → top B (suc i) q ≡ q
+      → M i f d q
+      → Nx B i q q'
+      → M i below d q'
+  split-down i f {d} {q} {q'} td tq (x, h, s) n = go (walk i tq s (nx-above B n).1 n.2)
+    where
+      g : (top A i x ≡ top A i d) × Anc A d x
+      g = hit-in i f h
+
+      go :
+          ((z : A.Node) × Sat i (B.par q') z × (top A (suc i) z ≡ top A (suc i) x)) → M i below d q'
+      go (z, c, r) =
+          let s' = kids-of c q' n.0 refl (le_of_eq (sym n.1)) in
+          let rel = subst (λ k. Rel k z s'.0) n.1 s'.1 in
+          let same = ap (top A i) r in
+          (s'.0,
+            (sym rel.0
+                ∙ (sym (top-le A i (suc i) (le_step (le_refl i)) z)
+                    ∙ (same ∙ (top-le A i (suc i) (le_step (le_refl i)) x ∙ g.0))),
+              anc-above-trans A (low (suc i) td g.1) (subst (λ b. Above A b s'.0) r rel.1)),
+            s'.2)
+
+  pub split-step : (i : ℕ) (f : Aim) {d : A.Node} {q : B.Node}
+      → top A (suc i) d ≡ d
+      → M i f d q
+      → M (suc i) f d q ⊎ (Free f × ((d' : A.Node) × Nx A i d d' × M i all d' q))
+  split-step i at td (x, h, s) = inl (x, h, weaken (le_step (le_refl i)) s)
+  split-step i all {d} {q} td (x, h, s) = elim (first-step A i td h.1 h.0) [
+    | inl e ↦ inl (x, (e ∙ sym td, h.1), weaken (le_step (le_refl i)) s)
+    | inr y ↦ inr (tt, (y.0, y.1, (x, (h.0 ∙ sym (nx-same A y.1), y.2), s)))
+  ]
+  split-step i below {d} {q} td (x, h, s) = elim (first-step A i td (above-anc A h.1) h.0) [
+    | inl e ↦ inl (x, (e ∙ sym td, h.1), weaken (le_step (le_refl i)) s)
+    | inr y ↦ inr (tt, (y.0, y.1, (x, (h.0 ∙ sym (nx-same A y.1), y.2), s)))
+  ]
+
+  glue : (i : ℕ) {d : A.Node} {q : B.Node}
+      → ((q' : B.Node) → Nx B i q q' → M i below d q')
+      → {v : B.Node} {x : A.Node} → Sat (suc i) v x
+      → top A (suc i) x ≡ d
+      → top B (suc i) v ≡ q
+      → Sat i v x
+  glue i {d} {q} g (sat {v} {x} a y r c) ex ev = make a λ w n p l.
+      go w n p l (dec_le (suc i) (B.lab w)) λ l'. (y w n p l', r w n p l',
+        glue i g (c w n p l') (inside w l' (y w n p l') (r w n p l')) (sym (top-up' w n l' p) ∙ ev))
+    where
+      inside :
+          (w : B.Node) → suc i ≤ B.lab w → (y : A.Node) → Rel (B.lab w) x y → top A (suc i) y ≡ d
+      inside w l y r =
+          sym (top-le A (suc i) (B.lab w) l y)
+          ∙ (ap (top A (suc i)) (sym r.0) ∙ (top-le A (suc i) (B.lab w) l x ∙ ex))
+
+      top-up' : (w : B.Node)
+          → w ≢ B.root
+          → suc i ≤ B.lab w
+          → B.par w ≡ v
+          → top B (suc i) v ≡ top B (suc i) w
+      top-up' w n l p = ap (top B (suc i)) (sym p) ∙ sym (top-up B (suc i) w n l)
+
+      go : (w : B.Node)
+          → w ≢ B.root
+          → B.par w ≡ v
+          → i ≤ B.lab w
+          → Dec (suc i ≤ B.lab w)
+          → (suc i ≤ B.lab w → (y : A.Node) × Rel (B.lab w) x y × Sat i w y)
+          → (y : A.Node) × Rel (B.lab w) x y × Sat i w y
+      go w n p l (yes l') f = f l'
+      go w n p l (no l') f =
+          let e : i ≡ B.lab w = elim (eq-or-lt_of_le l) [ inl r ↦ r | inr r ↦ absurd (l' r) ] in
+          let m = g w (n, sym e, ap (top B (suc i)) p ∙ ev) in
+          let same =
+            sym (top-le A i (suc i) (le_step (le_refl i)) x) ∙ (ap (top A i) ex ∙ sym m.1.0) in
+          (m.0, subst (λ k. Rel k x m.0) e (same, subst (λ b. Above A b m.0) (sym ex) m.1.1), m.2)
+
+  pub join : (i : ℕ) (f : Aim) {d : A.Node} {q : B.Node}
+      → top A (suc i) d ≡ d
+      → top B (suc i) q ≡ q
+      → M (suc i) f d q
+      → ((q' : B.Node) → Nx B i q q' → M i below d q')
+      → M i f d q
+  join i f {d} {q} td tq (x, h, s) g =
+      let k = hit-in (suc i) f h in (x, lift f h, glue i g s (k.0 ∙ td) tq)
+    where
+      down : top A (suc i) x ≡ top A (suc i) d → top A i x ≡ top A i d
+      down e =
+          sym (top-le A i (suc i) (le_step (le_refl i)) x)
+          ∙ (ap (top A i) e ∙ top-le A i (suc i) (le_step (le_refl i)) d)
+
+      lift : (f : Aim) → Hit (suc i) f d x → Hit i f d x
+      lift at h = h
+      lift all h = (down h.0, h.1)
+      lift below h = (down h.0, h.1)
+
+  pub raise : (i : ℕ) (f : Aim) {d d' : A.Node} {q : B.Node}
+      → Free f
+      → Nx A i d d'
+      → M i all d' q
+      → M i f d q
+  raise i at u n m = elim u [ ]
+  raise i all {d} {d'} u n (x, h, s) =
+      (x, (h.0 ∙ nx-same A n, anc-trans A (above-anc A (nx-above A n)) h.1), s)
+  raise i below {d} {d'} u n (x, h, s) = (x, (h.0 ∙ nx-same A n, go h.1), s)
+    where
+      go : {x : A.Node} → Anc A d' x → Above A d x
+      go here = nx-above A n
+      go (up m p) = (m, anc-trans A (above-anc A (nx-above A n)) p)
+
+  -- 最後の段(どの番号よりも大きい m):類は 1 点
+  pub last-sat : (m : ℕ)
+      → ((w : B.Node) → w ≢ B.root → B.lab w < m)
+      → {v : B.Node} {x : A.Node} → Props v x
+      → Sat m v x
+  last-sat m h a = make a λ w n e l. absurd (lt_irrefl m (le_trans (suc-le-suc l) (h w n)))

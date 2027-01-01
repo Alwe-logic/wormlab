@@ -1,0 +1,579 @@
+-- 機械 Space.Machine の正しさと、途中の大きさの上界。論文「判定の計算量」Thm 3.9 の証明の Claim 1〜3 と「The space」に当たる。
+--   Call(i, 𝒟, 𝒬) は、スタックを元に戻して値 F_i(𝒟, 𝒬) を返す。途中の大きさは、始めのスタックより 52⌊log₂ W⌋ + 26 を超えて増えない
+from std.Bool use Bool, false
+from std.List use List, [], length, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Nat use
+    add-le-add, le-add_left, le-add_right, le_of_eq, le_of_suc-le-suc, le_refl, le_trans, lt_irrefl,
+    lt_of_not-le, one-le-mul, suc, suc-add, suc-le-suc, two-pow-succ, zero, zero-add, zero-le, ℕ,
+    ℕ_discrete, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from wormlab.Lin use cn, given, lin, times-right, v, ◌⊕◌, ◌⊛◌
+from wormlab.Rc.Finite use all-dec, in-dec, ◌∈◌
+from wormlab.Space.Code use
+    Code, Heavy, K, K-le, K-light, K-pos, code, decode-code, first, first-in, heavy-first, heavy?,
+    rank, rank-digits, root-in, size-pos, weight, weight-le, weight-pos, whole, whole-all
+from wormlab.Space.Hom use Aim, Props, all, at, below, last-sat, props-of
+from wormlab.Space.Lists use bit, bit-true, bit-yes, bool-ext, not-true
+from wormlab.Space.Log use lg, lg-high, lg-low, lg-mono, pow-mono
+from wormlab.Space.Machine use
+    Done, Frame, Mach, Three, ask-for, base, begin, call, done0, done1, done2, finish, frame, get,
+    give-back, goal, halt, item, mem, open-call, play, resume, ret, run, stack, step
+from wormlab.Space.Tree use Above, Tree, deep, here, no-loop, top, top-last, top-root
+from wormlab.Space.Value use
+    In, State, Under, V, V-in, V-out, greedy, ht, ht-bound, kid-deeper, kid-in, kid-under, kids-in,
+    kids-once, state?, toward-right, under-trans
+from wormlab.Space.Walk use
+    Laws, Local, answered, back, cost, cost-mono, down, local, traverse, up, wait
+
+-- ------------------------------------------------------------ 大きさの計算
+-- 帯 x = ⌊log₂ k⌋ の見込み cost x は 6k 以下
+cost-log : (k : ℕ) → 1 ≤ k → cost (lg k) ≤ 6 * k
+unfolding cost
+cost-log k p =
+    le_trans (le_of_eq (ap (λ t. 3 * t) (two-pow-succ (lg k))))
+      (le_trans (lin [ 2 ^ lg k ] (3 ⊛ (v 0 ⊕ v 0)) (6 ⊛ v 0) refl) (times-right 6 (lg-low p)))
+
+item-fits : (d k : ℕ) → 1 ≤ k → d ≤ k → d + 3 ≤ cost (lg k)
+unfolding cost
+item-fits d k p h =
+    let big = le_trans h (std.Nat.le_of_lt (lg-high k)) in
+    let two : 2 ≤ 2 ^ suc (lg k) = pow-mono {a = 1} {b = suc (lg k)} (suc-le-suc zero-le) in
+    given big (
+      given two (
+        given two (
+          lin (d ∷ 2 ^ suc (lg k) ∷ []) ((((v 0 ⊕ cn 3) ⊕ v 1) ⊕ v 1) ⊕ v 1)
+            (((3 ⊛ v 1 ⊕ v 0) ⊕ cn 2) ⊕ cn 2) refl)))
+
+mod _ (A B : Tree) where
+  -- 途中の大きさが Bd 以下のまま、s から t に着く
+  pub data Reach (Bd : ℕ) : Mach A B → Mach A B → Type 0 where
+    stay : {s : Mach A B} → Reach Bd s s
+    go : {s t : Mach A B} → mem A B s ≤ Bd → Reach Bd (step A B s) t → Reach Bd s t
+
+  pub then : {Bd : ℕ} {s t w : Mach A B} → Reach Bd s t → Reach Bd t w → Reach Bd s w
+  then stay q = q
+  then (go h p) q = go h (then p q)
+
+  -- ノートの F_i(𝒟, 𝒬)
+  abbrev pub F : ℕ → A.Node → B.Node → Three
+  F i D Q = (V A B i (record { d = D; q = Q; f = at }), V A B i (record { d = D; q = Q; f = all }),
+      V A B i (record { d = D; q = Q; f = below }))
+
+  get-F : (i : ℕ) (Z : State A B) → get Z.f (F i Z.d Z.q) ≡ V A B i Z
+  get-F i Z = go Z.f
+    where
+      go : (f : Aim) → get f (F i Z.d Z.q) ≡ V A B i (record { d = Z.d; q = Z.q; f = f })
+      go at = refl
+      go all = refl
+      go below = refl
+
+  -- 見込む大きさ
+  abbrev pub Φ : ℕ → ℕ
+  Φ W = 52 * lg W + 26
+
+  -- 状態 Z の番号の大きさは、帯 b(Z) の見込み以下
+  item-le : (i : ℕ) {D : A.Node} {Q : B.Node} (Z : State A B)
+      → In A B i D Q Z
+      → item A B (code A B i D Q Z) ≤ cost (lg (K A B i D Q Z))
+  item-le i {D} {Q} Z r =
+      item-fits (suc (lg (rank A B i D Q (Z.d, Z.q)))) (K A B i D Q Z) (K-pos A B i D Q Z)
+        (rank-digits A B i r)
+
+  -- 最後の段の値
+  base-right : (m : ℕ)
+      → ((x : A.Node) → x ≢ A.root → A.lab x < m)
+      → ((w : B.Node) → w ≢ B.root → B.lab w < m)
+      → (D : A.Node) (Q : B.Node) → base A B D Q ≡ F m D Q
+  unfolding base
+  base-right m la lb D Q = λ i. (sym e-at i, sym e-all i, sym e-below i)
+    where
+      props : Dec (Props A B Q D)
+      props = all-dec (λ p. p ∈ A.at D) (λ p. in-dec ℕ_discrete p (A.at D)) (B.at Q)
+
+      alone : {x : A.Node} → top A m x ≡ top A m D → x ≡ D
+      alone {x} h = sym (top-last A m la x) ∙ (h ∙ top-last A m la D)
+
+      e-at : V A B m (record { d = D; q = Q; f = at }) ≡ bit props
+      e-at =
+          bool-ext
+            (λ h.
+              let s = V-out A B m (record { d = D; q = Q; f = at }) h in
+              bit-yes props (subst (Props A B Q) s.1 (props-of A B s.2)))
+            λ h.
+              V-in A B m (record { d = D; q = Q; f = at })
+                (D, refl, last-sat A B m lb (bit-true props h))
+
+      e-all : V A B m (record { d = D; q = Q; f = all }) ≡ bit props
+      e-all =
+          bool-ext
+            (λ h.
+              let s = V-out A B m (record { d = D; q = Q; f = all }) h in
+              bit-yes props (subst (Props A B Q) (alone s.1.0) (props-of A B s.2)))
+            λ h.
+              V-in A B m (record { d = D; q = Q; f = all })
+                (D, (refl, here), last-sat A B m lb (bit-true props h))
+
+      e-below : V A B m (record { d = D; q = Q; f = below }) ≡ false
+      e-below = not-true λ h.
+          let s = V-out A B m (record { d = D; q = Q; f = below }) h in
+          no-loop A here (subst (Above A D) (alone s.1.0) s.1.1)
+
+  -- 軽い組では、番号の桁数の 26 倍が、対数の差の 52 倍で払える
+  light-drop : (i : ℕ) {D : A.Node} {Q : B.Node} (Z : State A B)
+      → In A B i D Q Z
+      → ¬ Heavy A B i D Q (Z.d, Z.q)
+      → 26 * (K A B i D Q Z + (lg (weight A B i (Z.d, Z.q)) + lg (weight A B i (Z.d, Z.q))))
+        ≤ 26 * (lg (whole A B i D Q) + lg (whole A B i D Q))
+  light-drop i Z ok m = times-right 26 (K-light A B i ok (le_of_suc-le-suc (lt_of_not-le m)))
+
+  -- 呼び出し元の情報:番号はどれも i + n より小さい
+  abbrev Labels : ℕ → Type 0
+  Labels m = ((x : A.Node) → x ≢ A.root → A.lab x < m) × ((w : B.Node) → w ≢ B.root → B.lab w < m)
+
+  -- 段 i の (𝒟, 𝒬) の計算。φ を積んで Z を呼ぶと値 F_{i+1}(d, q) が返ることを ih で仮定する
+  mod _ (Bd n i : ℕ) (D : A.Node) (Q : B.Node) (σ : List (Frame A B)) (tD : top A i D ≡ D)
+      (tQ : top B i Q ≡ Q) (fits : stack A B σ + Φ (whole A B i D Q) ≤ Bd)
+      (ih : (Z : State A B)
+        → In A B i D Q Z
+        → ¬ Heavy A B i D Q (Z.d, Z.q)
+        → (φ : Frame A B) → frame A B φ ≤ 26 * K A B i D Q Z
+        → Reach Bd
+            (call n (suc i) Z.d Z.q (φ ∷ σ))
+            (ret n (suc i) Z.d Z.q (F (suc i) Z.d Z.q) (φ ∷ σ))) where
+    L : ℕ
+    L = lg (whole A B i D Q)
+
+    tip : ℕ
+    tip = lg (suc L)
+
+    -- 途中の姿は、いちばん上の帯の見込み 3 つ分で収まる
+    room : (h : Option Three) (g : Done) (l : Local (play A B i D Q (goal g)))
+        → local (play A B i D Q (goal g)) l ≤ cost tip + (cost tip + cost tip)
+        → mem A B (run n i D Q h g l σ) ≤ Bd
+    unfolding L tip
+    room h g l p =
+        let c = cost-log (suc L) (suc-le-suc zero-le) in
+        let six = 6 ⊛ (v 2 ⊕ cn 1) in
+        le_trans
+          (given (le_trans p (add-le-add c (add-le-add c c))) (
+            lin [ local (play A B i D Q (goal g)) l, stack A B σ, L ]
+              (((cn 8 ⊕ v 0) ⊕ v 1) ⊕ (six ⊕ (six ⊕ six))) ((v 1 ⊕ (52 ⊛ v 2 ⊕ cn 26)) ⊕ v 0) refl))
+          fits
+
+    b-tip : (Z : State A B) → lg (K A B i D Q Z) ≤ tip
+    unfolding L tip
+    b-tip Z = lg-mono (K-pos A B i D Q Z) (K-le A B i D Q Z)
+
+    -- h には、重い組があればその値が入っている
+    abbrev Good : Option Three → Type 0
+    Good h =
+        (Z : State A B) → In A B i D Q Z → Heavy A B i D Q (Z.d, Z.q) → h ≡ some (F (suc i) Z.d Z.q)
+
+    mod _ (h : Option Three) (good : Good h) where
+      -- 軽い組を呼んで、戻ってくる
+      light : (g : Done) (Z : State A B) (r : List (Code A B × Bool)) (t : Option (Code A B × Bool))
+          → In A B i D Q Z
+          → ¬ Heavy A B i D Q (Z.d, Z.q)
+          → local (play A B i D Q (goal g)) (wait (code A B i D Q Z) r t) ≤ 18 * K A B i D Q Z
+          → Reach Bd
+              (call n
+                (suc i)
+                Z.d Z.q
+                (record { h = h; g = g; z = code A B i D Q Z; r = r; t = t } ∷ σ))
+              (run n i D Q h g
+                (answered (play A B i D Q (goal g)) (code A B i D Q Z) r t (V A B (suc i) Z))
+                σ)
+      unfolding step L
+      light g Z r t ok m p =
+          then (ih Z ok m φ small) (go fine (back-home (top A i Z.d) (top B i Z.q) ok.d-in ok.q-in))
+        where
+          φ : Frame A B
+          φ = record { h = h; g = g; z = code A B i D Q Z; r = r; t = t }
+
+          end : Mach A B
+          end =
+              run n i D Q h g
+                (answered (play A B i D Q (goal g)) (code A B i D Q Z) r t (V A B (suc i) Z)) σ
+
+          small : frame A B φ ≤ 26 * K A B i D Q Z
+          small = given p (
+              given (times-right 8 (K-pos A B i D Q Z)) (
+                lin [ local (play A B i D Q (goal g)) (wait (code A B i D Q Z) r t), K A B i D Q Z ]
+                  (((cn 8 ⊕ v 0) ⊕ 18 ⊛ v 1) ⊕ 8 ⊛ v 1) ((26 ⊛ v 1 ⊕ v 0) ⊕ 8 ⊛ cn 1) refl))
+
+          fine : 8 + stack A B (φ ∷ σ) ≤ Bd
+          fine =
+              le_trans
+                (given small (
+                  given (light-drop i Z ok m) (
+                    lin [ frame A B φ, stack A B σ, K A B i D Q Z, L, lg (weight A B i (Z.d, Z.q)) ]
+                      (((cn 8 ⊕ (v 0 ⊕ v 1)) ⊕ 26 ⊛ v 2) ⊕ 26 ⊛ (v 3 ⊕ v 3))
+                      (((v 1 ⊕ (52 ⊛ v 3 ⊕ cn 26)) ⊕ v 0) ⊕ 26 ⊛ (v 2 ⊕ (v 4 ⊕ v 4))) refl)))
+                fits
+
+          last : (d : Dec (Heavy A B i D Q (Z.d, Z.q)))
+              → Reach Bd (resume A B n i D Q d (F (suc i) Z.d Z.q) (φ ∷ σ)) end
+          last (yes y) = absurd (m y)
+          last (no y) =
+              subst
+                (λ v.
+                  Reach Bd
+                    (run n i D Q h g (answered (play A B i D Q (goal g)) (code A B i D Q Z) r t v)
+                      σ)
+                    end)
+                (sym (get-F (suc i) Z)) stay
+
+          back-home : (D' : A.Node) (Q' : B.Node)
+              → D' ≡ D
+              → Q' ≡ Q
+              → Reach Bd
+                  (resume A B n i D' Q' (heavy? A B i D' Q' (Z.d, Z.q)) (F (suc i) Z.d Z.q) (φ ∷ σ))
+                  end
+          back-home D' Q' e e' =
+              subst₂
+                (λ D' Q'.
+                  Reach Bd
+                    (resume A B n i D' Q' (heavy? A B i D' Q' (Z.d, Z.q)) (F (suc i) Z.d Z.q)
+                      (φ ∷ σ))
+                    end)
+                (sym e) (sym e') (last (heavy? A B i D Q (Z.d, Z.q)))
+
+      -- 答えを待つ姿の一歩(重い組は前に計算した値、軽い組は呼び出し)
+      asked : (g : Done) (Z : State A B) (r : List (Code A B × Bool)) (t : Option (Code A B × Bool))
+          → In A B i D Q Z
+          → local (play A B i D Q (goal g)) (wait (code A B i D Q Z) r t) ≤ 18 * K A B i D Q Z
+          → Reach Bd (step A B (run n i D Q h g (wait (code A B i D Q Z) r t) σ)) (
+              run n i D Q h g
+                (answered (play A B i D Q (goal g)) (code A B i D Q Z) r t (V A B (suc i) Z))
+                σ)
+      unfolding step
+      asked g Z r t ok p =
+          subst
+            (λ Z'.
+              Reach Bd
+                (ask-for A B n i D Q h g (code A B i D Q Z) r t Z' (heavy? A B i D Q (Z'.d, Z'.q))
+                  σ)
+                end)
+            (sym (decode-code A B i ok)) (pick (heavy? A B i D Q (Z.d, Z.q)))
+        where
+          end : Mach A B
+          end =
+              run n i D Q h g
+                (answered (play A B i D Q (goal g)) (code A B i D Q Z) r t (V A B (suc i) Z)) σ
+
+          known : (m : Heavy A B i D Q (Z.d, Z.q)) (h' : Option Three)
+              → h' ≡ some (F (suc i) Z.d Z.q)
+              → Reach Bd
+                  (ask-for A B n i D Q h' g
+                    (code A B i D Q Z)
+                    r t Z
+                    {P = Heavy A B i D Q (Z.d, Z.q)}
+                    (yes m)
+                    σ)
+                  (run n i D Q h' g
+                    (answered (play A B i D Q (goal g)) (code A B i D Q Z) r t (V A B (suc i) Z))
+                    σ)
+          known m h' e =
+              subst
+                (λ h'.
+                  Reach Bd
+                    (ask-for A B n i D Q h' g (code A B i D Q Z) r t Z
+                      {P = Heavy A B i D Q (Z.d, Z.q)} (yes m) σ)
+                    (run n i D Q h' g
+                      (answered (play A B i D Q (goal g)) (code A B i D Q Z) r t (V A B (suc i) Z))
+                      σ))
+                (sym e)
+                (subst
+                  (λ v.
+                    Reach Bd
+                      (run n i D Q (some (F (suc i) Z.d Z.q)) g
+                        (answered (play A B i D Q (goal g)) (code A B i D Q Z) r t
+                          (get Z.f (F (suc i) Z.d Z.q)))
+                        σ)
+                      (run n i D Q (some (F (suc i) Z.d Z.q)) g
+                        (answered (play A B i D Q (goal g)) (code A B i D Q Z) r t v) σ))
+                  (get-F (suc i) Z) stay)
+
+          pick : (d : Dec (Heavy A B i D Q (Z.d, Z.q)))
+              → Reach Bd (ask-for A B n i D Q h g (code A B i D Q Z) r t Z d σ) end
+          pick (yes m) = known m h (good Z ok m)
+          pick (no m) = light g Z r t ok m p
+
+      start-state : Done → State A B
+      start-state g = record { d = D; q = Q; f = goal g }
+
+      -- 走査の抽象的な定理を使うための仮定
+      laws : (g : Done) → Laws (play A B i D Q (goal g))
+      unfolding step start-state
+      laws g = record {
+        OK = In A B i D Q;
+        ok-root = root-in A B i (goal g) tD tQ;
+        decode-code = λ Z ok. decode-code A B i ok;
+        u = V A B (suc i);
+        val = V A B i;
+        greedy = λ Z ok. greedy A B i Z ok.d-top ok.q-top;
+        ok-kid = λ Y Z ok k. kid-in A B ok (kids-in A B i Y (V A B (suc i) Y) Z k);
+        once = λ Y. kids-once A B i Y (V A B (suc i) Y);
+        Under = Under A B;
+        under-refl = λ Z. (here, here);
+        under-trans = λ X Y Z p q. under-trans A B {X = X} {Y = Y} {Z = Z} p q;
+        kid-under = λ Y Z k. kid-under A B (kids-in A B i Y (V A B (suc i) Y) Z k);
+        ht = ht A B;
+        kid-deeper = λ Y Z k. kid-deeper A B (kids-in A B i Y (V A B (suc i) Y) Z k);
+        most = deep A + deep B;
+        ht-most = ht-bound A B;
+        toward-right = λ Y C Z k p. toward-right A B (kids-in A B i Y (V A B (suc i) Y) C k) p;
+        it-le = item-le i;
+        top = tip;
+        b-top = λ Z ok. b-tip Z;
+        Run = λ l m. Reach Bd (run n i D Q h g l σ) (run n i D Q h g m σ);
+        trans = λ l m n' p q. then p q;
+        go-down = λ z e r p. go (room h g (down z e r) p) stay;
+        go-up = λ r t a p. go (room h g (up r t a) p) stay;
+        go-back = back-up;
+        ask = λ Z r t ok p. go (ask-room Z r t ok p) (asked g Z r t ok (le_trans p (ask-size Z)));
+      }
+        where
+          back-up : (Z : State A B) (e : Bool) (r : List (Code A B × Bool)) (a : Bool)
+              → In A B i D Q Z
+              → ht A B (start-state g) < ht A B Z
+              → local (play A B i D Q (goal g)) (back (code A B i D Q Z) e r a)
+                ≤ cost tip + (cost tip + cost tip)
+              → Reach Bd
+                  (run n i D Q h g (back (code A B i D Q Z) e r a) σ)
+                  (run n i D Q h g (up r (code A B i D Q Z) a) σ)
+          back-up Z e r a ok l p = go (room h g (back (code A B i D Q Z) e r a) p) (
+              subst
+                (λ Z'.
+                  Reach Bd
+                    (give-back A B n i D Q h g (code A B i D Q Z) r a
+                      (state? A B Z' (start-state g)) σ)
+                    (run n i D Q h g (up r (code A B i D Q Z) a) σ))
+                (sym (decode-code A B i ok)) (pick (state? A B Z (start-state g))))
+            where
+              pick : (d : Dec (Z ≡ start-state g))
+                  → Reach Bd
+                      (give-back A B n i D Q h g (code A B i D Q Z) r a d σ)
+                      (run n i D Q h g (up r (code A B i D Q Z) a) σ)
+              pick (yes q) =
+                  absurd (lt_irrefl (ht A B Z) (subst (λ Y. ht A B Y < ht A B Z) (sym q) l))
+              pick (no m) = stay
+
+          ask-size : (Z : State A B)
+              → cost (lg (K A B i D Q Z)) + (cost (lg (K A B i D Q Z)) + cost (lg (K A B i D Q Z)))
+                ≤ 18 * K A B i D Q Z
+          ask-size Z =
+              let c = cost-log (K A B i D Q Z) (K-pos A B i D Q Z) in
+              le_trans (add-le-add c (add-le-add c c))
+                (lin [ K A B i D Q Z ] (6 ⊛ v 0 ⊕ (6 ⊛ v 0 ⊕ 6 ⊛ v 0)) (18 ⊛ v 0) refl)
+
+          ask-room : (Z : State A B) (r : List (Code A B × Bool)) (t : Option (Code A B × Bool))
+              → In A B i D Q Z
+              → local (play A B i D Q (goal g)) (wait (code A B i D Q Z) r t)
+                ≤ cost (lg (K A B i D Q Z))
+                  + (cost (lg (K A B i D Q Z)) + cost (lg (K A B i D Q Z)))
+              → mem A B (run n i D Q h g (wait (code A B i D Q Z) r t) σ) ≤ Bd
+          ask-room Z r t ok p =
+              let c = cost-mono (b-tip Z) in
+              room h g (wait (code A B i D Q Z) r t) (le_trans p (add-le-add c (add-le-add c c)))
+
+      -- 走査 1 回
+      walk-once : (g : Done)
+          → Reach Bd
+              (run n i D Q h g (begin A B i D Q (goal g)) σ)
+              (finish A B n i D Q h g (V A B i (start-state g)) σ)
+      unfolding step start-state laws
+      walk-once g = then (traverse (play A B i D Q (goal g)) (laws g)) (
+          go (room h g (back (code A B i D Q Z0) (V A B (suc i) Z0) [] (V A B i Z0)) small) (
+            subst
+              (λ Z'.
+                Reach Bd
+                  (give-back A B n i D Q h g (code A B i D Q Z0) [] (V A B i Z0)
+                    (state? A B Z' (start-state g)) σ)
+                  (finish A B n i D Q h g (V A B i Z0) σ))
+              (sym (decode-code A B i ok)) (pick (state? A B Z0 (start-state g)))))
+        where
+          Z0 : State A B
+          Z0 = record { d = D; q = Q; f = goal g }
+
+          ok : In A B i D Q Z0
+          ok = root-in A B i (goal g) tD tQ
+
+          small : item A B (code A B i D Q Z0) + 0 ≤ cost tip + (cost tip + cost tip)
+          small =
+              le_trans (le_trans (item-le i Z0 ok) (cost-mono (b-tip Z0)))
+                (le-add_right (cost tip) _)
+
+          pick : (d : Dec (Z0 ≡ start-state g))
+              → Reach Bd
+                  (give-back A B n i D Q h g (code A B i D Q Z0) [] (V A B i Z0) d σ)
+                  (finish A B n i D Q h g (V A B i Z0) σ)
+          pick (yes q) = stay
+          pick (no m) = absurd (m refl)
+
+      -- 三つの走査
+      walks : Reach Bd (run n i D Q h done0 (begin A B i D Q at) σ) (ret (suc n) i D Q (F i D Q) σ)
+      unfolding start-state
+      walks = then (walk-once done0) (
+          then (walk-once (done1 (V A B i (record { d = D; q = Q; f = at })))) (
+            walk-once (
+              done2 (V A B i (record { d = D; q = Q; f = at }))
+                (V A B i (record { d = D; q = Q; f = all })))))
+
+  -- 8 と見込みは Φ に収まる
+  small-call : (s W Bd : ℕ) → s + Φ W ≤ Bd → 8 + s ≤ Bd
+  small-call s W Bd p = le_trans (lin [ s, lg W ] (cn 8 ⊕ v 0) (v 0 ⊕ (52 ⊛ v 1 ⊕ cn 26)) refl) p
+
+  -- Call(i, 𝒟, 𝒬) の正しさと、途中の大きさ
+  abbrev pub CallRight : ℕ → Type 0
+  CallRight n =
+      (i : ℕ) (D : A.Node) (Q : B.Node) (σ : List (Frame A B)) (Bd : ℕ)
+      → top A i D ≡ D
+      → top B i Q ≡ Q
+      → Labels (i + n)
+      → stack A B σ + Φ (whole A B i D Q) ≤ Bd
+      → Reach Bd (call n i D Q σ) (ret n i D Q (F i D Q) σ)
+
+  call-step : (n : ℕ) → CallRight n → CallRight (suc n)
+  unfolding step
+  call-step n rec i D Q σ Bd tD tQ l p =
+      go (small-call (stack A B σ) (whole A B i D Q) Bd p)
+        (pick (heavy? A B i D Q (first A B i D Q)))
+    where
+      l' : Labels (suc i + n)
+      l' = subst Labels (sym (suc-add i n)) l
+
+      inner : (Z : State A B)
+          → In A B i D Q Z
+          → ¬ Heavy A B i D Q (Z.d, Z.q)
+          → (φ : Frame A B) → frame A B φ ≤ 26 * K A B i D Q Z
+          → Reach Bd
+              (call n (suc i) Z.d Z.q (φ ∷ σ))
+              (ret n (suc i) Z.d Z.q (F (suc i) Z.d Z.q) (φ ∷ σ))
+      inner Z ok m φ small = rec (suc i) Z.d Z.q (φ ∷ σ) Bd ok.d-top ok.q-top l' (
+          le_trans
+            (given small (
+              given (light-drop i Z ok m) (
+                lin [ frame A B φ, stack A B σ, K A B i D Q Z, lg (whole A B i D Q),
+                    lg (weight A B i (Z.d, Z.q)) ]
+                  ((((v 0 ⊕ v 1) ⊕ (52 ⊛ v 4 ⊕ cn 26)) ⊕ 26 ⊛ v 2) ⊕ 26 ⊛ (v 3 ⊕ v 3))
+                  (((v 1 ⊕ (52 ⊛ v 3 ⊕ cn 26)) ⊕ v 0) ⊕ 26 ⊛ (v 2 ⊕ (v 4 ⊕ v 4))) refl)))
+            p)
+
+      P : State A B
+      P = record { d = (first A B i D Q).0; q = (first A B i D Q).1; f = at }
+
+      okP : In A B i D Q P
+      okP = first-in A B i at tD tQ
+
+      v' : Three
+      v' = F (suc i) P.d P.q
+
+      -- 重い組があるとき、その値を持って戻ってきたあと
+      good-some : (Z : State A B)
+          → In A B i D Q Z
+          → Heavy A B i D Q (Z.d, Z.q)
+          → some v' ≡ some (F (suc i) Z.d Z.q)
+      good-some Z ok y =
+          ap (λ (c : A.Node × B.Node). some (F (suc i) c.0 c.1)) (heavy-first A B i ok y)
+
+      back-home :
+          Heavy A B i D Q (P.d, P.q)
+          → (D' : A.Node) (Q' : B.Node) → D' ≡ D
+          → Q' ≡ Q
+          → Reach Bd
+              (resume A B n i D' Q' (heavy? A B i D' Q' (P.d, P.q)) v' σ)
+              (ret (suc n) i D Q (F i D Q) σ)
+      back-home m D' Q' e e' =
+          subst₂
+            (λ D' Q'.
+              Reach Bd (resume A B n i D' Q' (heavy? A B i D' Q' (P.d, P.q)) v' σ)
+                (ret (suc n) i D Q (F i D Q) σ))
+            (sym e) (sym e') (last (heavy? A B i D Q (P.d, P.q)))
+        where
+          last : (d : Dec (Heavy A B i D Q (P.d, P.q)))
+              → Reach Bd (resume A B n i D Q d v' σ) (ret (suc n) i D Q (F i D Q) σ)
+          last (yes y) = walks Bd n i D Q σ tD tQ p inner (some v') good-some
+          last (no y) = absurd (y m)
+
+      pick : (d : Dec (Heavy A B i D Q (first A B i D Q)))
+          → Reach Bd (open-call A B n i D Q d σ) (ret (suc n) i D Q (F i D Q) σ)
+      pick (no m) =
+          walks Bd n i D Q σ tD tQ p inner none
+            λ Z ok y. absurd (m (subst (Heavy A B i D Q) (sym (heavy-first A B i ok y)) y))
+      pick (yes m) =
+          then
+            (rec (suc i) P.d P.q σ Bd okP.d-top okP.q-top l' (
+              le_trans
+                (add-le-add (le_refl (stack A B σ)) (
+                  add-le-add (times-right 52 (lg-mono (weight-pos A B i okP) (weight-le A B i okP)))
+                    (le_refl 26)))
+                p))
+            (go (small-call (stack A B σ) (whole A B i D Q) Bd p)
+              (back-home m (top A i P.d) (top B i P.q) okP.d-in okP.q-in))
+
+  call-zero : CallRight zero
+  unfolding step
+  call-zero i D Q σ Bd tD tQ l p = go (small-call (stack A B σ) (whole A B i D Q) Bd p) (
+      subst (λ v. Reach Bd (ret zero i D Q (base A B D Q) σ) (ret zero i D Q v σ))
+        (base-right i l.0 l.1 D Q) stay)
+
+  pub call-right : (n : ℕ) → CallRight n
+  call-right zero = call-zero
+  call-right (suc n) = call-step n (call-right n)
+
+  -- ------------------------------------------------------------ 全体
+  -- 始めの姿:段 0、二つの木の根、空のスタック
+  abbrev pub start : ℕ → Mach A B
+  start m = call m 0 A.root B.root []
+
+  abbrev pub bound : ℕ
+  bound = Φ (length A.all * length B.all)
+
+  abbrev pub root-state : State A B
+  root-state = record { d = A.root; q = B.root; f = at }
+
+  pub machine-right : (m : ℕ)
+      → ((x : A.Node) → x ≢ A.root → A.lab x < m)
+      → ((w : B.Node) → w ≢ B.root → B.lab w < m)
+      → Reach bound (start m) (halt (V A B 0 root-state))
+  unfolding step
+  machine-right m la lb =
+      then
+        (call-right m 0 A.root B.root [] bound (top-root A 0) (top-root B 0)
+          (subst Labels (sym (zero-add m)) (la, lb)) (le_trans (le_of_eq (zero-add _)) big))
+        (go (le_trans (lin [] (cn 8) (cn 26) refl) (le-add_left 26 _)) stay)
+    where
+      big : Φ (whole A B 0 A.root B.root) ≤ bound
+      big =
+          add-le-add
+            (times-right 52 (lg-mono (weight-one A.root B.root) (whole-all A B 0 A.root B.root)))
+            (le_refl 26)
+        where
+          weight-one : (D : A.Node) (Q : B.Node) → 1 ≤ whole A B 0 A.root B.root
+          weight-one D Q =
+              one-le-mul (size-pos A 0 A.root (top-root A 0)) (size-pos B 0 B.root (top-root B 0))
+
+  -- 何歩か進めた姿
+  abbrev pub after : ℕ → Mach A B → Mach A B
+  after zero s = s
+  after (suc k) s = after k (step A B s)
+
+  halted : (k : ℕ) (a : Bool) → after k (halt a) ≡ halt a
+  unfolding step
+  halted zero a = refl
+  halted (suc k) a = halted k a
+
+  -- 着くなら、ある歩数で着き、どの歩でも大きさは上界以内
+  pub reach-steps : {Bd : ℕ} {s : Mach A B} {a : Bool}
+      → Reach Bd s (halt a)
+      → ((k : ℕ) × (after k s ≡ halt a)) × ((j : ℕ) → mem A B (after j s) ≤ Bd)
+  reach-steps {Bd} {a} stay =
+      ((zero, refl), λ j. subst (λ m. mem A B m ≤ Bd) (sym (halted j a)) zero-le)
+  reach-steps {Bd} (go {s} h p) = let r = reach-steps p in ((suc r.0.0, r.0.1), λ j. each r.1 j)
+    where
+      each : ((j : ℕ) → mem A B (after j (step A B s)) ≤ Bd) → (j : ℕ) → mem A B (after j s) ≤ Bd
+      each f zero = h
+      each f (suc j) = f j

@@ -1,0 +1,715 @@
+-- 式 φ の標準木 T[φ](論文「判定の計算量」の Def 2.5)を Space.Tree の形で作り、φ ⊢ ψ と準同型を結ぶ。論文の Lemma 3.15 に当たる。
+--   点は、根 none と、φ の中の ⟨k⟩ の出現 some x
+--   derivable:φ ⊢ ψ ⟺ Sat 0(T[ψ] から T[φ] への、根を根に写す準同型がある)
+from std.HLevel use Discrete
+from std.List use List, [], length, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Nat use
+    add-le-add, dec_le, eq-or-lt_of_le, le-suc, le_of_lt, le_of_suc-le, le_refl, le_trans, suc,
+    suc-add, suc-le-suc, zero, zero-add, zero-le, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from std.Option use Option, none, none-ne-some, some, some-injective, some-ne-none
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from std.Sum use inl-injective, inl-ne-inr, inr-injective
+from wormlab.Order use nat-linear
+from wormlab.Rc.Bound use
+    Ext, Ext1, Fac, Good, World, frame, from-forces, here, left, right, step, stop, val
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Finite use in-left, in-map, in-right, in-split, ◌∈◌
+from wormlab.Rc.Kripke use Forces, Frame, IsRC, Valuation, sound
+from wormlab.Rc.Size use size
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Rc.Tree use Le
+from wormlab.Space.Hom use Rel, Sat, kids-of, make, props-of, sat
+from wormlab.Space.Lists use in-map-out, once-map
+from wormlab.Space.Tree use
+    Above, Anc, Once, Tree, above-anc, anc-above-trans, anc-split, climb, here as same, no-loop,
+    top, top-anc, top-cut, top-idem, top-le, top-mid, top-root, top-up, up
+
+-- ⟨k⟩ の出現
+abbrev pub Pt : Spf ℕ → Type 0
+Pt ⊤ = ⊥
+Pt (atom p) = ⊥
+Pt (a ⋏ b) = Pt a ⊎ Pt b
+Pt (⟨ k ⟩ a) = Option (Pt a)
+
+abbrev lift : {X Y : Type 0} → (X → Y) → Option X → Option Y
+lift f none = none
+lift f (some x) = some (f x)
+
+-- 親:その出現を中に含む、いちばん近い ⟨k⟩ の出現(なければ根)
+abbrev pub parent : (φ : Spf ℕ) → Pt φ → Option (Pt φ)
+parent ⊤ x = absurd x
+parent (atom p) x = absurd x
+parent (a ⋏ b) (inl x) = lift inl (parent a x)
+parent (a ⋏ b) (inr x) = lift inr (parent b x)
+parent (⟨ k ⟩ a) none = none
+parent (⟨ k ⟩ a) (some x) = some (parent a x)
+
+abbrev pub label : (φ : Spf ℕ) → Pt φ → ℕ
+label ⊤ x = absurd x
+label (atom p) x = absurd x
+label (a ⋏ b) (inl x) = label a x
+label (a ⋏ b) (inr x) = label b x
+label (⟨ k ⟩ a) none = k
+label (⟨ k ⟩ a) (some x) = label a x
+
+-- ⟨k⟩ の中にない変数
+abbrev pub outer : Spf ℕ → List ℕ
+outer ⊤ = []
+outer (atom p) = [ p ]
+outer (a ⋏ b) = outer a ++ outer b
+outer (⟨ k ⟩ a) = []
+
+abbrev orelse : {X : Type 0} → List ℕ → (X → List ℕ) → Option X → List ℕ
+orelse l f none = l
+orelse l f (some x) = f x
+
+abbrev pub vars-in : (φ : Spf ℕ) → Pt φ → List ℕ
+vars-in ⊤ x = []
+vars-in (atom p) x = []
+vars-in (a ⋏ b) (inl x) = vars-in a x
+vars-in (a ⋏ b) (inr x) = vars-in b x
+vars-in (⟨ k ⟩ a) o = orelse (outer a) (vars-in a) o
+
+-- 点の変数(ノートの ℓ_φ)
+abbrev pub vars-at : (φ : Spf ℕ) → Option (Pt φ) → List ℕ
+vars-at φ o = orelse (outer φ) (vars-in φ) o
+
+abbrev pub depth-in : (φ : Spf ℕ) → Pt φ → ℕ
+depth-in ⊤ x = zero
+depth-in (atom p) x = zero
+depth-in (a ⋏ b) (inl x) = depth-in a x
+depth-in (a ⋏ b) (inr x) = depth-in b x
+depth-in (⟨ k ⟩ a) none = 1
+depth-in (⟨ k ⟩ a) (some x) = suc (depth-in a x)
+
+abbrev pub depth-at : (φ : Spf ℕ) → Option (Pt φ) → ℕ
+depth-at φ none = zero
+depth-at φ (some x) = depth-in φ x
+
+pub depth-step : (φ : Spf ℕ) (x : Pt φ) → depth-in φ x ≡ suc (depth-at φ (parent φ x))
+depth-step ⊤ x = absurd x
+depth-step (atom p) x = absurd x
+depth-step (a ⋏ b) (inl x) = depth-step a x ∙ ap suc (go (parent a x))
+  where
+    go : (o : Option (Pt a)) → depth-at a o ≡ depth-at (a ⋏ b) (lift inl o)
+    go none = refl
+    go (some y) = refl
+depth-step (a ⋏ b) (inr x) = depth-step b x ∙ ap suc (go (parent b x))
+  where
+    go : (o : Option (Pt b)) → depth-at b o ≡ depth-at (a ⋏ b) (lift inr o)
+    go none = refl
+    go (some y) = refl
+depth-step (⟨ k ⟩ a) none = refl
+depth-step (⟨ k ⟩ a) (some x) = ap suc (depth-step a x ∙ go (parent a x))
+  where
+    go : (o : Option (Pt a)) → suc (depth-at a o) ≡ depth-in (⟨ k ⟩ a) o
+    go none = refl
+    go (some y) = refl
+
+-- 点の一覧
+abbrev pub points : (φ : Spf ℕ) → List (Pt φ)
+points ⊤ = []
+points (atom p) = []
+points (a ⋏ b) = map inl (points a) ++ map inr (points b)
+points (⟨ k ⟩ a) = none ∷ map some (points a)
+
+pub all-points : (φ : Spf ℕ) (x : Pt φ) → x ∈ points φ
+all-points ⊤ x = absurd x
+all-points (atom p) x = absurd x
+all-points (a ⋏ b) (inl x) =
+    in-left (inl x) (map inl (points a)) (map inr (points b))
+      (in-map inl x (points a) (all-points a x))
+all-points (a ⋏ b) (inr x) =
+    in-right (inr x) (map inl (points a)) (map inr (points b))
+      (in-map inr x (points b) (all-points b x))
+all-points (⟨ k ⟩ a) none = inl refl
+all-points (⟨ k ⟩ a) (some x) = inr (in-map some x (points a) (all-points a x))
+
+once-append :
+    {X : Type 0} (l m : List X) → Once l → Once m → ((x : X) → x ∈ l → x ∈ m → ⊥) → Once (l ++ m)
+once-append [] m o p h = p
+once-append (x ∷ l) m o p h =
+    (λ i. elim (in-split l m x i) [ inl q ↦ o.0 q | inr q ↦ h x (inl refl) q ],
+      once-append l m o.1 p λ y i j. h y (inr i) j)
+
+pub once-points : (φ : Spf ℕ) → Once (points φ)
+once-points ⊤ = tt
+once-points (atom p) = tt
+once-points (a ⋏ b) =
+    once-append (map inl (points a)) (map inr (points b))
+      (once-map inl (λ x y e. inl-injective x y e) (points a) (once-points a))
+      (once-map inr (λ x y e. inr-injective x y e) (points b) (once-points b))
+      λ z i j.
+        let s = in-map-out inl (points a) z i in
+        let t = in-map-out inr (points b) z j in inl-ne-inr (sym s.2 ∙ t.2)
+once-points (⟨ k ⟩ a) = (λ h. none-ne-some _ (in-map-out some (points a) none h).2,
+    once-map some (λ x y e. some-injective x y e) (points a) (once-points a))
+
+unfoldable pub point? : (φ : Spf ℕ) → Discrete (Pt φ)
+point? ⊤ = λ x y. absurd x
+point? (atom p) = λ x y. absurd x
+point? (a ⋏ b) = std.Sum.discrete (point? a) (point? b)
+point? (⟨ k ⟩ a) = std.Option.discrete (point? a)
+
+-- T[φ]
+abbrev pub par-at : (φ : Spf ℕ) → Option (Pt φ) → Option (Pt φ)
+par-at φ none = none
+par-at φ (some x) = parent φ x
+
+abbrev pub lab-at : (φ : Spf ℕ) → Option (Pt φ) → ℕ
+lab-at φ none = zero
+lab-at φ (some x) = label φ x
+
+pub every-at : (φ : Spf ℕ) (x : Option (Pt φ)) → x ∈ (none ∷ map some (points φ))
+every-at φ none = inl refl
+every-at φ (some x) = inr (in-map some x (points φ) (all-points φ x))
+
+pub dep-par-at :
+    (φ : Spf ℕ) (x : Option (Pt φ)) → x ≢ none → depth-at φ x ≡ suc (depth-at φ (par-at φ x))
+dep-par-at φ none n = absurd (n refl)
+dep-par-at φ (some x) n = depth-step φ x
+
+pub once-at : (φ : Spf ℕ) → Once (none ∷ map some (points φ))
+once-at φ = (λ h. none-ne-some _ (in-map-out some (points φ) none h).2,
+    once-map some (λ x y e. some-injective x y e) (points φ) (once-points φ))
+
+abbrev pub tree : Spf ℕ → Tree
+tree φ = record {
+  Node = Option (Pt φ);
+  same? = std.Option.discrete (point? φ);
+  all = none ∷ map some (points φ);
+  every = every-at φ;
+  once = once-at φ;
+  root = none;
+  par = par-at φ;
+  lab = lab-at φ;
+  at = vars-at φ;
+  dep = depth-at φ;
+  dep-par = dep-par-at φ;
+}
+
+pub length-map : {X Y : Type 0} (f : X → Y) (l : List X) → length (map f l) ≡ length l
+length-map f [] = refl
+length-map f (x ∷ l) = ap suc (length-map f l)
+
+pub length-append : {X : Type 0} (l m : List X) → length (l ++ m) ≡ length l + length m
+length-append [] m = sym (zero-add (length m))
+length-append (x ∷ l) m = ap suc (length-append l m) ∙ sym (suc-add (length l) (length m))
+
+-- 点の数は |φ| 以下
+pub points-size : (φ : Spf ℕ) → length (tree φ).all ≤ size φ
+points-size φ = subst (λ k. suc k ≤ size φ) (sym (length-map some (points φ))) (go φ)
+  where
+    go : (φ : Spf ℕ) → suc (length (points φ)) ≤ size φ
+    go ⊤ = le_refl 1
+    go (atom p) = le_refl 1
+    go (a ⋏ b) =
+        subst (λ k. suc k ≤ size (a ⋏ b))
+          (sym (
+            length-append (map inl (points a)) (map inr (points b))
+            ∙ ap₂ (λ s t. s + t) (length-map inl (points a)) (length-map inr (points b))))
+          (suc-le-suc (add-le-add (le_of_suc-le (go a)) (le_of_suc-le (go b))))
+    go (⟨ k ⟩ a) =
+        subst (λ l. suc (suc l) ≤ size (⟨ k ⟩ a)) (sym (length-map some (points a)))
+          (suc-le-suc (go a))
+
+-- ------------------------------------------------------------ 木のフレーム
+-- 論文の Prop 3.3 (ii) の関係。RC-フレームである
+mod _ (T : Tree) where
+  abbrev pub tree-frame : Frame ℕ
+  tree-frame = record { World = T.Node; Rel = Rel T T }
+
+  abbrev pub tree-val : Valuation tree-frame
+  tree-val x p = p ∈ T.at x
+
+  same-down : (i j : ℕ) → i ≤ j → {x y : T.Node} → top T j x ≡ top T j y → top T i x ≡ top T i y
+  same-down i j h {x} {y} e = sym (top-le T i j h x) ∙ (ap (top T i) e ∙ top-le T i j h y)
+
+  tops-anc : (i j : ℕ) → i ≤ j → (x : T.Node) → Anc T (top T i x) (top T j x)
+  tops-anc i j h x = subst (λ r. Anc T r (top T j x)) (top-le T i j h x) (top-anc T i (top T j x))
+
+  pub tree-rc : IsRC ◌<◌ tree-frame
+  tree-rc = record { trans = trans; mono = mono; j = j }
+    where
+      trans : (m : ℕ) (x y z : T.Node) → Rel T T m x y → Rel T T m y z → Rel T T m x z
+      trans m x y z p q = (p.0 ∙ q.0, go (anc-split T (above-anc T p.1) (top-anc T (suc m) y)))
+        where
+          go :
+              Anc T (top T (suc m) x) (top T (suc m) y) ⊎ Anc T (top T (suc m) y) (top T (suc m) x)
+              → Above T (top T (suc m) x) z
+          go (inl r) = anc-above-trans T r q.1
+          go (inr r) =
+              let e = sym (top-idem T (suc m) x) ∙ top-mid T (suc m) r (above-anc T p.1) in
+              subst (λ a. Above T a z) (sym e) q.1
+
+      mono : (m n : ℕ) (x y : T.Node) → m < n → Rel T T n x y → Rel T T m x y
+      mono m n x y h p = (same-down m n (le_of_lt h) p.0,
+          anc-above-trans T (tops-anc (suc m) (suc n) (le_trans h (le-suc n)) x) p.1)
+
+      j : (m n : ℕ) (x y z : T.Node) → m < n → Rel T T n x y → Rel T T m x z → Rel T T m y z
+      j m n x y z h p q = (sym (same-down m n (le_of_lt h) p.0) ∙ q.0,
+          subst (λ a. Above T a z) (same-down (suc m) n h p.0) q.1)
+
+  -- 辺は、その番号の関係に入る
+  edge : (y : T.Node) → y ≢ T.root → Rel T T (T.lab y) (T.par y) y
+  edge y n =
+      (sym (top-up T (T.lab y) y n (le_refl (T.lab y))), (n, top-anc T (suc (T.lab y)) (T.par y)))
+
+  -- 式 a の木を T の中に写す:根を e none に、親・番号を保ち、変数は含まれる
+  pub record Emb (a : Spf ℕ) (e : Option (Pt a) → T.Node) : Type 0 where
+    pub e-at : (x : Option (Pt a)) (p : ℕ) → p ∈ vars-at a x → p ∈ T.at (e x)
+    pub e-root : (x : Pt a) → e (some x) ≢ T.root
+    pub e-par : (x : Pt a) → T.par (e (some x)) ≡ e (parent a x)
+    pub e-lab : (x : Pt a) → T.lab (e (some x)) ≡ label a x
+
+  emb-left :
+      {a b : Spf ℕ} {e : Option (Pt (a ⋏ b)) → T.Node} → Emb (a ⋏ b) e → Emb a λ x. e (lift inl x)
+  emb-left {a} {b} {e} E = record {
+    e-at = at;
+    e-root = λ x. E.e-root (inl x);
+    e-par = λ x. E.e-par (inl x);
+    e-lab = λ x. E.e-lab (inl x);
+  }
+    where
+      at : (x : Option (Pt a)) (p : ℕ) → p ∈ vars-at a x → p ∈ T.at (e (lift inl x))
+      at none p h = E.e-at none p (in-left p (outer a) (outer b) h)
+      at (some x) p h = E.e-at (some (inl x)) p h
+
+  emb-right :
+      {a b : Spf ℕ} {e : Option (Pt (a ⋏ b)) → T.Node} → Emb (a ⋏ b) e → Emb b λ x. e (lift inr x)
+  emb-right {a} {b} {e} E = record {
+    e-at = at;
+    e-root = λ x. E.e-root (inr x);
+    e-par = λ x. E.e-par (inr x);
+    e-lab = λ x. E.e-lab (inr x);
+  }
+    where
+      at : (x : Option (Pt b)) (p : ℕ) → p ∈ vars-at b x → p ∈ T.at (e (lift inr x))
+      at none p h = E.e-at none p (in-right p (outer a) (outer b) h)
+      at (some x) p h = E.e-at (some (inr x)) p h
+
+  emb-in : {k : ℕ} {a : Spf ℕ} {e : Option (Pt (⟨ k ⟩ a)) → T.Node}
+      → Emb (⟨ k ⟩ a) e
+      → Emb a λ x. e (some x)
+  emb-in E = record {
+    e-at = λ x. E.e-at (some x);
+    e-root = λ x. E.e-root (some x);
+    e-par = λ x. E.e-par (some x);
+    e-lab = λ x. E.e-lab (some x);
+  }
+
+  -- 写した先の根で a は真
+  pub emb-holds :
+      (a : Spf ℕ) {e : Option (Pt a) → T.Node} → Emb a e → Forces tree-frame tree-val (e none) a
+  emb-holds ⊤ E = tt
+  emb-holds (atom p) E = E.e-at none p (inl refl)
+  emb-holds (a ⋏ b) E = (emb-holds a (emb-left E), emb-holds b (emb-right E))
+  emb-holds (⟨ k ⟩ a) {e} E = (e (some none),
+      subst₂ (λ l x. Rel T T l x (e (some none))) (E.e-lab none) (E.e-par none)
+        (edge (e (some none)) (E.e-root none)),
+      emb-holds a (emb-in E))
+
+pub emb-self : (φ : Spf ℕ) → Emb (tree φ) φ λ x. x
+emb-self φ = record {
+  e-at = λ x p h. h;
+  e-root = λ x. some-ne-none x;
+  e-par = λ x. refl;
+  e-lab = λ x. refl;
+}
+
+-- φ ⊢ ψ なら、T[φ] の根で ψ が真
+pub der-holds :
+    (φ ψ : Spf ℕ) → Der ◌<◌ φ ψ → Forces (tree-frame (tree φ)) (tree-val (tree φ)) none ψ
+der-holds φ ψ d =
+    sound (tree-frame (tree φ)) (tree-rc (tree φ)) d (tree-val (tree φ)) none
+      (emb-holds (tree φ) φ (emb-self φ))
+
+-- ------------------------------------------------------------ 逆向き:Rc.Bound のフレームへ写す
+-- 点の式。some x が ⟨k⟩c の出現なら c
+abbrev body : (φ : Spf ℕ) → Pt φ → Spf ℕ
+body ⊤ x = ⊤
+body (atom p) x = ⊤
+body (a ⋏ b) (inl x) = body a x
+body (a ⋏ b) (inr x) = body b x
+body (⟨ k ⟩ a) none = a
+body (⟨ k ⟩ a) (some x) = body a x
+
+abbrev form-at : (φ : Spf ℕ) → Option (Pt φ) → Spf ℕ
+form-at φ none = φ
+form-at φ (some x) = body φ x
+
+-- 根からの道
+abbrev way-in : (φ : Spf ℕ) → Pt φ → World ℕ
+way-in ⊤ x = []
+way-in (atom p) x = []
+way-in (a ⋏ b) (inl x) = way-in a x
+way-in (a ⋏ b) (inr x) = way-in b x
+way-in (⟨ k ⟩ a) none = [ (k, a) ]
+way-in (⟨ k ⟩ a) (some x) = way-in a x ++ [ (k, a) ]
+
+abbrev way : (φ : Spf ℕ) → Option (Pt φ) → World ℕ
+way φ none = []
+way φ (some x) = way-in φ x
+
+way-step : (φ : Spf ℕ) (x : Pt φ) → way-in φ x ≡ ((label φ x, body φ x) ∷ way φ (parent φ x))
+way-step ⊤ x = absurd x
+way-step (atom p) x = absurd x
+way-step (a ⋏ b) (inl x) = way-step a x ∙ ap (λ w. (label a x, body a x) ∷ w) (go (parent a x))
+  where
+    go : (o : Option (Pt a)) → way a o ≡ way (a ⋏ b) (lift inl o)
+    go none = refl
+    go (some y) = refl
+way-step (a ⋏ b) (inr x) = way-step b x ∙ ap (λ w. (label b x, body b x) ∷ w) (go (parent b x))
+  where
+    go : (o : Option (Pt b)) → way b o ≡ way (a ⋏ b) (lift inr o)
+    go none = refl
+    go (some y) = refl
+way-step (⟨ k ⟩ a) none = refl
+way-step (⟨ k ⟩ a) (some x) =
+    ap (λ w. w ++ [ (k, a) ]) (way-step a x) ∙ ap (λ w. (label a x, body a x) ∷ w) (go (parent a x))
+  where
+    go : (o : Option (Pt a)) → (way a o ++ [ (k, a) ]) ≡ way-in (⟨ k ⟩ a) o
+    go none = refl
+    go (some y) = refl
+
+-- ⟨k⟩c は、親の点の式の因子
+part : (φ : Spf ℕ) (x : Pt φ) → Fac (⟨ label φ x ⟩ body φ x) (form-at φ (parent φ x))
+part ⊤ x = absurd x
+part (atom p) x = absurd x
+part (a ⋏ b) (inl x) = go (parent a x) (part a x)
+  where
+    go : (o : Option (Pt a))
+        → Fac (⟨ label a x ⟩ body a x) (form-at a o)
+        → Fac (⟨ label a x ⟩ body a x) (form-at (a ⋏ b) (lift inl o))
+    go none f = left f
+    go (some y) f = f
+part (a ⋏ b) (inr x) = go (parent b x) (part b x)
+  where
+    go : (o : Option (Pt b))
+        → Fac (⟨ label b x ⟩ body b x) (form-at b o)
+        → Fac (⟨ label b x ⟩ body b x) (form-at (a ⋏ b) (lift inr o))
+    go none f = right f
+    go (some y) f = f
+part (⟨ k ⟩ a) none = here
+part (⟨ k ⟩ a) (some x) = go (parent a x) (part a x)
+  where
+    go : (o : Option (Pt a))
+        → Fac (⟨ label a x ⟩ body a x) (form-at a o)
+        → Fac (⟨ label a x ⟩ body a x) (body (⟨ k ⟩ a) o)
+    go none f = f
+    go (some y) f = f
+
+outer-part : (a : Spf ℕ) (p : ℕ) → p ∈ outer a → Fac (atom p) a
+outer-part ⊤ p h = absurd h
+outer-part (atom q) p (inl e) = subst (λ r. Fac (atom p) (atom r)) e here
+outer-part (atom q) p (inr h) = absurd h
+outer-part (a ⋏ b) p h = elim (in-split (outer a) (outer b) p h) [
+  | inl i ↦ left (outer-part a p i)
+  | inr i ↦ right (outer-part b p i)
+]
+outer-part (⟨ k ⟩ a) p h = absurd h
+
+vars-part : (φ : Spf ℕ) (x : Option (Pt φ)) (p : ℕ) → p ∈ vars-at φ x → Fac (atom p) (form-at φ x)
+vars-part φ none p h = outer-part φ p h
+vars-part ⊤ (some x) p h = absurd h
+vars-part (atom q) (some x) p h = absurd h
+vars-part (a ⋏ b) (some (inl x)) p h = vars-part a (some x) p h
+vars-part (a ⋏ b) (some (inr x)) p h = vars-part b (some x) p h
+vars-part (⟨ k ⟩ a) (some none) p h = outer-part a p h
+vars-part (⟨ k ⟩ a) (some (some x)) p h = vars-part a (some x) p h
+
+mod _ (φ : Spf ℕ) where
+  abbrev T : Tree
+  T = tree φ
+
+  at-way : (x : Option (Pt φ)) → wormlab.Rc.Bound.at {lt = ◌<◌} φ (way φ x) ≡ form-at φ x
+  at-way none = refl
+  at-way (some x) = ap (wormlab.Rc.Bound.at {lt = ◌<◌} φ) (way-step φ x)
+
+  good-way : (x : Option (Pt φ)) → Good {lt = ◌<◌} φ (way φ x)
+  good-way = climb T (λ x. Good {lt = ◌<◌} φ (way φ x)) tt go
+    where
+      go : (x : Option (Pt φ))
+          → x ≢ none
+          → Good {lt = ◌<◌} φ (way φ (par-at φ x))
+          → Good {lt = ◌<◌} φ (way φ x)
+      go none n g = absurd (n refl)
+      go (some x) n g =
+          subst (Good {lt = ◌<◌} φ) (sym (way-step φ x))
+            (subst (Fac (⟨ label φ x ⟩ body φ x)) (sym (at-way (parent φ x))) (part φ x), g)
+
+  way-up : {P : ℕ → Type 0} {a : World ℕ} (x : Option (Pt φ))
+      → x ≢ none
+      → P (lab-at φ x)
+      → Ext P a (way φ (par-at φ x))
+      → Ext P a (way φ x)
+  way-up none n p e = absurd (n refl)
+  way-up {P} {a} (some x) n p e = subst (Ext P a) (sym (way-step φ x)) (step p e)
+
+  way-up1 : {P : ℕ → Type 0} {a : World ℕ} (x : Option (Pt φ))
+      → x ≢ none
+      → P (lab-at φ x)
+      → Ext P a (way φ (par-at φ x))
+      → Ext1 P a (way φ x)
+  way-up1 none n p e = absurd (n refl)
+  way-up1 {P} {a} (some x) n p e = subst (Ext1 P a) (sym (way-step φ x)) (p, e)
+
+  -- 段 β + 1 の類のいちばん上の点から x までの番号は > β
+  way-top : (β : ℕ) (x : Option (Pt φ)) → Ext (λ k. β < k) (way φ (top T (suc β) x)) (way φ x)
+  way-top β =
+      climb T (λ x. Ext (λ k. β < k) (way φ (top T (suc β) x)) (way φ x))
+        (subst (λ r. Ext (λ k. β < k) (way φ r) []) (sym (top-root T (suc β))) stop)
+        λ x n e. go x n e (dec_le (suc β) (T.lab x))
+    where
+      go : (x : Option (Pt φ))
+          → x ≢ none
+          → Ext (λ k. β < k) (way φ (top T (suc β) (T.par x))) (way φ (T.par x))
+          → Dec (suc β ≤ T.lab x)
+          → Ext (λ k. β < k) (way φ (top T (suc β) x)) (way φ x)
+      go x n e (yes l) =
+          subst (λ r. Ext (λ k. β < k) (way φ r) (way φ x)) (sym (top-up T (suc β) x n l))
+            (way-up x n l e)
+      go x n e (no l) =
+          subst (λ r. Ext (λ k. β < k) (way φ r) (way φ x)) (sym (top-cut T (suc β) x λ _. l)) stop
+
+  -- 段 β の類の中の道の番号は ≥ β
+  way-anc : (β : ℕ) {a x : Option (Pt φ)}
+      → Anc T a x
+      → Anc T (top T β x) a
+      → Ext (Le ◌<◌ β) (way φ a) (way φ x)
+  way-anc β same q = stop
+  way-anc β {a} (up {x} n p) q = go (dec_le β (T.lab x)) λ r. way-anc β p r
+    where
+      go :
+          Dec (β ≤ T.lab x)
+          → (Anc T (top T β (T.par x)) a → Ext (Le ◌<◌ β) (way φ a) (way φ (T.par x)))
+          → Ext (Le ◌<◌ β) (way φ a) (way φ x)
+      go (yes l) f = way-up x n (eq-or-lt_of_le l) (f (subst (λ r. Anc T r a) (top-up T β x n l) q))
+      go (no l) f = absurd (no-loop T (subst (λ r. Anc T r a) (top-cut T β x λ _. l) q) (n, p))
+
+  way-rel : (β : ℕ) (x y : Option (Pt φ))
+      → Rel T T β x y
+      → (frame {lt = ◌<◌} φ nat-linear).Rel β (way φ x) (way φ y)
+  way-rel β x y (e, (n, p)) = (good-way y, (way φ (top T (suc β) x), way-top β x, last))
+    where
+      high : Anc T (top T β y) (top T (suc β) x)
+      high = subst (λ r. Anc T r (top T (suc β) x)) e (tops-anc T β (suc β) (le-suc β) x)
+
+      last : Ext1 (Le ◌<◌ β) (way φ (top T (suc β) x)) (way φ y)
+      last = go (dec_le β (T.lab y))
+        where
+          go : Dec (β ≤ T.lab y) → Ext1 (Le ◌<◌ β) (way φ (top T (suc β) x)) (way φ y)
+          go (yes l) =
+              way-up1 y n (eq-or-lt_of_le l)
+                (way-anc β p (subst (λ r. Anc T r (top T (suc β) x)) (top-up T β y n l) high))
+          go (no l) = absurd (
+              no-loop T (subst (λ r. Anc T r (top T (suc β) x)) (top-cut T β y λ _. l) high) (n, p))
+
+  way-holds : (ψ : Spf ℕ) (x : Option (Pt φ))
+      → Forces (tree-frame T) (tree-val T) x ψ
+      → Forces (frame {lt = ◌<◌} φ nat-linear) (val {lt = ◌<◌} φ nat-linear) (way φ x) ψ
+  way-holds ⊤ x s = tt
+  way-holds (atom p) x s = subst (Fac (atom p)) (sym (at-way x)) (vars-part φ x p s)
+  way-holds (a ⋏ b) x s = (way-holds a x s.0, way-holds b x s.1)
+  way-holds (⟨ k ⟩ a) x s = (way φ s.0, way-rel k x s.0 s.1, way-holds a s.0 s.2)
+
+  pub holds-der : (ψ : Spf ℕ) → Forces (tree-frame T) (tree-val T) none ψ → Der ◌<◌ φ ψ
+  holds-der ψ s = from-forces nat-linear φ ψ (way-holds ψ none s)
+
+-- ------------------------------------------------------------ 準同型(Space.Hom の Sat)との対応。論文の Lemma 3.15
+mod _ (A : Tree) where
+  -- ψ の木の中に写した a の木について、Sat なら a は真
+  sat-holds : (B : Tree) (a : Spf ℕ) {e : Option (Pt a) → B.Node}
+      → Emb B a e
+      → (x : A.Node) → Sat A B 0 (e none) x
+      → Forces (tree-frame A) (tree-val A) x a
+  sat-holds B ⊤ E x s = tt
+  sat-holds B (atom p) E x s = props-of A B s p (E.e-at none p (inl refl))
+  sat-holds B (a ⋏ b) E x s = (sat-holds B a (emb-left B E) x s, sat-holds B b (emb-right B E) x s)
+  sat-holds B (⟨ k ⟩ a) {e} E x s =
+      let c = kids-of A B s (e (some none)) (E.e-root none) (E.e-par none) zero-le in
+      (c.0, subst (λ l. Rel A B l x c.0) (E.e-lab none) c.1, sat-holds B a (emb-in B E) c.0 c.2)
+
+  -- a の木の点 v から下を、B の点 j v から下と同じ形に写す
+  record Cover (Ta B : Tree) (j : Ta.Node → B.Node) (N : Ta.Node → Type 0) : Type 0 where
+    c-at : (v : Ta.Node) → N v → (p : ℕ) → p ∈ B.at (j v) → p ∈ Ta.at v
+    c-kid : (v : Ta.Node)
+        → N v
+        → (w : B.Node) → w ≢ B.root
+        → B.par w ≡ j v
+        → (w' : Ta.Node) × (w' ≢ Ta.root)
+          × (Ta.par w' ≡ v)
+          × (j w' ≡ w)
+          × (Ta.lab w' ≡ B.lab w)
+          × N w'
+
+  push : {Ta B : Tree} {j : Ta.Node → B.Node} {N : Ta.Node → Type 0}
+      → Cover Ta B j N
+      → {v : Ta.Node} {x : A.Node} → Sat A Ta 0 v x
+      → N v
+      → Sat A B 0 (j v) x
+  push {Ta} {B} {j} {N} C {v} (sat {x} a y r c) n =
+      make A B (λ p h. a p (C.c-at v n p h))
+        λ w m e l.
+          let k = C.c-kid v n w m e in
+          (y k.0 k.1 k.2 zero-le,
+            subst (λ i. Rel A B i x (y k.0 k.1 k.2 zero-le)) k.4 (r k.0 k.1 k.2 zero-le),
+            subst (λ z. Sat A B 0 z (y k.0 k.1 k.2 zero-le)) k.3
+              (push C (c k.0 k.1 k.2 zero-le) k.5))
+
+  cover-in : (k : ℕ) (a : Spf ℕ) → Cover (tree a) (tree (⟨ k ⟩ a)) (λ x. some x) λ x. Unit {0}
+  cover-in k a = record { c-at = λ v u p h. h; c-kid = λ v u w n e. kid v w n e }
+    where
+      kid : (v : Option (Pt a)) (w : Option (Option (Pt a)))
+          → w ≢ none
+          → par-at (⟨ k ⟩ a) w ≡ some v
+          → (w' : Option (Pt a)) × (w' ≢ none)
+            × (par-at a w' ≡ v)
+            × (some w' ≡ w)
+            × (lab-at a w' ≡ lab-at (⟨ k ⟩ a) w)
+            × Unit {0}
+      kid v none n e = absurd (n refl)
+      kid v (some none) n e = absurd (none-ne-some v e)
+      kid v (some (some z)) n e =
+          (some z, some-ne-none z, some-injective (parent a z) v e, refl, refl, tt)
+
+  cover-left : (a b : Spf ℕ) → Cover (tree a) (tree (a ⋏ b)) (λ x. lift inl x) λ x. x ≢ none
+  cover-left a b = record { c-at = same-vars; c-kid = kid }
+    where
+      same-vars : (v : Option (Pt a))
+          → v ≢ none
+          → (p : ℕ) → p ∈ vars-at (a ⋏ b) (lift inl v)
+          → p ∈ vars-at a v
+      same-vars none n p h = absurd (n refl)
+      same-vars (some x) n p h = h
+
+      back : (o v : Option (Pt a)) → v ≢ none → lift {Y = Pt (a ⋏ b)} inl o ≡ lift inl v → o ≡ v
+      back o none n e = absurd (n refl)
+      back none (some v) n e = absurd (none-ne-some (inl v) e)
+      back (some o) (some v) n e = ap some (inl-injective o v (some-injective (inl o) (inl v) e))
+
+      other : (o : Option (Pt b)) (v : Option (Pt a))
+          → v ≢ none
+          → lift {Y = Pt (a ⋏ b)} inr o ≡ lift inl v
+          → ⊥
+      other o none n e = absurd (n refl)
+      other none (some v) n e = none-ne-some (inl v) e
+      other (some o) (some v) n e = inl-ne-inr (sym (some-injective (inr o) (inl v) e))
+
+      kid : (v : Option (Pt a))
+          → v ≢ none
+          → (w : Option (Pt (a ⋏ b))) → w ≢ none
+          → par-at (a ⋏ b) w ≡ lift inl v
+          → (w' : Option (Pt a)) × (w' ≢ none)
+            × (par-at a w' ≡ v)
+            × (lift inl w' ≡ w)
+            × (lab-at a w' ≡ lab-at (a ⋏ b) w)
+            × (w' ≢ none)
+      kid v m none n e = absurd (n refl)
+      kid v m (some (inl z)) n e =
+          (some z, some-ne-none z, back (parent a z) v m e, refl, refl, some-ne-none z)
+      kid v m (some (inr z)) n e = absurd (other (parent b z) v m e)
+
+  cover-right : (a b : Spf ℕ) → Cover (tree b) (tree (a ⋏ b)) (λ x. lift inr x) λ x. x ≢ none
+  cover-right a b = record { c-at = same-vars; c-kid = kid }
+    where
+      same-vars : (v : Option (Pt b))
+          → v ≢ none
+          → (p : ℕ) → p ∈ vars-at (a ⋏ b) (lift inr v)
+          → p ∈ vars-at b v
+      same-vars none n p h = absurd (n refl)
+      same-vars (some x) n p h = h
+
+      back : (o v : Option (Pt b)) → v ≢ none → lift {Y = Pt (a ⋏ b)} inr o ≡ lift inr v → o ≡ v
+      back o none n e = absurd (n refl)
+      back none (some v) n e = absurd (none-ne-some (inr v) e)
+      back (some o) (some v) n e = ap some (inr-injective o v (some-injective (inr o) (inr v) e))
+
+      other : (o : Option (Pt a)) (v : Option (Pt b))
+          → v ≢ none
+          → lift {Y = Pt (a ⋏ b)} inl o ≡ lift inr v
+          → ⊥
+      other o none n e = absurd (n refl)
+      other none (some v) n e = none-ne-some (inr v) e
+      other (some o) (some v) n e = inl-ne-inr (some-injective (inl o) (inr v) e)
+
+      kid : (v : Option (Pt b))
+          → v ≢ none
+          → (w : Option (Pt (a ⋏ b))) → w ≢ none
+          → par-at (a ⋏ b) w ≡ lift inr v
+          → (w' : Option (Pt b)) × (w' ≢ none)
+            × (par-at b w' ≡ v)
+            × (lift inr w' ≡ w)
+            × (lab-at b w' ≡ lab-at (a ⋏ b) w)
+            × (w' ≢ none)
+      kid v m none n e = absurd (n refl)
+      kid v m (some (inr z)) n e =
+          (some z, some-ne-none z, back (parent b z) v m e, refl, refl, some-ne-none z)
+      kid v m (some (inl z)) n e = absurd (other (parent a z) v m e)
+
+  lift-none : {X Y : Type 0} (f : X → Y) (o : Option X) → lift f o ≡ none → o ≡ none
+  lift-none f none e = refl
+  lift-none f (some x) e = absurd (some-ne-none (f x) e)
+
+  -- a が x で真なら、a の木の根を x に写す準同型がある
+  holds-sat :
+      (a : Spf ℕ) (x : A.Node) → Forces (tree-frame A) (tree-val A) x a → Sat A (tree a) 0 none x
+  holds-sat ⊤ x s = make A (tree ⊤) (λ p h. absurd h) λ w n e l. none-only w n
+    where
+      none-only : {P : Type 0} (w : Option ⊥) → w ≢ none → P
+      none-only none n = absurd (n refl)
+      none-only (some w) n = absurd w
+  holds-sat (atom q) x s =
+      make A (tree (atom q))
+        (λ p h. elim h [ inl e ↦ subst (λ r. r ∈ A.at x) (sym e) s | inr e ↦ absurd e ])
+        λ w n e l. none-only w n
+    where
+      none-only : {P : Type 0} (w : Option ⊥) → w ≢ none → P
+      none-only none n = absurd (n refl)
+      none-only (some w) n = absurd w
+  holds-sat (a ⋏ b) x s = both (holds-sat a x s.0) (holds-sat b x s.1)
+    where
+      both : Sat A (tree a) 0 none x → Sat A (tree b) 0 none x → Sat A (tree (a ⋏ b)) 0 none x
+      both sa sb =
+          make A (tree (a ⋏ b))
+            (λ p h. elim (in-split (outer a) (outer b) p h) [
+              | inl i ↦ props-of A (tree a) sa p i
+              | inr i ↦ props-of A (tree b) sb p i
+            ])
+            λ w n e l. kid w n e
+        where
+          kid : (w : Option (Pt (a ⋏ b)))
+              → w ≢ none
+              → par-at (a ⋏ b) w ≡ none
+              → (y : A.Node) × Rel A (tree (a ⋏ b)) (lab-at (a ⋏ b) w) x y
+                × Sat A (tree (a ⋏ b)) 0 w y
+          kid none n e = absurd (n refl)
+          kid (some (inl z)) n e =
+              let c =
+                kids-of A (tree a) sa (some z) (some-ne-none z) (lift-none inl (parent a z) e)
+                  zero-le in
+              (c.0, c.1, push (cover-left a b) c.2 (some-ne-none z))
+          kid (some (inr z)) n e =
+              let c =
+                kids-of A (tree b) sb (some z) (some-ne-none z) (lift-none inr (parent b z) e)
+                  zero-le in
+              (c.0, c.1, push (cover-right a b) c.2 (some-ne-none z))
+  holds-sat (⟨ k ⟩ a) x s = one s.0 s.1 (holds-sat a s.0 s.2)
+    where
+      one : (y : A.Node) → Rel A A k x y → Sat A (tree a) 0 none y → Sat A (tree (⟨ k ⟩ a)) 0 none x
+      one y r sa = make A (tree (⟨ k ⟩ a)) (λ p h. absurd h) λ w n e l. kid w n e
+        where
+          kid : (w : Option (Option (Pt a)))
+              → w ≢ none
+              → par-at (⟨ k ⟩ a) w ≡ none
+              → (y : A.Node) × Rel A (tree (⟨ k ⟩ a)) (lab-at (⟨ k ⟩ a) w) x y
+                × Sat A (tree (⟨ k ⟩ a)) 0 w y
+          kid none n e = absurd (n refl)
+          kid (some none) n e = (y, r, push (cover-in k a) sa tt)
+          kid (some (some z)) n e = absurd (some-ne-none (parent a z) e)
+
+-- φ ⊢ ψ ⟺ 根を根に写す準同型 T[ψ] → T[φ] がある
+pub derivable : (φ ψ : Spf ℕ) → Der ◌<◌ φ ψ ↔ Sat (tree φ) (tree ψ) 0 none none
+derivable φ ψ = (λ d. holds-sat (tree φ) ψ none (der-holds φ ψ d),
+    λ s. holds-der φ ψ (sat-holds (tree φ) (tree ψ) ψ (emb-self ψ) none s))

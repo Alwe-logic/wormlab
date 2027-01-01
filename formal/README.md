@@ -38,6 +38,22 @@ wormlab の答えに証拠（導出か反例モデル）を付けて、[AnTT](ht
 | `Bwc.Basic.D1`〜`D9` | BWC の基本性質 | bwc.md §2 |
 | `Rc.Transport.transport` | RC の保存性（式に現れる番号の大小だけで決まる） | 論文 Prop 6.6 |
 
+「計算量のノート」の番号は、二本の論文に分ける前の版（v94、claude/complexity-note-v94-unsplit.tex）のもの。二本の番号との対応は claude/split-numbering.md にある。
+
+対数領域での判定（論文「判定の計算量」claude/complexity-note.tex の §3.5）。最終形は `Space.Final`・`Space.Nc1`。
+
+| 定理 | 内容 | 論文 |
+|---|---|---|
+| `Space.Final.logspace` | φ ⊢ ψ（様相は任意の線形順序、変数・∧ に制限なし）を、スタックを明示した機械 `Space.Machine` が正しく判定して止まる。どの歩でも、スタックと走査の記録に現れる記号は 52⌊log₂(\|φ\|\|ψ\|)⌋ + 26 個以下 | Thm 3.9 |
+| `Space.Final.level-run`・`levels-size` | 機械がほかに持つ二つの段の番号の和は一定で、\|φ\| + \|ψ\| 以下 | Thm 3.9 の証明 |
+| `Space.Input.derivable` | φ ⊢ ψ ⟺ T[ψ] から T[φ] への、根を根に写す準同型（`Space.Hom.Sat`）がある | Lemma 3.15 |
+| `Space.Hom.split-down`・`split-step`・`join`・`raise`、`Space.Value.greedy` | 番号の小さい辺で切った類についての貪欲な漸化式 | Lemma 3.17 |
+| `Space.Walk.traverse` | 帯が狭義に増える記録だけを持つ走査は、根の値を返す。Z の値を外に尋ねるときの大きさは、帯 b(Z) だけで決まる | Lemma 3.19・3.21、Thm 3.9 の Claim 1〜3 |
+| `Space.Correct.call-right` | Call(i, 𝒟, 𝒬) は、スタックを元に戻して F_i(𝒟, 𝒬) を返す。大きさは、始めより 52⌊log₂(\|𝒟\|\|𝒬\|)⌋ + 26 を超えて増えない | Thm 3.9 の証明 |
+| `Space.Nc1.reduction`・`formula`・`reduction-size` | 深さ h 以下のブール式の値は、様相 0 だけのシーケント δ ⊢ γ の導出可能性で決まる。大きさは 2^h(2^{h+1} + 6) と 5·2^h 以下 | Prop 3.23 の還元 |
+
+形式化していないもの：機械の一歩（類の点の数を数える、順位から組を求める、など）が対数領域で計算できること、計算量のクラス、回路をブール式にほどくこと、還元が射影であること。
+
 BC の意味論の論文（claude/bc-semantics-paper.tex）。仮定をすべて埋めた形が `Bc.Final` にある。
 
 | 定理 | 内容 | 論文 |
@@ -72,7 +88,7 @@ BC の意味論の論文（claude/bc-semantics-paper.tex）。仮定をすべて
 | `Bwc.Theorems.local-bwc`、`Bwc.CutFree.D11` | 文字の性質、Cut は除けない | 系 A5、D11 |
 
 論文のうち形式化していないもの：Remark 4.10（RCA₀ で証明できること）、§7（問いだけ）。
-計算量のノートのうち形式化していないもの：実行時間と文字の比較の回数（Prop 5.10 (iii)、Thm 5.11 (ii) など）、Thm 3.8・6.10 (ii) の条件つき下界そのもの（予想を仮定する）、Thm 3.9 と Thm 5.15（LOGCFL・NL・対数領域）。どれも計算機械のモデルが要る。
+計算量のノートのうち形式化していないもの：実行時間と文字の比較の回数（Prop 5.10 (iii)、Thm 5.11 (ii) など）、Thm 3.8・6.10 (ii) の条件つき下界そのもの（予想を仮定する）、Thm 5.15（worm の対数領域。今の論文では上の `Space.Final.logspace` の特別な場合）。どれも計算機械のモデルが要る。
 
 Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Final`。
 
@@ -151,6 +167,8 @@ Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Fi
 - `src/Wc/Syntax.antt`・`src/Wc/Derivation.antt`：worm と WC の規則
 - `src/Rc/Size.antt`：RC の導出の歩数 `steps`・記号の数 `symbols`・式の大きさの上限 `Fit`（`Rc.Bound` の文に出てくる）
 - `src/Rc/Ultra.antt` の `Val`・`μ`・`rt`・`Near`・`Sheet`：道の最小ラベル（`mu-low`・`mu-at` が、最小値であることを言う）、球のいちばん上の点、閉包の式
+- `src/Space/Machine.antt`：対数領域の手続きの機械。姿 `Mach`・一歩 `step`・大きさ `mem`（番号は桁数で数える）。`step` が使う `decode`・`first`・`heavy?`（`src/Space/Code.antt`）、`kids`・`toward`（`src/Space/Value.antt`）、`next`（`src/Space/Walk.antt`）、入力の木 `tree`（`src/Space/Input.antt`）、⌊log₂⌋ の `lg`（`src/Space/Log.antt`。`lg-low`・`lg-high` がそうであることを言う）
+- `src/Space/Nc1.antt` の `δ`・`γ`・`Form`・`eval`・`pick`：還元の式とブール式
 - `src/Rc/Horn.antt`：Horn 節 `Clause`・最小モデル `Least`・節の列 `program`
 - `src/Dag.antt` の `Proof`・`total` と、`src/Rc/Dag.antt`・`src/Wc/Dag.antt`・`src/Bc/Dag.antt` の `Line`：行の共有を許す導出と、その大きさ
 - `src/Bc/Size.antt`：括弧語の括弧の数 `br`、BC の式の大きさ `bsize`
@@ -179,7 +197,7 @@ AnTT は commit 3237c1496bb7566637d2bacf51c67d8c984d4e56 で確認した（研�
 
 ## 言えること・言えないこと
 - 言える：検査を通った証拠について、その a ⊢ b（または ¬ (a ⊢ b)）が仕様の体系で成り立つ。公理は使っていない。
-- `Rc.Bound`・`Wc.Bound`・`Wc.Quadratic`・`Bc.Shared`・`Bc.TreeShort`・`Bc.Subexp` は導出の大きさ、`Rc.RewriteUpper`・`Rc.RewriteLower` は書き換えの列の長さ、`Rc.Horn` は節の数についての定理で、判定や証明器の実行時間（O(n log n) など）は形式化していない。wormlab の `prove` が出す WC の導出が `Wc.Bound` の上界に収まることは、テスト `proofs_stay_within_the_verified_bound` で確かめている。
+- `Rc.Bound`・`Wc.Bound`・`Wc.Quadratic`・`Bc.Shared`・`Bc.TreeShort`・`Bc.Subexp` は導出の大きさ、`Rc.RewriteUpper`・`Rc.RewriteLower` は書き換えの列の長さ、`Rc.Horn` は節の数、`Space.Final` は機械が持つ記号の数についての定理で、判定や証明器の実行時間（O(n log n) など）は形式化していない。wormlab の `prove` が出す WC の導出が `Wc.Bound` の上界に収まることは、テスト `proofs_stay_within_the_verified_bound` で確かめている。
 - 言えない：wormlab の Rust のコードがすべての入力で正しいこと。モダリティが順序数の式は、番号を順位に直して検査している。導出は `transfer` で元の番号に移るが、反例を順序数の番号に移すには `Rc.Transport.transport` が使えるが、書き出しはまだ対応していない。BC の否定の証明書は順位の証拠を含むので、この穴はない。
 
 ## 参考

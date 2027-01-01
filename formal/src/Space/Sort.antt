@@ -1,0 +1,277 @@
+-- 重みの大きい順に並べた列での位置。位置 r(0 から数える)の元の重み w は (r + 1) w ≤ 重みの和 をみたす。
+-- 論文「判定の計算量」§3.5 の順位 rk(d, q) と、rk(d, q)·w(d, q) ≤ W に当たる。
+from std.HLevel use Discrete
+from std.List use List, [], length, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    add-le-add, add_assoc, add_comm, add_left_comm, dec_le, le-add_left, le-add_right, le_of_eq,
+    le_of_lt, le_refl, le_trans, lt_of_not-le, mul-add, suc, suc-mul, zero, zero-add, zero-le,
+    zero-mul, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Rc.Finite use in-split, pairs, ◌∈◌
+from wormlab.Space.Tree use Once
+
+abbrev pub sum : {X : Type 0} → (X → ℕ) → List X → ℕ
+sum w [] = zero
+sum w (x ∷ l) = w x + sum w l
+
+mod _ {X : Type 0} (w : X → ℕ) where
+  abbrev place : {x y : X} → Dec (w y ≤ w x) → List X → List X → List X
+  place (yes p) l m = l
+  place (no n) l m = m
+
+  abbrev pub insert : X → List X → List X
+  insert x [] = [ x ]
+  insert x (y ∷ l) = place (dec_le (w y) (w x)) (x ∷ y ∷ l) (y ∷ insert x l)
+
+  abbrev pub sort : List X → List X
+  sort [] = []
+  sort (x ∷ l) = insert x (sort l)
+
+  insert-sum : (x : X) (l : List X) → sum w (insert x l) ≡ w x + sum w l
+  insert-sum x [] = refl
+  insert-sum x (y ∷ l) = go (dec_le (w y) (w x)) (insert-sum x l)
+    where
+      go : (d : Dec (w y ≤ w x))
+          → sum w (insert x l) ≡ w x + sum w l
+          → sum w (place d (x ∷ y ∷ l) (y ∷ insert x l)) ≡ w x + (w y + sum w l)
+      go (yes p) e = refl
+      go (no n) e = ap (λ t. w y + t) e ∙ add_left_comm (w y) (w x) (sum w l)
+
+  pub sort-sum : (l : List X) → sum w (sort l) ≡ sum w l
+  sort-sum [] = refl
+  sort-sum (x ∷ l) = insert-sum x (sort l) ∙ ap (λ t. w x + t) (sort-sum l)
+
+  insert-in : (x z : X) (l : List X) → z ∈ (x ∷ l) → z ∈ insert x l
+  insert-in x z [] h = h
+  insert-in x z (y ∷ l) h = go (dec_le (w y) (w x)) h λ q. insert-in x z l q
+    where
+      go : (d : Dec (w y ≤ w x))
+          → z ∈ (x ∷ y ∷ l)
+          → (z ∈ (x ∷ l) → z ∈ insert x l)
+          → z ∈ place d (x ∷ y ∷ l) (y ∷ insert x l)
+      go (yes p) h f = h
+      go (no n) (inl e) f = inr (f (inl e))
+      go (no n) (inr (inl e)) f = inl e
+      go (no n) (inr (inr e)) f = inr (f (inr e))
+
+  insert-out : (x z : X) (l : List X) → z ∈ insert x l → z ∈ (x ∷ l)
+  insert-out x z [] h = h
+  insert-out x z (y ∷ l) h = go (dec_le (w y) (w x)) h λ q. insert-out x z l q
+    where
+      go : (d : Dec (w y ≤ w x))
+          → z ∈ place d (x ∷ y ∷ l) (y ∷ insert x l)
+          → (z ∈ insert x l → z ∈ (x ∷ l))
+          → z ∈ (x ∷ y ∷ l)
+      go (yes p) h f = h
+      go (no n) (inl e) f = inr (inl e)
+      go (no n) (inr e) f = elim (f e) [ inl r ↦ inl r | inr r ↦ inr (inr r) ]
+
+  pub sort-in : (z : X) (l : List X) → z ∈ l → z ∈ sort l
+  sort-in z [] h = h
+  sort-in z (x ∷ l) (inl e) = insert-in x z (sort l) (inl e)
+  sort-in z (x ∷ l) (inr e) = insert-in x z (sort l) (inr (sort-in z l e))
+
+  pub sort-out : (z : X) (l : List X) → z ∈ sort l → z ∈ l
+  sort-out z [] h = h
+  sort-out z (x ∷ l) h = elim (insert-out x z (sort l) h) [
+    | inl e ↦ inl e
+    | inr e ↦ inr (sort-out z l e)
+  ]
+
+  -- 大きい順
+  abbrev pub Falls : List X → Type 0
+  Falls [] = Unit {0}
+  Falls (x ∷ l) = ((y : X) → y ∈ l → w y ≤ w x) × Falls l
+
+  insert-falls : (x : X) (l : List X) → Falls l → Falls (insert x l)
+  insert-falls x [] f = (λ y h. absurd h, tt)
+  insert-falls x (y ∷ l) f = go (dec_le (w y) (w x)) (insert-falls x l f.1)
+    where
+      go : (d : Dec (w y ≤ w x)) → Falls (insert x l) → Falls (place d (x ∷ y ∷ l) (y ∷ insert x l))
+      go (yes p) g =
+          (λ z h. elim h [
+            | inl e ↦ subst (λ t. w t ≤ w x) (sym e) p
+            | inr e ↦ le_trans (f.0 z e) p
+          ],
+            f)
+      go (no n) g =
+          (λ z h. elim (insert-out x z l h) [
+            | inl e ↦ subst (λ t. w t ≤ w y) (sym e) (le_of_lt (lt_of_not-le n))
+            | inr e ↦ f.0 z e
+          ],
+            g)
+
+  pub sort-falls : (l : List X) → Falls (sort l)
+  sort-falls [] = tt
+  sort-falls (x ∷ l) = insert-falls x (sort l) (sort-falls l)
+
+  -- ---------------------------------------------------------- 位置
+  mod _ (same? : Discrete X) where
+    abbrev put : {x y : X} → Dec (x ≡ y) → ℕ → ℕ
+    put (yes p) r = zero
+    put (no n) r = suc r
+
+    abbrev pub pos : X → List X → ℕ
+    pos x [] = zero
+    pos x (y ∷ l) = put (same? x y) (pos x l)
+
+    pub pos-weight : (x : X) (l : List X) → x ∈ l → Falls l → suc (pos x l) * w x ≤ sum w l
+    pos-weight x [] h f = absurd h
+    pos-weight x (y ∷ l) h f = go (same? x y) h λ q. pos-weight x l q f.1
+      where
+        go : (d : Dec (x ≡ y))
+            → x ∈ (y ∷ l)
+            → (x ∈ l → suc (pos x l) * w x ≤ sum w l)
+            → suc (put d (pos x l)) * w x ≤ w y + sum w l
+        go (yes p) h g =
+            le_trans (le_of_eq (std.Nat.one-mul (w x) ∙ ap w p)) (le-add_right (w y) (sum w l))
+        go (no n) (inl e) g = absurd (n e)
+        go (no n) (inr e) g =
+            le_trans
+              (le_of_eq (suc-mul (suc (pos x l)) (w x) ∙ add_comm (suc (pos x l) * w x) (w x)))
+              (add-le-add (f.0 x e) (g e))
+
+abbrev pub nth : {X : Type 0} → X → List X → ℕ → X
+nth z [] r = z
+nth z (x ∷ l) zero = x
+nth z (x ∷ l) (suc r) = nth z l r
+
+pub nth-pos : {X : Type 0} (w : X → ℕ) (same? : Discrete X) (z x : X) (l : List X)
+    → x ∈ l
+    → nth z l (pos w same? x l) ≡ x
+nth-pos w same? z x [] h = absurd h
+nth-pos {X} w same? z x (y ∷ l) h = go (same? x y) h λ q. nth-pos w same? z x l q
+  where
+    go : (d : Dec (x ≡ y))
+        → x ∈ (y ∷ l)
+        → (x ∈ l → nth z l (pos w same? x l) ≡ x)
+        → nth z (y ∷ l) (put w same? d (pos w same? x l)) ≡ x
+    go (yes p) h f = sym p
+    go (no n) (inl e) f = absurd (n e)
+    go (no n) (inr e) f = f e
+
+pub nth-zero : {X : Type 0} (z : X) (l : List X) → (nth z l zero ≡ z) ⊎ nth z l zero ∈ l
+nth-zero z [] = inl refl
+nth-zero z (x ∷ l) = inr (inl refl)
+
+-- 直積の列の元
+in-row :
+    {X Y : Type 0} (x : X) (m : List Y) (p : X × Y) → p ∈ map (λ y. (x, y)) m → (p.0 ≡ x) × p.1 ∈ m
+in-row x [] p h = absurd h
+in-row x (y ∷ m) p (inl e) = (ap (λ p. p.0) e, inl (ap (λ p. p.1) e))
+in-row x (y ∷ m) p (inr h) = let s = in-row x m p h in (s.0, inr s.1)
+
+pub pairs-out :
+    {X Y : Type 0} (l : List X) (m : List Y) (p : X × Y) → p ∈ pairs l m → p.0 ∈ l × p.1 ∈ m
+pairs-out [] m p h = absurd h
+pairs-out {X} {Y} (x ∷ l) m p h = elim (in-split (map (λ (y : Y). (x, y)) m) (pairs l m) p h) [
+  | inl r ↦ let s = in-row x m p r in (inl s.0, s.1)
+  | inr r ↦ let s = pairs-out l m p r in (inr s.0, s.1)
+]
+
+-- ------------------------------------------------------------ 数える
+abbrev pub one-if : {P : Type 0} → Dec P → ℕ
+one-if (yes p) = 1
+one-if (no n) = zero
+
+abbrev pub count : {X : Type 0} {P : X → Type 0} → ((x : X) → Dec (P x)) → List X → ℕ
+count d l = sum (λ x. one-if (d x)) l
+
+pub count-pos : {X : Type 0} {P : X → Type 0} (d : (x : X) → Dec (P x)) (l : List X) (x : X)
+    → x ∈ l
+    → P x
+    → 1 ≤ count d l
+count-pos d [] x h p = absurd h
+count-pos {X} {P} d (y ∷ l) x (inl e) p = go (d y)
+  where
+    go : (c : Dec (P y)) → 1 ≤ one-if c + count d l
+    go (yes q) = le-add_right 1 (count d l)
+    go (no n) = absurd (n (subst P e p))
+count-pos d (y ∷ l) x (inr e) p =
+    le_trans (count-pos d l x e p) (le-add_left (count d l) (one-if (d y)))
+
+pub count-all :
+    {X : Type 0} {P : X → Type 0} (d : (x : X) → Dec (P x)) (l : List X) → count d l ≤ length l
+count-all d [] = zero-le
+count-all {P} d (y ∷ l) =
+    le_trans (add-le-add (small (d y)) (count-all d l)) (le_of_eq (add_comm 1 (length l)))
+  where
+    small : {Q : Type 0} (c : Dec Q) → one-if c ≤ 1
+    small (yes p) = le_refl 1
+    small (no n) = zero-le
+
+swap4 : (a b c d : ℕ) → (a + b) + (c + d) ≡ (a + c) + (b + d)
+swap4 a b c d =
+    add_assoc a b (c + d) ∙ (ap (λ t. a + t) (add_left_comm b c d) ∙ sym (add_assoc a c (b + d)))
+
+pub sum-add : {X : Type 0} (f g : X → ℕ) (l : List X) → sum (λ x. f x + g x) l ≡ sum f l + sum g l
+sum-add f g [] = refl
+sum-add f g (x ∷ l) =
+    ap (λ t. (f x + g x) + t) (sum-add f g l) ∙ swap4 (f x) (g x) (sum f l) (sum g l)
+
+sum-zero : {X : Type 0} (l : List X) → sum (λ x. zero) l ≡ zero
+sum-zero [] = refl
+sum-zero (x ∷ l) = zero-add (sum (λ x. zero) l) ∙ sum-zero l
+
+-- 列 L の各 d について g y ≡ d となる y を数えて足しても、P をみたす y の数を超えない
+mod _ {X Y : Type 0} (same? : Discrete X) (g : Y → X) {P : Y → Type 0}
+    (p? : (y : Y) → Dec (P y)) where
+  hits : (y : Y) (L : List X) → ℕ
+  hits y L = sum (λ d. one-if (same? (g y) d)) L
+
+  none : (y : Y) (L : List X) → ¬ (g y ∈ L) → hits y L ≤ zero
+  unfolding hits
+  none y [] n = zero-le
+  none y (d ∷ L) n = go (same? (g y) d) (none y L λ h. n (inr h))
+    where
+      go : (c : Dec (g y ≡ d)) → hits y L ≤ zero → one-if c + hits y L ≤ zero
+      go (yes e) h = absurd (n (inl e))
+      go (no m) h = le_trans (le_of_eq (zero-add (hits y L))) h
+
+  once-hit :
+      (y : Y) (L : List X) → Once L → ((d : X) → d ∈ L → g y ≡ d → P y) → hits y L ≤ one-if (p? y)
+  unfolding hits
+  once-hit y [] o h = zero-le
+  once-hit y (d ∷ L) o h = go (same? (g y) d) (once-hit y L o.1 λ d' q. h d' (inr q))
+    where
+      full : (c : Dec (P y)) → P y → 1 ≤ one-if c
+      full (yes q) p = le_refl 1
+      full (no n) p = absurd (n p)
+
+      go : (c : Dec (g y ≡ d)) → hits y L ≤ one-if (p? y) → one-if c + hits y L ≤ one-if (p? y)
+      go (yes e) r =
+          le_trans (add-le-add (le_refl 1) (none y L λ q. o.0 (subst (λ t. t ∈ L) e q)))
+            (full (p? y) (h d (inl refl) e))
+      go (no m) r = le_trans (le_of_eq (zero-add (hits y L))) r
+
+  pub count-parts : (L : List X) (ys : List Y)
+      → Once L
+      → ((d : X) → d ∈ L → (y : Y) → g y ≡ d → P y)
+      → sum (λ d. count (λ y. same? (g y) d) ys) L ≤ count p? ys
+  unfolding hits
+  count-parts L [] o h = le_of_eq (sum-zero L)
+  count-parts L (y ∷ ys) o h =
+      le_trans
+        (le_of_eq (sum-add (λ d. one-if (same? (g y) d)) (λ d. count (λ y. same? (g y) d) ys) L))
+        (add-le-add (once-hit y L o λ d q e. h d q y e) (count-parts L ys o h))
+
+-- 組の重みの和
+pub sum-append : {X : Type 0} (f : X → ℕ) (l m : List X) → sum f (l ++ m) ≡ sum f l + sum f m
+sum-append f [] m = sym (zero-add (sum f m))
+sum-append f (x ∷ l) m =
+    ap (λ t. f x + t) (sum-append f l m) ∙ sym (add_assoc (f x) (sum f l) (sum f m))
+
+sum-row : {X Y : Type 0} (f : X → ℕ) (g : Y → ℕ) (x : X) (m : List Y)
+    → sum (λ (p : X × Y). f p.0 * g p.1) (map (λ y. (x, y)) m) ≡ f x * sum g m
+sum-row f g x [] = refl
+sum-row f g x (y ∷ m) =
+    ap (λ t. f x * g y + t) (sum-row f g x m) ∙ sym (mul-add (f x) (g y) (sum g m))
+
+pub sum-pairs : {X Y : Type 0} (f : X → ℕ) (g : Y → ℕ) (l : List X) (m : List Y)
+    → sum (λ (p : X × Y). f p.0 * g p.1) (pairs l m) ≡ sum f l * sum g m
+sum-pairs f g [] m = sym (zero-mul (sum g m))
+sum-pairs {X} {Y} f g (x ∷ l) m =
+    sum-append (λ (p : X × Y). f p.0 * g p.1) (map (λ y. (x, y)) m) (pairs l m)
+    ∙ (ap₂ (λ s t. s + t) (sum-row f g x m) (sum-pairs f g l m)
+        ∙ sym (std.Nat.add-mul (f x) (sum f l) (sum g m)))

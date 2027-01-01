@@ -1,0 +1,259 @@
+-- 論文「判定の計算量」§3.5 の重み・順位・符号:状態 (d, q, f) を、段 i の類の組 (𝒟, 𝒬) に相対的な番号で書く。
+--   whole = W = |𝒟|·|𝒬|、weight = w(d, q) = |d|·|q|。(d, q) の番号は、重みの大きい順に並べたときの位置 rk(d, q)
+--   k(Z) = 1 + ⌊log₂ W⌋ − ⌊log₂ w⌋。番号の桁数は k(Z) 以下。2w ≤ W なら k(Z) ≤ 2(⌊log₂ W⌋ − ⌊log₂ w⌋)
+from std.HLevel use Discrete, ×_discrete
+from std.List use List, length
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    add-le-add, dec_lt, le-add_left, le-suc, le_of_eq, le_refl, le_trans, lt_irrefl, lt_of_not-le,
+    one-le-mul, pow-add, sub-add_cancel, suc, suc-add, suc-le-suc, suc-mul, zero, zero-le, ℕ, ◌*◌,
+    ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Lin use times-both
+from wormlab.Rc.Finite use dec-pair, in-pairs, pairs, ◌∈◌
+from wormlab.Space.Hom use Aim
+from wormlab.Space.Lists use in-keep, keep, keep-in, keep-once
+from wormlab.Space.Log use lg, lg-digits, lg-double, lg-high, lg-low, lg-mono
+from wormlab.Space.Sort use
+    count, count-all, count-parts, count-pos, nth, nth-pos, nth-zero, pairs-out, pos, pos-weight,
+    sort, sort-falls, sort-in, sort-out, sort-sum, sum, sum-pairs
+from wormlab.Space.Tree use Anc, Tree, anc-antisym, top, top-anc, top-le
+from wormlab.Space.Value use In, State
+
+-- 段 i で、いちばん上の点が d である類の点の数
+pub size : (T : Tree) → ℕ → T.Node → ℕ
+size T i d = count (λ y. T.same? (top T i y) d) T.all
+
+-- 段 i の類(いちばん上の点が D)の中の、段 i + 1 の類のいちばん上の点の列
+blocks : (T : Tree) → ℕ → T.Node → List T.Node
+blocks T i D = keep (λ d. dec-pair (T.same? (top T (suc i) d) d) (T.same? (top T i d) D)) T.all
+
+pub size-pos : (T : Tree) (i : ℕ) (d : T.Node) → top T i d ≡ d → 1 ≤ size T i d
+unfolding size
+size-pos T i d e = count-pos (λ y. T.same? (top T i y) d) T.all d (T.every d) e
+
+blocks-size : (T : Tree) (i : ℕ) (D : T.Node) → sum (size T (suc i)) (blocks T i D) ≤ size T i D
+unfolding size blocks
+blocks-size T i D =
+    count-parts T.same? (top T (suc i)) (λ y. T.same? (top T i y) D) (blocks T i D) T.all
+      (keep-once (λ d. dec-pair (T.same? (top T (suc i) d) d) (T.same? (top T i d) D)) T.all T.once)
+      λ d h y e.
+        let s =
+          keep-in (λ d. dec-pair (T.same? (top T (suc i) d) d) (T.same? (top T i d) D)) T.all d h in
+        sym (top-le T i (suc i) (le-suc i) y) ∙ (ap (top T i) e ∙ s.1.1)
+
+mod _ (A B : Tree) where
+  abbrev pub Pair : Type 0
+  Pair = A.Node × B.Node
+
+  pair? : Discrete Pair
+  pair? = ×_discrete A.same? B.same?
+
+  abbrev pub weight : ℕ → Pair → ℕ
+  weight i p = size A (suc i) p.0 * size B (suc i) p.1
+
+  abbrev pub whole : ℕ → A.Node → B.Node → ℕ
+  whole i D Q = size A i D * size B i Q
+
+  pub cells : ℕ → A.Node → B.Node → List Pair
+  cells i D Q = sort (weight i) (pairs (blocks A i D) (blocks B i Q))
+
+  cells-sum : (i : ℕ) (D : A.Node) (Q : B.Node) → sum (weight i) (cells i D Q) ≤ whole i D Q
+  unfolding cells
+  cells-sum i D Q =
+      le_trans
+        (le_of_eq (
+          sort-sum (weight i) (pairs (blocks A i D) (blocks B i Q))
+          ∙ sum-pairs (size A (suc i)) (size B (suc i)) (blocks A i D) (blocks B i Q)))
+        (times-both (blocks-size A i D) (blocks-size B i Q))
+
+  cells-in :
+      (i : ℕ) {D : A.Node} {Q : B.Node} {Z : State A B} → In A B i D Q Z → (Z.d, Z.q) ∈ cells i D Q
+  unfolding cells blocks
+  cells-in i {D} {Q} {Z} r =
+      sort-in (weight i) (Z.d, Z.q) (pairs (blocks A i D) (blocks B i Q))
+        (in-pairs Z.d Z.q (blocks A i D) (blocks B i Q)
+          (in-keep (λ d. dec-pair (A.same? (top A (suc i) d) d) (A.same? (top A i d) D)) A.all Z.d
+            (A.every Z.d) (r.d-top, r.d-in))
+          (in-keep (λ d. dec-pair (B.same? (top B (suc i) d) d) (B.same? (top B i d) Q)) B.all Z.q
+            (B.every Z.q) (r.q-top, r.q-in)))
+
+  -- 符号:番号と f
+  abbrev pub Code : Type 0
+  Code = ℕ × Aim
+
+  pub rank : ℕ → A.Node → B.Node → Pair → ℕ
+  rank i D Q p = pos (weight i) pair? p (cells i D Q)
+
+  abbrev pub code : ℕ → A.Node → B.Node → State A B → Code
+  code i D Q Z = (rank i D Q (Z.d, Z.q), Z.f)
+
+  pub decode : ℕ → A.Node → B.Node → Code → State A B
+  decode i D Q c = let p = nth (D, Q) (cells i D Q) c.0 in record { d = p.0; q = p.1; f = c.1 }
+
+  nth-code : (i : ℕ) {D : A.Node} {Q : B.Node} {Z : State A B}
+      → In A B i D Q Z
+      → nth (D, Q) (cells i D Q) (rank i D Q (Z.d, Z.q)) ≡ (Z.d, Z.q)
+  unfolding rank
+  nth-code i {D} {Q} {Z} r = nth-pos (weight i) pair? (D, Q) (Z.d, Z.q) (cells i D Q) (cells-in i r)
+
+  pub decode-code : (i : ℕ) {D : A.Node} {Q : B.Node} {Z : State A B}
+      → In A B i D Q Z
+      → decode i D Q (code i D Q Z) ≡ Z
+  unfolding decode
+  decode-code i {D} {Q} {Z} r =
+      ap (λ (p : Pair). record { d = p.0; q = p.1; f = Z.f }) (nth-code i r)
+
+  rank-weight : (i : ℕ) {D : A.Node} {Q : B.Node} {Z : State A B}
+      → In A B i D Q Z
+      → suc (rank i D Q (Z.d, Z.q)) * weight i (Z.d, Z.q) ≤ whole i D Q
+  unfolding rank cells
+  rank-weight i {D} {Q} {Z} r =
+      le_trans
+        (pos-weight (weight i) pair? (Z.d, Z.q) (cells i D Q) (cells-in i r)
+          (sort-falls (weight i) (pairs (blocks A i D) (blocks B i Q))))
+        (cells-sum i D Q)
+
+  pub weight-pos :
+      (i : ℕ) {D : A.Node} {Q : B.Node} {Z : State A B} → In A B i D Q Z → 1 ≤ weight i (Z.d, Z.q)
+  weight-pos i {Z} r = one-le-mul (size-pos A (suc i) Z.d r.d-top) (size-pos B (suc i) Z.q r.q-top)
+
+  pub weight-le : (i : ℕ) {D : A.Node} {Q : B.Node} {Z : State A B}
+      → In A B i D Q Z
+      → weight i (Z.d, Z.q) ≤ whole i D Q
+  weight-le i {D} {Q} {Z} r =
+      let w = weight i (Z.d, Z.q) in
+      le_trans
+        (le_trans (le-add_left w (rank i D Q (Z.d, Z.q) * w))
+          (le_of_eq (sym (suc-mul (rank i D Q (Z.d, Z.q)) w))))
+        (rank-weight i r)
+
+  -- k(Z)
+  pub K : ℕ → A.Node → B.Node → State A B → ℕ
+  K i D Q Z = suc (lg (whole i D Q) - lg (weight i (Z.d, Z.q)))
+
+  lg-le : (i : ℕ) {D : A.Node} {Q : B.Node} {Z : State A B}
+      → In A B i D Q Z
+      → lg (weight i (Z.d, Z.q)) ≤ lg (whole i D Q)
+  lg-le i r = lg-mono (weight-pos i r) (weight-le i r)
+
+  pub K-pos : (i : ℕ) (D : A.Node) (Q : B.Node) (Z : State A B) → 1 ≤ K i D Q Z
+  unfolding K
+  K-pos i D Q Z = suc-le-suc zero-le
+
+  pub K-le : (i : ℕ) (D : A.Node) (Q : B.Node) (Z : State A B) → K i D Q Z ≤ suc (lg (whole i D Q))
+  unfolding K
+  K-le i D Q Z = suc-le-suc (std.Nat.sub-le (lg (whole i D Q)) (lg (weight i (Z.d, Z.q))))
+
+  -- k(Z) + ⌊log₂ w⌋ = 1 + ⌊log₂ W⌋
+  K-sum : (i : ℕ) {D : A.Node} {Q : B.Node} {Z : State A B}
+      → In A B i D Q Z
+      → K i D Q Z + lg (weight i (Z.d, Z.q)) ≡ suc (lg (whole i D Q))
+  unfolding K
+  K-sum i {D} {Q} {Z} r =
+      suc-add (lg (whole i D Q) - lg (weight i (Z.d, Z.q))) (lg (weight i (Z.d, Z.q)))
+      ∙ ap suc (sub-add_cancel (lg-le i r))
+
+  -- 番号の桁数は k(Z) 以下
+  pub rank-digits : (i : ℕ) {D : A.Node} {Q : B.Node} {Z : State A B}
+      → In A B i D Q Z
+      → suc (lg (rank i D Q (Z.d, Z.q))) ≤ K i D Q Z
+  rank-digits i {D} {Q} {Z} r =
+      lg-digits (K-pos i D Q Z) (lt_of_not-le λ h. lt_irrefl (whole i D Q) (bad h))
+    where
+      bad : 2 ^ K i D Q Z ≤ rank i D Q (Z.d, Z.q) → whole i D Q < whole i D Q
+      bad h =
+          let w = weight i (Z.d, Z.q) in
+          le_trans (lg-high (whole i D Q)) (
+            le_trans (le_of_eq (ap (λ t. 2 ^ t) (sym (K-sum i r)) ∙ pow-add 2 (K i D Q Z) (lg w))) (
+              le_trans (times-both (le_trans h (le-suc _)) (lg-low (weight-pos i r)))
+                (rank-weight i r)))
+
+  -- 軽い組(2w ≤ W)では、k(Z) は対数の差の 2 倍以下
+  pub K-light : (i : ℕ) {D : A.Node} {Q : B.Node} {Z : State A B}
+      → In A B i D Q Z
+      → weight i (Z.d, Z.q) + weight i (Z.d, Z.q) ≤ whole i D Q
+      → K i D Q Z + (lg (weight i (Z.d, Z.q)) + lg (weight i (Z.d, Z.q)))
+        ≤ lg (whole i D Q) + lg (whole i D Q)
+  K-light i {D} {Q} {Z} r h =
+      let l = lg (weight i (Z.d, Z.q)) in
+      let L = lg (whole i D Q) in
+      le_trans
+        (le_of_eq
+          (sym (std.Nat.add_assoc (K i D Q Z) l l) ∙ (ap (λ t. t + l) (K-sum i r) ∙ suc-add L l)))
+        (add-le-add (le_refl L) (lg-double (weight-pos i r) h))
+
+  -- 重い組(2w > W)は、番号 0 の組だけ
+  abbrev pub Heavy : ℕ → A.Node → B.Node → Pair → Type 0
+  Heavy i D Q p = whole i D Q < weight i p + weight i p
+
+  pub heavy? : (i : ℕ) (D : A.Node) (Q : B.Node) (p : Pair) → Dec (Heavy i D Q p)
+  heavy? i D Q p = dec_lt (whole i D Q) (weight i p + weight i p)
+
+  pub first : ℕ → A.Node → B.Node → Pair
+  first i D Q = nth (D, Q) (cells i D Q) zero
+
+  pub heavy-first : (i : ℕ) {D : A.Node} {Q : B.Node} {Z : State A B}
+      → In A B i D Q Z
+      → Heavy i D Q (Z.d, Z.q)
+      → first i D Q ≡ (Z.d, Z.q)
+  unfolding first
+  heavy-first i {D} {Q} {Z} r h =
+      ap (nth (D, Q) (cells i D Q)) (sym (small (rank i D Q (Z.d, Z.q)) (rank-weight i r)))
+      ∙ nth-code i r
+    where
+      small : (m : ℕ) → suc m * weight i (Z.d, Z.q) ≤ whole i D Q → m ≡ zero
+      small zero q = refl
+      small (suc m) q =
+          let w = weight i (Z.d, Z.q) in
+          absurd (
+            lt_irrefl (whole i D Q) (
+              le_trans h (
+                le_trans
+                  (le_trans (add-le-add (le-add_left w (m * w)) (le_refl w))
+                    (le_of_eq (sym (ap (λ t. t + w) (suc-mul m w)) ∙ sym (suc-mul (suc m) w))))
+                  q)))
+
+  -- いちばん上の点の組 (D, Q) 自身も、いちばん重い組 first も、この類の組の中の状態である
+  pub root-in : (i : ℕ) {D : A.Node} {Q : B.Node} (f : Aim)
+      → top A i D ≡ D
+      → top B i Q ≡ Q
+      → In A B i D Q (record { d = D; q = Q; f = f })
+  root-in i {D} {Q} f a b = record { d-top = up A i D a; q-top = up B i Q b; d-in = a; q-in = b }
+    where
+      up : (T : Tree) (i : ℕ) (x : T.Node) → top T i x ≡ x → top T (suc i) x ≡ x
+      up T i x e = anc-antisym T (top-anc T (suc i) x) (
+          subst (λ r. Anc T r (top T (suc i) x)) (top-le T i (suc i) (le-suc i) x ∙ e)
+            (top-anc T i (top T (suc i) x)))
+
+  pub first-in : (i : ℕ) {D : A.Node} {Q : B.Node} (f : Aim)
+      → top A i D ≡ D
+      → top B i Q ≡ Q
+      → In A B i D Q (record { d = (first i D Q).0; q = (first i D Q).1; f = f })
+  unfolding first cells blocks
+  first-in i {D} {Q} f a b = go (nth-zero (D, Q) (cells i D Q))
+    where
+      go :
+          (first i D Q ≡ (D, Q)) ⊎ first i D Q ∈ cells i D Q
+          → In A B i D Q (record { d = (first i D Q).0; q = (first i D Q).1; f = f })
+      go (inl e) =
+          subst (λ (p : Pair). In A B i D Q (record { d = p.0; q = p.1; f = f })) (sym e)
+            (root-in i f a b)
+      go (inr h) =
+          let s =
+            pairs-out (blocks A i D) (blocks B i Q) (first i D Q)
+              (sort-out (weight i) (first i D Q) (pairs (blocks A i D) (blocks B i Q)) h) in
+          let x =
+            (keep-in (λ d. dec-pair (A.same? (top A (suc i) d) d) (A.same? (top A i d) D)) A.all
+              (first i D Q).0 s.0).1 in
+          let y =
+            (keep-in (λ d. dec-pair (B.same? (top B (suc i) d) d) (B.same? (top B i d) Q)) B.all
+              (first i D Q).1 s.1).1 in
+          record { d-top = x.0; q-top = y.0; d-in = x.1; q-in = y.1 }
+
+  -- いちばん上の段の大きさは、二つの木の点の数の積以下
+  pub whole-all : (i : ℕ) (D : A.Node) (Q : B.Node) → whole i D Q ≤ length A.all * length B.all
+  unfolding size
+  whole-all i D Q =
+      times-both (count-all (λ y. A.same? (top A i y) D) A.all)
+        (count-all (λ y. B.same? (top B i y) Q) B.all)

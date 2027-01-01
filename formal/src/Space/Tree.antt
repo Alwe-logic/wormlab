@@ -1,0 +1,294 @@
+-- 有限の根付き木(点は有限個、辺に自然数の番号、点に命題変数の列)と、番号 ≥ i の辺でつながる類。
+-- 論文「判定の計算量」の §3.5 の Def 3.11・Lemma 3.12 に当たる。入力の木 T[φ] はこの形で持つ(Space.Input)。
+--   top i x = x から番号 ≥ i の辺を上れる限り上った点。x ≈_i y ⟺ top i x ≡ top i y、top i x はその類のいちばん上の点
+from std.HLevel use Discrete
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Nat use
+    dec_le, eq-or-lt_of_le, le-max_left, le-max_right, le_of_eq, le_of_suc-le-suc, le_refl, le_step,
+    le_trans, lt_irrefl, max, suc, suc-le-suc, zero, zero-le, ℕ, ◌<◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Rc.Finite use ◌∈◌
+
+-- 同じ元が二度出ない列
+abbrev pub Once : {X : Type 0} → List X → Type 0
+Once [] = Unit {0}
+Once (x ∷ l) = ¬ (x ∈ l) × Once l
+
+pub record Tree : Type 1 where
+  pub Node : Type 0
+  pub same? : Discrete Node
+  pub all : List Node
+  pub every : (x : Node) → x ∈ all
+  pub once : Once all
+  pub root : Node
+  pub par : Node → Node
+  pub lab : Node → ℕ
+  pub at : Node → List ℕ
+  pub dep : Node → ℕ
+  pub dep-par : (x : Node) → x ≢ root → dep x ≡ suc (dep (par x))
+
+mod _ (T : Tree) where
+  open T use Node, same?, all, every, root, par, lab, dep, dep-par
+
+  -- 根からの帰納法
+  step-node : (P : Node → Type 0)
+      → P root
+      → ((x : Node) → x ≢ root → P (par x) → P x)
+      → (x : Node) → (x ≢ root → P (par x))
+      → P x
+  step-node P r s x f = go (same? x root)
+    where
+      go : Dec (x ≡ root) → P x
+      go (yes p) = subst P (sym p) r
+      go (no n) = s x n (f n)
+
+  climb-to : (P : Node → Type 0)
+      → P root
+      → ((x : Node) → x ≢ root → P (par x) → P x)
+      → (h : ℕ) (x : Node) → dep x ≤ h
+      → P x
+  climb-to P r s zero x e = step-node P r s x λ n. elim (subst (λ k. k ≤ zero) (dep-par x n) e) [ ]
+  climb-to P r s (suc h) x e =
+      step-node P r s x
+        λ n. climb-to P r s h (par x) (le_of_suc-le-suc (subst (λ k. k ≤ suc h) (dep-par x n) e))
+
+  pub climb :
+      (P : Node → Type 0) → P root → ((x : Node) → x ≢ root → P (par x) → P x) → (x : Node) → P x
+  climb P r s x = climb-to P r s (dep x) x (le_refl (dep x))
+
+  -- a は x か x の祖先
+  pub data Anc (a : Node) : Node → Type 0 where
+    here : Anc a a
+    up : {x : Node} → x ≢ root → Anc a (par x) → Anc a x
+
+  -- a は x の真の祖先
+  abbrev pub Above : Node → Node → Type 0
+  Above a x = (x ≢ root) × Anc a (par x)
+
+  pub anc-trans : {a b x : Node} → Anc a b → Anc b x → Anc a x
+  anc-trans p here = p
+  anc-trans p (up n q) = up n (anc-trans p q)
+
+  pub above-anc : {a x : Node} → Above a x → Anc a x
+  above-anc p = up p.0 p.1
+
+  pub anc-above : {a x : Node} → Anc a x → a ≢ x → Above a x
+  anc-above here n = absurd (n refl)
+  anc-above (up m p) n = (m, p)
+
+  pub anc-above-trans : {a b x : Node} → Anc a b → Above b x → Above a x
+  anc-above-trans p q = (q.0, anc-trans p q.1)
+
+  pub root-anc : (x : Node) → Anc root x
+  root-anc = climb (Anc root) here λ x n p. up n p
+
+  pub anc-dep : {a x : Node} → Anc a x → dep a ≤ dep x
+  anc-dep {a} here = le_refl (dep a)
+  anc-dep {a} (up {x} n p) = subst (λ k. dep a ≤ k) (sym (dep-par x n)) (le_step (anc-dep p))
+
+  pub above-dep : {a x : Node} → Above a x → dep a < dep x
+  above-dep {a} {x} p = subst (λ k. dep a < k) (sym (dep-par x p.0)) (suc-le-suc (anc-dep p.1))
+
+  pub no-loop : {a x : Node} → Anc a x → Above x a → ⊥
+  no-loop {a} {x} p q = lt_irrefl (dep x) (le_trans (above-dep q) (anc-dep p))
+
+  pub anc-antisym : {a x : Node} → Anc a x → Anc x a → a ≡ x
+  anc-antisym here q = refl
+  anc-antisym (up n p) q = absurd (no-loop q (n, p))
+
+  pub above-not : {a x : Node} → Above a x → a ≢ x
+  above-not {a} {x} p e = lt_irrefl (dep x) (subst (λ k. dep k < dep x) e (above-dep p))
+
+  -- 同じ点の祖先は比べられる
+  pub anc-split : {a b x : Node} → Anc a x → Anc b x → Anc a b ⊎ Anc b a
+  anc-split here q = inr q
+  anc-split (up n p) here = inl (up n p)
+  anc-split (up n p) (up m q) = anc-split p q
+
+  pub anc-root-only : {a : Node} → Anc a root → a ≡ root
+  anc-root-only p = anc-antisym p (root-anc _)
+
+  unfoldable pub anc? : (a x : Node) → Dec (Anc a x)
+  anc? a = climb (λ x. Dec (Anc a x)) (base (same? a root)) λ x n d. step x n (same? a x) d
+    where
+      base : Dec (a ≡ root) → Dec (Anc a root)
+      base (yes p) = yes (subst (λ r. Anc a r) p here)
+      base (no n) = no λ q. n (anc-root-only q)
+
+      step : (x : Node) → x ≢ root → Dec (a ≡ x) → Dec (Anc a (par x)) → Dec (Anc a x)
+      step x n (yes p) d = yes (subst (λ r. Anc a r) p here)
+      step x n (no m) (yes q) = yes (up n q)
+      step x n (no m) (no q) = no λ r. q (anc-above r m).1
+
+  -- ------------------------------------------------------------ 類のいちばん上の点
+  choose : {x : Node} {i k : ℕ} → Dec (x ≡ root) → Dec (i ≤ k) → Node → Node → Node
+  choose (no n) (yes p) r x = r
+  choose (yes p) d r x = x
+  choose (no n) (no m) r x = x
+
+  top-fuel : ℕ → ℕ → Node → Node
+  top-fuel zero i x = x
+  top-fuel (suc h) i x = choose (same? x root) (dec_le i (lab x)) (top-fuel h i (par x)) x
+
+  pub top : ℕ → Node → Node
+  top i x = top-fuel (dep x) i x
+
+  choose-stay : {x : Node} {i k : ℕ} (d : Dec (x ≡ root)) (e : Dec (i ≤ k)) (r y : Node)
+      → (x ≢ root → ¬ (i ≤ k))
+      → choose d e r y ≡ y
+  unfolding choose
+  choose-stay (yes p) e r y h = refl
+  choose-stay (no n) (yes q) r y h = absurd (h n q)
+  choose-stay (no n) (no m) r y h = refl
+
+  choose-go : {x : Node} {i k : ℕ} (d : Dec (x ≡ root)) (e : Dec (i ≤ k)) (r y : Node)
+      → x ≢ root
+      → i ≤ k
+      → choose d e r y ≡ r
+  unfolding choose
+  choose-go (yes p) e r y n q = absurd (n p)
+  choose-go (no n) (yes q) r y _ _ = refl
+  choose-go (no n) (no m) r y _ q = absurd (m q)
+
+  -- top の三つの計算規則。以下ではこれだけを使う
+  pub top-cut : (i : ℕ) (x : Node) → (x ≢ root → ¬ (i ≤ lab x)) → top i x ≡ x
+  unfolding top top-fuel
+  top-cut i x h = go (dep x)
+    where
+      go : (k : ℕ) → top-fuel k i x ≡ x
+      go zero = refl
+      go (suc k) = choose-stay (same? x root) (dec_le i (lab x)) (top-fuel k i (par x)) x h
+
+  pub top-root : (i : ℕ) → top i root ≡ root
+  top-root i = top-cut i root λ n. absurd (n refl)
+
+  pub top-up : (i : ℕ) (x : Node) → x ≢ root → i ≤ lab x → top i x ≡ top i (par x)
+  unfolding top top-fuel
+  top-up i x n p =
+      ap (λ h. top-fuel h i x) (dep-par x n)
+      ∙ choose-go (same? x root) (dec_le i (lab x)) (top-fuel (dep (par x)) i (par x)) x n p
+
+  pub top-anc : (i : ℕ) (x : Node) → Anc (top i x) x
+  top-anc i =
+      climb (λ x. Anc (top i x) x) (subst (λ r. Anc r root) (sym (top-root i)) here)
+        λ x n q. go x n q (dec_le i (lab x))
+    where
+      go : (x : Node) → x ≢ root → Anc (top i (par x)) (par x) → Dec (i ≤ lab x) → Anc (top i x) x
+      go x n q (yes p) = subst (λ r. Anc r x) (sym (top-up i x n p)) (up n q)
+      go x n q (no m) = subst (λ r. Anc r x) (sym (top-cut i x λ _. m)) here
+
+  -- top i x と x の間の点は同じ類
+  pub top-mid : (i : ℕ) {z x : Node} → Anc (top i x) z → Anc z x → top i z ≡ top i x
+  top-mid i p here = refl
+  top-mid i {z} p (up {x} n q) = go (dec_le i (lab x)) λ r. top-mid i r q
+    where
+      go : Dec (i ≤ lab x) → (Anc (top i (par x)) z → top i z ≡ top i (par x)) → top i z ≡ top i x
+      go (yes h) f = let e = top-up i x n h in f (subst (λ r. Anc r z) e p) ∙ sym e
+      go (no m) f = absurd (no-loop (subst (λ r. Anc r z) (top-cut i x λ _. m) p) (n, q))
+
+  pub top-idem : (i : ℕ) (x : Node) → top i (top i x) ≡ top i x
+  top-idem i x = top-mid i here (top-anc i x)
+
+  pub top-le : (i j : ℕ) → i ≤ j → (x : Node) → top i (top j x) ≡ top i x
+  top-le i j h =
+      climb (λ x. top i (top j x) ≡ top i x) (ap (top i) (top-root j))
+        λ x n e. go x n e (dec_le j (lab x))
+    where
+      go : (x : Node)
+          → x ≢ root
+          → top i (top j (par x)) ≡ top i (par x)
+          → Dec (j ≤ lab x)
+          → top i (top j x) ≡ top i x
+      go x n e (yes p) = ap (top i) (top-up j x n p) ∙ (e ∙ sym (top-up i x n (le_trans h p)))
+      go x n e (no m) = ap (top i) (top-cut j x λ _. m)
+
+  pub top-zero : (x : Node) → top 0 x ≡ root
+  top-zero = climb (λ x. top 0 x ≡ root) (top-root 0) λ x n e. top-up 0 x n zero-le ∙ e
+
+  pub top-last : (m : ℕ) → ((x : Node) → x ≢ root → lab x < m) → (x : Node) → top m x ≡ x
+  top-last m h x = top-cut m x λ n p. lt_irrefl m (le_trans (suc-le-suc p) (h x n))
+
+  -- ------------------------------------------------------------ すぐ下の類(ノートの nx)
+  -- y は、段 i + 1 の類(いちばん上の点が d)のすぐ下にある類のいちばん上の点で、つなぐ辺の番号は i
+  abbrev pub Nx : ℕ → Node → Node → Type 0
+  Nx i d y = (y ≢ root) × (lab y ≡ i) × (top (suc i) (par y) ≡ d)
+
+  pub nx-top : {i : ℕ} {d y : Node} → Nx i d y → top (suc i) y ≡ y
+  nx-top {i} {d} {y} n = top-cut (suc i) y λ _ p. lt_irrefl i (subst (λ k. i < k) n.1 p)
+
+  pub nx-same : {i : ℕ} {d y : Node} → Nx i d y → top i y ≡ top i d
+  nx-same {i} {d} {y} n =
+      top-up i y n.0 (le_of_eq (sym n.1))
+      ∙ (sym (top-le i (suc i) (le_step (le_refl i)) (par y)) ∙ ap (top i) n.2)
+
+  pub nx-above : {i : ℕ} {d y : Node} → Nx i d y → Above d y
+  nx-above {i} {d} {y} n = (n.0, subst (λ r. Anc r (par y)) n.2 (top-anc (suc i) (par y)))
+
+  -- 違う類の下は交わらない
+  pub nx-apart : {i : ℕ} {d y z x : Node} → Nx i d y → Nx i d z → Anc y x → Anc z x → y ≡ z
+  nx-apart {i} {d} {y} {z} {x} n m p q = elim (anc-split p q) [
+    | inl r ↦ half n m r
+    | inr r ↦ sym (half m n r)
+  ]
+    where
+      half : {y z : Node} → Nx i d y → Nx i d z → Anc y z → y ≡ z
+      half {y} {z} n m r = go (same? y z)
+        where
+          go : Dec (y ≡ z) → y ≡ z
+          go (yes e) = e
+          go (no ne) =
+              let below = (anc-above r ne).1 in
+              let e =
+                top-mid (suc i) (subst (λ r. Anc r y) (sym m.2) (above-anc (nx-above n))) below in
+              absurd (above-not (nx-above n) (sym (sym (nx-top n) ∙ (e ∙ m.2))))
+
+  -- 同じ段 i の類の中で d の下にある点は、d の類にあるか、すぐ下の類の下にある
+  pub first-step : (i : ℕ) {d x : Node}
+      → top (suc i) d ≡ d
+      → Anc d x
+      → top i x ≡ top i d
+      → (top (suc i) x ≡ d) ⊎ ((y : Node) × Nx i d y × Anc y x)
+  first-step i t here e = inl t
+  first-step i {d} t (up {x} n p) e = go (dec_le i (lab x)) λ q. first-step i t p q
+    where
+      far : ¬ (i ≤ lab x) → ⊥
+      far m = no-loop (top-anc i d) (subst (λ r. Above d r) (sym (top-cut i x λ _. m) ∙ e) (n, p))
+
+      last :
+          i ≤ lab x
+          → top (suc i) (par x) ≡ d
+          → Dec (suc i ≤ lab x)
+          → (top (suc i) x ≡ d) ⊎ ((y : Node) × Nx i d y × Anc y x)
+      last h q (yes l) = inl (top-up (suc i) x n l ∙ q)
+      last h q (no l) =
+          inr (x, (n, elim (eq-or-lt_of_le h) [ inl r ↦ sym r | inr r ↦ absurd (l r) ], q), here)
+
+      go :
+          Dec (i ≤ lab x)
+          → (top i (par x) ≡ top i d
+              → (top (suc i) (par x) ≡ d) ⊎ ((y : Node) × Nx i d y × Anc y (par x)))
+          → (top (suc i) x ≡ d) ⊎ ((y : Node) × Nx i d y × Anc y x)
+      go (no m) f = absurd (far m)
+      go (yes h) f = elim (f (sym (top-up i x n h) ∙ e)) [
+        | inl q ↦ last h q (dec_le (suc i) (lab x))
+        | inr s ↦ inr (s.0, s.1, up n s.2)
+      ]
+
+  -- 深さの上界
+  deepest : List Node → ℕ
+  deepest [] = zero
+  deepest (x ∷ l) = max (dep x) (deepest l)
+
+  pub deep : ℕ
+  deep = deepest all
+
+  pub dep-deep : (x : Node) → dep x ≤ deep
+  unfolding deep deepest
+  dep-deep x = go all (every x)
+    where
+      go : (l : List Node) → x ∈ l → dep x ≤ deepest l
+      go [] h = absurd h
+      go (y ∷ l) (inl p) =
+          subst (λ z. dep z ≤ deepest (y ∷ l)) (sym p) (le-max_left (dep y) (deepest l))
+      go (y ∷ l) (inr h) = le_trans (go l h) (le-max_right (dep y) (deepest l))
