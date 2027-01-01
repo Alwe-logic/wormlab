@@ -1,4 +1,5 @@
--- 計算量のノートの Proposition 5.10:worm の有限族に、◁ の順の番号を付ける手続き(時間は扱わない)。
+-- worm の有限族に、◁ の順の番号を付ける手続き(時間は扱わない)。計算量のノートの Thm 6.9 の、深さ 1 の場合に当たる。
+-- 番号は種類の数を数えて付け、ノートの語(Def 5.8、Wc.Words)は使わない。
 -- 文字を大きい順に処理する。文字 l の処理では、l で切った成分の番号はもう付いているので、
 -- 成分の番号の列 nf_l を作り、列を辞書式に比べて、小さい列の種類の数を番号にする。
 -- 文字の列 ls は小さい順に並べる(先頭が最後に処理する最小の文字)。
@@ -94,7 +95,7 @@ nat-order3 = record { self = self; eq = eq; trans = trans; down = down }
     down (suc x) zero e = refl
     down (suc x) (suc y) e = down x y e
 
-lex-order3 : {Y : Type 0} {d : Y → Y → Three} → Order3 d → Order3 (lex d)
+pub lex-order3 : {Y : Type 0} {d : Y → Y → Three} → Order3 d → Order3 (lex d)
 lex-order3 {Y} {d} O = record { self = self; eq = eq; trans = trans; down = down }
   where
     self : (s : List Y) → lex d s s ≡ mid
@@ -368,7 +369,7 @@ ranks-few c (l ∷ ls) fam w m =
 
 -- ------------------------------------------------------------ 比較が合う範囲での自然性
 
-revs-map : {E F : Type 0} (g : E → F) (s : Segs E) → revs (mapS g s) ≡ map g (revs s)
+pub revs-map : {E F : Type 0} (g : E → F) (s : Segs E) → revs (mapS g s) ≡ map g (revs s)
 revs-map g (last x) = refl
 revs-map g (x ▹ s) =
     ap (λ z. z ++ [ g x ]) (revs-map g s) ∙ sym (wormlab.Wc.Natural.map-app g (revs s) [ x ])
@@ -402,7 +403,7 @@ mod _ {E F : Type 0} (g : E → F) (q : E → E → Three) (q' : F → F → Thr
       pick mid i j = ap (λ z. g m ▹ z) j
       pick high i j = ap (λ z. g m ▹ z) j
 
-  heads-on : (s : Segs E) → ((x : E) → x ∈ revs s → P x) → mapS g (heads q s) ≡ heads q' (mapS g s)
+  pub heads-on : (s : Segs E) → ((x : E) → x ∈ revs s → P x) → mapS g (heads q s) ≡ heads q' (mapS g s)
   heads-on (last x) ps = refl
   heads-on (x ▹ s) ps = scan-on x s (ps x (in-right (revs s) here)) λ y k. ps y (in-left [ x ] k)
 
@@ -426,7 +427,7 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (c : Λ → Λ
   Ascends [] = Unit {0}
   Ascends (l ∷ ls) = ((x : Λ) → x ∈ ls → lt l x) × Ascends ls
 
-  one : (w u : Worm Λ) (a b : Three) → Right L w u a → Right L w u b → a ≡ b
+  pub one : (w u : Worm Λ) (a b : Three) → Right L w u a → Right L w u b → a ≡ b
   one w u low low p q = refl
   one w u low mid p q = absurd (lt-irrefl L u (same-lt L (same-sym L q) p))
   one w u low high p q = absurd (lt-irrefl L u (lt-trans L q p))
@@ -438,7 +439,7 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (c : Λ → Λ
   one w u high high p q = refl
 
   -- 同値な worm に替えてよい
-  swap :
+  pub swap :
       (w w' u u' : Worm Λ) (a : Three) → Same L w w' → Same L u u' → Right L w' u' a → Right L w u a
   swap w w' u u' low e f p = same-lt L e (wormlab.Wc.Heads.lt-same L p (same-sym L f))
   swap w w' u u' mid e f p = same-trans L e (same-trans L p (same-sym L f))
@@ -606,7 +607,7 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (c : Λ → Λ
   all-letters-in (_ ∷ fam) w here y k = in-left (all-letters fam) k
   all-letters-in (v ∷ fam) w (there m) y k = in-right v (all-letters-in fam w m y k)
 
-  -- Proposition 5.10(時間を除く)。前提なしの形
+  -- 番号の大小は worm の大小。前提なしの形
   pub ranking-right : (fam : List (Worm Λ)) (w u : Worm Λ)
       → w ∈ fam
       → u ∈ fam
