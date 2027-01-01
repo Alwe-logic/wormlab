@@ -1,4 +1,4 @@
--- 計算量のノートの Lemma 5.6 と、定理 C の判定(時間は扱わない)。
+-- 計算量のノートの Lemma 5.6 と、番号の比較による A ⊢ B の判定(時間は扱わない)。ノートの判定は Wc.Words にある。
 -- B を左から右への狭義の最小値 α_0 > α_1 > … で α_0 y_0 α_1 y_1 … と切ると
 --   A ⊢ B ⟺ どの j でも y_j ◁ h_{α_j}(A)(h_α(A) は α 以上の文字の最長の先頭部分)
 -- だから、y_j と h_{α_j}(A) に Wc.Rank で番号を付ければ、A ⊢ B は番号の比較だけで決まる。
@@ -208,7 +208,7 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (c : Λ → Λ
         go high p i = (λ e. absurd (std.Bool.false≢true e),
             λ s. absurd (lt-irrefl L (top-part c b.0 A) (lt-trans L p s.0)))
 
-    -- 定理 C の判定は正しい
+    -- 番号を比べる判定は正しい
     pub decide-by-ranks-right : (B : Worm Λ) → (decide-by-ranks c A B ≡ true) ↔ WDer lt A B
     decide-by-ranks-right [] = (λ e. A1, λ d. refl)
     decide-by-ranks-right (x ∷ B) =

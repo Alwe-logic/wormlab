@@ -30,8 +30,11 @@ wormlab の答えに証拠（導出か反例モデル）を付けて、[AnTT](ht
 | `Wc.Heads.segs-right`・`heads-same` | 最小の文字で切った成分の列（左の成分より小さい成分は捨てる）を、右の成分から辞書式に比べると worm の大小になる | 計算量のノートの Lemma 5.9 |
 | `Wc.Bnf.bnf-same`・`bnf-unique` | worm の標準形の手続き：元の worm と同値で、同値な worm の標準形は同じ文字列 | bracket.rs の `bnf` |
 | `Wc.Rel.rel-right` | head/body の再帰による比較の手続きは正しい | bracket.rs の `worm_rel`、[FD, Thm 3.17] |
-| `Wc.Rank.ranking-right` | worm の有限族に、大小の順の番号を付ける手続きは正しい | 計算量のノートの Prop 5.10（時間は形式化していない） |
-| `Wc.Minima.reduce`・`decide-by-ranks-right` | A ⊢ B は、B を左から右への最小値で切った成分と A の先頭部分の比較に分かれる。番号の比較だけで A ⊢ B を決める手続きは正しい | 計算量のノートの Lemma 5.6・定理 C の判定（時間は形式化していない） |
+| `Wc.Rank.ranking-right` | worm の有限族に、大小の順の番号を付ける手続きは正しい | 計算量のノートの Thm 6.9 の、深さ 1 の場合に当たる（時間は形式化していない） |
+| `Wc.Minima.reduce`・`decide-by-ranks-right` | A ⊢ B は、B を左から右への最小値で切った成分と A の先頭部分の比較に分かれる。番号の比較だけで A ⊢ B を決める手続きは正しい | 計算量のノートの Lemma 5.6 |
+| `Wc.Words.order`・`equal` | worm A の語 Â（最小の文字で切り、左の成分より小さい成分を捨て、残りの語を右から並べた文字列）について、A <₀ B ⟺ Â ≺ B̂（辞書式）、A ≡ B ⟺ Â = B̂ | 計算量のノートの Def 5.8・Prop 5.10 (i) |
+| `Wc.Words.final-segment` | h_α(A) の語は Â の終わりの部分 | 計算量のノートの Prop 5.10 (ii) |
+| `Wc.Words.decide-by-words-right` | 語を辞書式に比べて A ⊢ B を決める手続きは正しい | 計算量のノートの定理 C の判定、Thm 5.11 (i)（時間と比較の回数は形式化していない） |
 | `Bwc.Basic.D1`〜`D9` | BWC の基本性質 | bwc.md §2 |
 | `Rc.Transport.transport` | RC の保存性（式に現れる番号の大小だけで決まる） | 論文 Prop 6.6 |
 
@@ -51,9 +54,11 @@ BC の意味論の論文（claude/bc-semantics-paper.tex）。仮定をすべて
 | `Bc.Final.decidable` | BC の決定可能性 | §5 |
 | `Bc.Universal.truth`・`universal-complete`・`converse-wf` | 括弧語を点とする 1 つのフレームで、語の真偽が ⊢ に一致し、変数のないシーケントについて完全。逆整礎性は ◁ の整礎性と同じ | Prop 6.17 |
 | `Bc.Universal.not-b3`・`looped`・`not-converse-wf` | そのフレームは BC-フレームではない。1 つの BC-フレームで導けないシーケントをすべて反駁すると、どの関係にも R_b y y となる点がある | Prop 6.17 のあとの段落 |
-| `Bc.Shared.shared` | φ ⊢ ψ が成り立てば、455‖φ‖‖ψ‖ 歩以下、記号の数 1820‖φ‖‖ψ‖(‖φ‖ + ‖ψ‖) 以下の導出（行の共有を許す）がある。‖φ‖ は番号の括弧も数えた大きさ | 計算量のノートの定理 D (iii)、Thm 6.14 (i) |
+| `Bc.Shared.shared` | φ ⊢ ψ が成り立てば、455‖φ‖‖ψ‖ 歩以下、記号の数 1820‖φ‖‖ψ‖(‖φ‖ + ‖ψ‖) 以下の導出（行の共有を許す）がある。‖φ‖ は番号の括弧も数えた大きさ | 計算量のノートの Thm 6.14 (i) |
 | `Bc.TreeShort.tree` | φ の番号がどれも（または ψ の番号がどれも）深さ d 以下なら、270·2^d‖φ‖‖ψ‖ 歩以下の木の導出がある。記号の数は、その 4(‖φ‖ + ‖ψ‖) 倍以下 | 計算量のノートの Thm 6.14 (ii) |
-| `Bc.Subexp.subexp` | n = ‖φ‖ + ‖ψ‖ ≤ r² なら、17400·2^{2r}(n + 1)²‖φ‖‖ψ‖ 歩以下で、どの式も大きさ 4n + 10 以下の木の導出がある（r = ⌈√n⌉ で 2^{O(√n)}） | 計算量のノートの定理 D (iv)、Thm 6.20 |
+| `Bc.Quadratic.quadratic`・`compare` | φ ⊢ ψ が成り立てば、432‖φ‖‖ψ‖ 歩以下、記号の数が 432‖φ‖‖ψ‖ · 40(‖φ‖ + ‖ψ‖) 以下の木の導出がある。語の比較は 24(2‖x‖ − 1)(2‖y‖ − 1) 歩以下 | 計算量のノートの定理 D (iii)、Thm 6.20 |
+| `Bc.Route.route`・`Bc.Halve.halve` | 語の間の準同型を道の上り下りに直す補題と、比較 b ◁ a を途中の語で 2 つに分ける補題。上の上界の証明の部品 | 計算量のノートの Thm 6.20 の証明 |
+| `Bc.Subexp.subexp` | n = ‖φ‖ + ‖ψ‖ ≤ r² なら、17400·2^{2r}(n + 1)²‖φ‖‖ψ‖ 歩以下で、どの式も大きさ 4n + 10 以下の木の導出がある（r = ⌈√n⌉ で 2^{O(√n)}） | 計算量のノートの v91 までの Thm 6.20。今の版では上の二次の上界に置き換えた |
 | `Bc.Short.short` | 上の 3 つに共通の構成。副条件の費用を、番号の出現の組ごとに (Mon) 1 つと (J) 1 つの分だけ数える | 計算量のノートの Prop 4.9・Lemma 6.13 |
 | `Bc.FamilyH.strict-steps`・`weak-steps`・`strict-symbols`・`weak-symbols`・`linear-needed` | 族 e_d ⊢ f_d、e_d ⊢ ()f_d に、26d + 1 歩以下・大きさ 56(d + 1)² 以下の木の導出がある。どの導出も d + 1 歩以上・大きさ d(d + 1)/2 以上 | 計算量のノートの Prop 6.19 (ii) |
 | `Bc.TreeSize.normal-exists`・`Bc.TreeLower.normal-tree-lower` | 導出できるシーケントには正規形の導出（副条件は結論に出る語と ⊤ の比較だけ）があるが、e_d ⊢ ()f_d の正規形の導出を木に書くと、どれも 2^{d+1} − 1 節以上 | bc-tree-size.md §2 |
@@ -61,13 +66,13 @@ BC の意味論の論文（claude/bc-semantics-paper.tex）。仮定をすべて
 | `Bc.Compare.compare-correct` | 括弧語の構文的な比較の手続きは正しい | bracket.rs の `cmp_syntactic` |
 | `Bc.Compare.normal-equal`・`normal-unique`・`normal-iff` | 正規形の手続き：元の語と同値で、a ≡ b ⟺ 正規形が同じ文字列 | bracket.rs の `normal_form_syntactic` |
 | `Bc.Rank.rank-correct`・`sequent-by-ranks` | 括弧語の有限個に、深さごとに番号を付ける手続きは正しい。番号に直せば、BC のシーケントは自然数の RC のシーケント | 計算量のノートの Thm 6.9・6.10（定理 D (i)(ii)）（時間は形式化していない） |
-| `Bc.Sharp.sharp` | 副条件は「φ の番号と ψ の番号」の比較と k ⊢ k だけでよい | 論文にはない |
+| `Bc.Sharp.sharp` | 副条件は「φ の番号と ψ の番号」の比較と k ⊢ k だけでよい | 論文 Thm 3.8 の (i) ⟺ (ii) に当たる |
 | `Bwc.Final.theorem-a` | 括弧語のシーケントについて BWC = BC | bwc.md 定理 A |
 | `Bwc.Final.trichotomy`・`decidable`・`embeds`・`not-right-monotone`・`below-not-derivable` | 系 A2・A8・A7、§5 | bwc.md |
 | `Bwc.Theorems.local-bwc`、`Bwc.CutFree.D11` | 文字の性質、Cut は除けない | 系 A5、D11 |
 
 論文のうち形式化していないもの：Remark 4.10（RCA₀ で証明できること）、§7（問いだけ）。
-計算量のノートのうち形式化していないもの：実行時間（多項式時間・O(n log n) など）、Thm 3.8 の条件つき下界そのもの（予想を仮定する）、Thm 3.9（LOGCFL と NL）。どれも計算機械のモデルが要る。
+計算量のノートのうち形式化していないもの：実行時間と文字の比較の回数（Prop 5.10 (iii)、Thm 5.11 (ii) など）、Thm 3.8・6.10 (ii) の条件つき下界そのもの（予想を仮定する）、Thm 3.9 と Thm 5.15（LOGCFL・NL・対数領域）。どれも計算機械のモデルが要る。
 
 Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Final`。
 

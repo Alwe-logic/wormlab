@@ -92,7 +92,7 @@ mod _ {X : Type 0} (c : X → X → Three) where
             λ y m. elim m [ ]
       go rec high = longer rec
 
-  mapS-all : (P Q : List X → Type 0) (f : List X → List X) (s : Segs (List X))
+  pub mapS-all : (P Q : List X → Type 0) (f : List X → List X) (s : Segs (List X))
       → ((h : List X) → P h → Q (f h))
       → ((h : List X) → h ∈ revs s → P h)
       → (h : List X) → h ∈ revs (mapS f s)

@@ -1,0 +1,641 @@
+-- 計算量のノートの Def 5.8 と Prop 5.10(i)(ii)、Thm 5.11 の判定(時間は扱わない)。
+-- worm A の語 Â:最小の文字 λ で切り、左の成分のどれかより小さい成分を捨て、残りの語を右から λ でつないだ文字列。
+--   words-right  :A の ◁ による大小は、語の辞書式の大小(成分の大小も、語を辞書式に比べて決める)
+--   order, equal :A <₀ B ⟺ Â ≺ B̂、A ≡ B ⟺ Â = B̂(Prop 5.10(i))
+--   final-segment:h_α(A) の語は Â の終わりの部分(Prop 5.10(ii))
+--   decide-by-words-right:語を比べる判定は正しい(Thm 5.11(i))
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Order use IsLinear
+from wormlab.Wc.Basic use Above, Over, each, in-right, in-split, lt-le
+from wormlab.Wc.Bnf use
+    cut-big, cut-in, cut-shorter, glue-cut, mapS, mapS-all, smallest, smallest-above,
+    smallest-in
+from wormlab.Wc.Compare use Short, cons, nil
+from wormlab.Wc.Derivation use WDer
+from wormlab.Wc.Heads use
+    AllBig, Lt, Means, Right, Rises, Same, Segs, Three, andthen, choose, cons-seg, cut, glue, heads,
+    heads-all, heads-rises, heads-same, high, last, lex, low, lt-irrefl, lt-trans, mid, put, revs,
+    same-lt, same-refl, same-sym, scan, segs-right, ◌▹◌
+from wormlab.Wc.Minima use Tests, blocks, is-low, reduce, top-part
+from wormlab.Wc.Rank use Order3, heads-on, lex-order3, one, revs-map, swap
+from wormlab.Wc.Rel use compare-right, compare-words
+from wormlab.Wc.Size use len
+from wormlab.Wc.Syntax use Worm, here, there, ◌∈◌
+
+-- ------------------------------------------------------------ 手続き(c は文字の比較)
+
+-- l e₁ l e₂ …
+abbrev pub rest : {X : Type 0} → X → List (List X) → List X
+rest l [] = []
+rest l (e ∷ es) = l ∷ (e ++ rest l es)
+
+-- e₁ l e₂ l … l e_r
+abbrev pub join : {X : Type 0} → X → List (List X) → List X
+join l [] = []
+join l (e ∷ es) = e ++ rest l es
+
+-- 長さが n 以下の worm に使う。成分の大小は、その語を辞書式に比べて決める
+abbrev pub word-at : {X : Type 0} → (X → X → Three) → ℕ → List X → List X
+word-at c zero w = []
+word-at c (suc n) [] = []
+word-at c (suc n) (x ∷ w) =
+    join (smallest c x w)
+      (revs (heads (lex c) (mapS (word-at c n) (cut c (smallest c x w) (x ∷ w)))))
+
+abbrev pub word : {X : Type 0} → (X → X → Three) → List X → List X
+word c w = word-at c (len w) w
+
+-- A ⊢ B の判定。α_j y_j は blocks が B から切り出す
+abbrev pub all-before : {X : Type 0} → (X → X → Three) → List X → List (X × List X) → Bool
+all-before c A [] = true
+all-before c A (b ∷ l) = is-low (lex c (word c b.1) (word c (top-part c b.0 A))) && all-before c A l
+
+abbrev pub decide-by-words : {X : Type 0} → (X → X → Three) → List X → List X → Bool
+decide-by-words c A [] = true
+decide-by-words c A (x ∷ B) = all-before c A (blocks c x [] B)
+
+-- 辞書式の順序 ≺(Def 5.8)
+pub data Before {X : Type 0} (lt : X → X → Type 0) : List X → List X → Type 0 where
+  shorter : {y : X} {t : List X} → Before lt [] (y ∷ t)
+  first : {x y : X} {s t : List X} → lt x y → Before lt (x ∷ s) (y ∷ t)
+  next : {x : X} {s t : List X} → Before lt s t → Before lt (x ∷ s) (x ∷ t)
+
+-- ------------------------------------------------------------ 補助
+
+then-assoc : (a b d : Three) → andthen (andthen a b) d ≡ andthen a (andthen b d)
+then-assoc low b d = refl
+then-assoc mid b d = refl
+then-assoc high b d = refl
+
+len-short : {X : Type 0} (w : List X) → Short (len w) w
+len-short [] = nil
+len-short (x ∷ w) = cons (len-short w)
+
+revs-cons : {E : Type 0} (s : Segs E) → (e : E) × (es : List E) × (revs s ≡ e ∷ es)
+revs-cons (last e) = (e, [], refl)
+revs-cons (e ▹ s) = let r = revs-cons s in (r.0, r.1 ++ [ e ], ap (λ z. z ++ [ e ]) r.2)
+
+map-in : {X Y : Type 0} (f : X → Y) (P : Y → Type 0) (l : List X)
+    → ((x : X) → x ∈ l → P (f x))
+    → (y : Y) → y ∈ map f l
+    → P y
+map-in f P [] h y m = elim m [ ]
+map-in f P (x ∷ l) h y m = each P (h x here) (map-in f P l λ x k. h x (there k)) y m
+
+-- 比較が、語の比較と合う範囲で
+lex-two : {E X : Type 0} (q : E → E → Three) (d : X → X → Three) (g g' : E → X) (s t : List E)
+    → ((x y : E) → x ∈ s → y ∈ t → q x y ≡ d (g x) (g' y))
+    → lex q s t ≡ lex d (map g s) (map g' t)
+lex-two q d g g' [] [] e = refl
+lex-two q d g g' [] (y ∷ t) e = refl
+lex-two q d g g' (x ∷ s) [] e = refl
+lex-two q d g g' (x ∷ s) (y ∷ t) e =
+    ap₂ andthen (e x y here here) (lex-two q d g g' s t λ x y m k. e x y (there m) (there k))
+
+-- 語の文字は元の worm の文字
+pub word-in :
+    {X : Type 0} (c : X → X → Three) (n : ℕ) (w : List X) (y : X) → y ∈ word-at c n w → y ∈ w
+word-in c zero w y m = elim m [ ]
+word-in c (suc n) [] y m = m
+word-in {X} c (suc n) (x ∷ w) y m =
+    let l = smallest c x w in
+    let ps = mapS (word-at c n) (cut c l (x ∷ w)) in
+    let In : List X → Type 0 = λ h. (y : X) → y ∈ h → y ∈ x ∷ w in
+    join-in l (revs (heads (lex c) ps)) (smallest-in c x w)
+      (heads-all (lex c) In ps (
+        mapS-all c In In (word-at c n) (cut c l (x ∷ w)) (λ h p y m. p y (word-in c n h y m))
+          (cut-in c l (x ∷ w))))
+      y m
+  where
+    rest-in : (l : X) (es : List (List X))
+        → l ∈ x ∷ w
+        → ((h : List X) → h ∈ es → (y : X) → y ∈ h → y ∈ x ∷ w)
+        → (y : X) → y ∈ rest l es
+        → y ∈ x ∷ w
+    rest-in l [] pl p y m = elim m [ ]
+    rest-in l (e ∷ es) pl p y m =
+        each (λ y. y ∈ x ∷ w) pl
+          (λ y m. elim (in-split e m) [
+            | inl i ↦ p e here y i
+            | inr i ↦ rest-in l es pl (λ h k. p h (there k)) y i
+          ])
+          y m
+
+    join-in : (l : X) (es : List (List X))
+        → l ∈ x ∷ w
+        → ((h : List X) → h ∈ es → (y : X) → y ∈ h → y ∈ x ∷ w)
+        → (y : X) → y ∈ join l es
+        → y ∈ x ∷ w
+    join-in l [] pl p y m = elim m [ ]
+    join-in l (e ∷ es) pl p y m = elim (in-split e m) [
+      | inl i ↦ p e here y i
+      | inr i ↦ rest-in l es pl (λ h k. p h (there k)) y i
+    ]
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (c : Λ → Λ → Three)
+    (cr : (x y : Λ) → Means (lt x y) (x ≡ y) (lt y x) (c x y)) where
+  -- ---------------------------------------------------------- 文字の比較
+
+  is-below : (x y : Λ) → lt x y → c x y ≡ low
+  is-below x y p = wormlab.Wc.Heads.only L x y (c x y) low (cr x y) p
+
+  is-same : (x : Λ) → c x x ≡ mid
+  is-same x = wormlab.Wc.Heads.only L x x (c x x) mid (cr x x) refl
+
+  is-over : (x y : Λ) → lt y x → c x y ≡ high
+  is-over x y p = wormlab.Wc.Heads.only L x y (c x y) high (cr x y) p
+
+  -- ---------------------------------------------------------- つないだ語の比較
+
+  -- 文字がどれも l より大きい語を l でつないだ列の比較は、語の列の辞書式の比較
+  join-step : (l : Λ) (u v : List Λ) (us vs : List (List Λ))
+      → Over lt l u
+      → Over lt l v
+      → lex c (rest l us) (rest l vs) ≡ lex (lex c) us vs
+      → lex c (u ++ rest l us) (v ++ rest l vs) ≡ andthen (lex c u v) (lex (lex c) us vs)
+  join-step l [] [] us vs ou ov e = e
+  join-step l [] (y ∷ v) [] vs ou ov e = refl
+  join-step l [] (y ∷ v) (a ∷ us) vs ou ov e =
+      ap (λ t. andthen t (lex c (a ++ rest l us) (v ++ rest l vs))) (is-below l y (ov y here))
+  join-step l (x ∷ u) [] us [] ou ov e = refl
+  join-step l (x ∷ u) [] us (b ∷ vs) ou ov e =
+      ap (λ t. andthen t (lex c (u ++ rest l us) (b ++ rest l vs))) (is-over x l (ou x here))
+  join-step l (x ∷ u) (y ∷ v) us vs ou ov e =
+      ap (andthen (c x y)) (join-step l u v us vs (λ z m. ou z (there m)) (λ z m. ov z (there m)) e)
+      ∙ sym (then-assoc (c x y) (lex c u v) (lex (lex c) us vs))
+
+  rest-lex : (l : Λ) (us vs : List (List Λ))
+      → ((u : List Λ) → u ∈ us → Over lt l u)
+      → ((v : List Λ) → v ∈ vs → Over lt l v)
+      → lex c (rest l us) (rest l vs) ≡ lex (lex c) us vs
+  rest-lex l [] [] ou ov = refl
+  rest-lex l [] (v ∷ vs) ou ov = refl
+  rest-lex l (u ∷ us) [] ou ov = refl
+  rest-lex l (u ∷ us) (v ∷ vs) ou ov =
+      ap (λ t. andthen t (lex c (u ++ rest l us) (v ++ rest l vs))) (is-same l)
+      ∙ join-step l u v us vs (ou u here) (ov v here)
+          (rest-lex l us vs (λ x m. ou x (there m)) λ x m. ov x (there m))
+
+  join-lex : (l u v : _) (us vs : List (List Λ))
+      → ((x : List Λ) → x ∈ u ∷ us → Over lt l x)
+      → ((x : List Λ) → x ∈ v ∷ vs → Over lt l x)
+      → lex c (join l (u ∷ us)) (join l (v ∷ vs)) ≡ lex (lex c) (u ∷ us) (v ∷ vs)
+  join-lex l u v us vs ou ov =
+      join-step l u v us vs (ou u here) (ov v here)
+        (rest-lex l us vs (λ x m. ou x (there m)) λ x m. ov x (there m))
+
+  -- ---------------------------------------------------------- Prop 5.10(i)
+
+  abbrev q : Worm Λ → Worm Λ → Three
+  q = compare-words c
+
+  qr : (w v : Worm Λ) → Right L w v (q w v)
+  qr = compare-right L c cr
+
+  Over-of : {l : Λ} {h h' : Worm Λ} → ((y : Λ) → y ∈ h' → y ∈ h) → Over lt l h → Over lt l h'
+  Over-of i o y m = o y (i y m)
+
+  -- worm A と語 N を l で切って見たもの。成分 revs S の語を l でつなぐと N になる
+  record Side (A : Worm Λ) (N : List Λ) (n : ℕ) (l : Λ) : Type 0 where
+    S : Segs (Worm Λ)
+    big : AllBig L l S
+    rises : Rises L l S
+    whole : Same L A (glue l S)
+    short : (h : Worm Λ) → h ∈ revs S → Short n h
+    words : N ≡ join l (map (word-at c n) (revs S))
+
+  -- 大きさ n + 1 までの比較の、成分についての仮定
+  abbrev Agree : ℕ → ℕ → Type 0
+  Agree n m = (w v : Worm Λ) → Short n w → Short m v → q w v ≡ lex c (word-at c n w) (word-at c m v)
+
+  side-last : (n : ℕ) (w : Worm Λ) (l : Λ) → Short n w → Over lt l w → Side w (word-at c n w) n l
+  side-last n w l s o = record {
+    S = last w;
+    big = each (Over lt l) o λ h k. elim k [ ];
+    rises = tt;
+    whole = same-refl L w;
+    short = each (Short n) s λ h k. elim k [ ];
+    words = sym (std.List.append-nil (word-at c n w));
+  }
+
+  side-main : (n : ℕ) (x : Λ) (w : Worm Λ)
+      → Short (suc n) (x ∷ w)
+      → Agree n n
+      → Side (x ∷ w) (word-at c (suc n) (x ∷ w)) n (smallest c x w)
+  side-main n x w s ih =
+      let l = smallest c x w in
+      let a = smallest-above L c cr x w in
+      let b = cut-big L c cr l (x ∷ w) a in
+      let sh = cut-shorter L c cr l n (x ∷ w) s (smallest-in c x w) in
+      let g = word-at c n in
+      record {
+        S = heads q (cut c l (x ∷ w));
+        big = heads-all q (Over lt l) (cut c l (x ∷ w)) b;
+        rises = heads-rises L l q qr (cut c l (x ∷ w));
+        whole =
+            subst (λ z. Same L z (glue l (heads q (cut c l (x ∷ w))))) (glue-cut L c cr l (x ∷ w))
+              (same-sym L (heads-same L l q qr (cut c l (x ∷ w)) b));
+        short = heads-all q (Short n) (cut c l (x ∷ w)) sh;
+        words = ap (join l) (
+            ap revs (sym (heads-on g q (lex c) (Short n) ih (cut c l (x ∷ w)) sh))
+            ∙ revs-map g (heads q (cut c l (x ∷ w))));
+      }
+
+  meet : (A B : Worm Λ) (N M : List Λ) (n m : ℕ) (l : Λ)
+      → Side A N n l
+      → Side B M m l
+      → Agree n m
+      → q A B ≡ lex c N M
+  meet A B N M n m l a b ih =
+      let u = revs-cons a.S in
+      let v = revs-cons b.S in
+      let top : q A B ≡ lex q (revs a.S) (revs b.S) =
+        one L c cr A B (q A B) (lex q (revs a.S) (revs b.S)) (qr A B) (
+          swap L c cr A (glue l a.S) B (glue l b.S) (lex q (revs a.S) (revs b.S)) a.whole b.whole
+            (segs-right L l q qr a.S b.S a.big b.big a.rises b.rises)) in
+      let inner : lex q (revs a.S) (revs b.S)
+          ≡ lex (lex c) (map (word-at c n) (revs a.S)) (map (word-at c m) (revs b.S)) =
+        lex-two q (lex c) (word-at c n) (word-at c m) (revs a.S) (revs b.S)
+          λ x y i j. ih x y (a.short x i) (b.short y j) in
+      let big-words : (n : ℕ) (S : Segs (Worm Λ))
+          → AllBig L l S
+          → (x : List Λ) → x ∈ map (word-at c n) (revs S)
+          → Over lt l x =
+        λ n S h. map-in (word-at c n) (Over lt l) (revs S) λ x i. Over-of (word-in c n x) (h x i) in
+      let glued : lex c (join l (map (word-at c n) (revs a.S)))
+            (join l (map (word-at c m) (revs b.S)))
+          ≡ lex (lex c) (map (word-at c n) (revs a.S)) (map (word-at c m) (revs b.S)) =
+        joined l (map (word-at c n) (revs a.S)) (map (word-at c m) (revs b.S))
+          (word-at c n u.0, map (word-at c n) u.1, ap (map (word-at c n)) u.2)
+          (word-at c m v.0, map (word-at c m) v.1, ap (map (word-at c m)) v.2)
+          (big-words n a.S a.big) (big-words m b.S b.big) in
+      top ∙ (inner ∙ (sym glued ∙ sym (ap₂ (lex c) a.words b.words)))
+    where
+      joined : (l : Λ) (us vs : List (List Λ))
+          → ((x : List Λ) × (xs : List (List Λ)) × (us ≡ x ∷ xs))
+          → ((x : List Λ) × (xs : List (List Λ)) × (vs ≡ x ∷ xs))
+          → ((x : List Λ) → x ∈ us → Over lt l x)
+          → ((x : List Λ) → x ∈ vs → Over lt l x)
+          → lex c (join l us) (join l vs) ≡ lex (lex c) us vs
+      joined l [] vs e f ou ov = absurd (std.List.nil≢cons e.2)
+      joined l (u ∷ us) [] e f ou ov = absurd (std.List.nil≢cons f.2)
+      joined l (u ∷ us) (v ∷ vs) e f ou ov = join-lex l u v us vs ou ov
+
+  none : {x : Λ} {w : Worm Λ} → ¬ (Short zero (x ∷ w))
+  none s = elim s [ ]
+
+  nothing : (n : ℕ) → word-at c n [] ≡ []
+  nothing zero = refl
+  nothing (suc n) = refl
+
+  -- n より小さい k での Agree k k
+  abbrev Diag : ℕ → Type 0
+  Diag zero = Unit {0}
+  Diag (suc n) = Agree n n × Diag n
+
+  mixed : (n m : ℕ) → Diag n → Diag m → Agree n m
+  mixed n m dn dm [] [] sw sv =
+      one L c cr [] [] (q [] []) mid (qr [] []) (same-refl L [])
+      ∙ sym (ap₂ (lex c) (nothing n) (nothing m))
+  mixed n zero dn dm w (y ∷ v) sw sv = absurd (none sv)
+  mixed zero m dn dm (x ∷ w) v sw sv = absurd (none sw)
+  mixed n (suc m) dn dm [] (y ∷ v) sw sv =
+      meet [] (y ∷ v) (word-at c n []) (word-at c (suc m) (y ∷ v)) n m (smallest c y v)
+        (side-last n [] (smallest c y v) nil λ z k. elim k [ ]) (side-main m y v sv dm.0)
+        λ h g i j. mixed n m dn dm.1 h g i j
+  mixed (suc n) m dn dm (x ∷ w) [] sw sv =
+      meet (x ∷ w) [] (word-at c (suc n) (x ∷ w)) (word-at c m []) n m (smallest c x w)
+        (side-main n x w sw dn.0) (side-last m [] (smallest c x w) nil λ z k. elim k [ ])
+        λ h g i j. mixed n m dn.1 dm h g i j
+  mixed (suc n) (suc m) dn dm (x ∷ w) (y ∷ v) sw sv =
+      go (L.tri (smallest c x w) (smallest c y v)) (λ h g i j. mixed n m dn.1 dm.1 h g i j)
+        (λ h g i j. mixed n (suc m) dn.1 dm h g i j) λ h g i j. mixed (suc n) m dn dm.1 h g i j
+    where
+      go :
+          lt (smallest c x w) (smallest c y v)
+            ⊎ ((smallest c x w ≡ smallest c y v) ⊎ lt (smallest c y v) (smallest c x w))
+          → Agree n m
+          → Agree n (suc m)
+          → Agree (suc n) m
+          → q (x ∷ w) (y ∷ v) ≡ lex c (word-at c (suc n) (x ∷ w)) (word-at c (suc m) (y ∷ v))
+      go (inl p) r1 r2 r3 =
+          meet (x ∷ w) (y ∷ v) (word-at c (suc n) (x ∷ w)) (word-at c (suc m) (y ∷ v)) n (suc m)
+            (smallest c x w) (side-main n x w sw dn.0)
+            (side-last (suc m) (y ∷ v) (smallest c x w) sv
+              λ z k. lt-le L p (smallest-above L c cr y v z k))
+            r2
+      go (inr (inl e)) r1 r2 r3 =
+          meet (x ∷ w) (y ∷ v) (word-at c (suc n) (x ∷ w)) (word-at c (suc m) (y ∷ v)) n m
+            (smallest c y v)
+            (subst (Side (x ∷ w) (word-at c (suc n) (x ∷ w)) n) e (side-main n x w sw dn.0))
+            (side-main m y v sv dm.0) r1
+      go (inr (inr p)) r1 r2 r3 =
+          meet (x ∷ w) (y ∷ v) (word-at c (suc n) (x ∷ w)) (word-at c (suc m) (y ∷ v)) (suc n) m
+            (smallest c y v)
+            (side-last (suc n) (x ∷ w) (smallest c y v) sw
+              λ z k. lt-le L p (smallest-above L c cr x w z k))
+            (side-main m y v sv dm.0) r3
+
+  diag : (n : ℕ) → Diag n
+  diag zero = tt
+  diag (suc n) = (mixed n n (diag n) (diag n), diag n)
+
+  -- 比較 q は、語を辞書式に比べたもの
+  agree : (n m : ℕ) → Agree n m
+  agree n m = mixed n m (diag n) (diag m)
+
+  -- worm の大小は、語の辞書式の大小
+  pub words-right : (n m : ℕ) (w v : Worm Λ)
+      → Short n w
+      → Short m v
+      → Right L w v (lex c (word-at c n w) (word-at c m v))
+  words-right n m w v sw sv = subst (Right L w v) (agree n m w v sw sv) (qr w v)
+
+  -- ---------------------------------------------------------- 辞書式の順序 ≺
+
+  order3 : Order3 c
+  order3 = record {
+    self = is-same;
+    eq = λ x y e. subst (Means (lt x y) (x ≡ y) (lt y x)) e (cr x y);
+    trans = λ x y z e f. is-below x z (
+        L.trans x y z (subst (Means (lt x y) (x ≡ y) (lt y x)) e (cr x y))
+          (subst (Means (lt y z) (y ≡ z) (lt z y)) f (cr y z)));
+    down = λ x y e. is-below y x (subst (Means (lt x y) (x ≡ y) (lt y x)) e (cr x y));
+  }
+
+  lex-before : (s t : List Λ) → Before lt s t → lex c s t ≡ low
+  lex-before [] [] b = elim b [ ]
+  lex-before (x ∷ s) [] b = elim b [ ]
+  lex-before [] (y ∷ t) shorter = refl
+  lex-before (x ∷ s) (y ∷ t) (first p) = ap (λ a. andthen a (lex c s t)) (is-below x y p)
+  lex-before (x ∷ s) (_ ∷ t) (next b) =
+      ap (λ a. andthen a (lex c s t)) (is-same x) ∙ lex-before s t b
+
+  lex-means : (s t : List Λ) → Means (Before lt s t) (s ≡ t) (Before lt t s) (lex c s t)
+  lex-means [] [] = refl
+  lex-means [] (y ∷ t) = shorter
+  lex-means (x ∷ s) [] = shorter
+  lex-means (x ∷ s) (y ∷ t) = go (c x y) (cr x y) (lex c s t) (lex-means s t)
+    where
+      go : (a : Three)
+          → Means (lt x y) (x ≡ y) (lt y x) a
+          → (b : Three) → Means (Before lt s t) (s ≡ t) (Before lt t s) b
+          → Means
+              (Before lt (x ∷ s) (y ∷ t))
+              (x ∷ s ≡ y ∷ t)
+              (Before lt (y ∷ t) (x ∷ s))
+              (andthen a b)
+      go low p b r = first p
+      go mid p low r = subst (λ z. Before lt (x ∷ s) (z ∷ t)) p (next r)
+      go mid p mid r = ap₂ (λ a b. a ∷ b) p r
+      go mid p high r = subst (λ z. Before lt (z ∷ t) (x ∷ s)) p (next r)
+      go high p b r = first p
+
+  -- Prop 5.10(i)
+  pub order : (A B : Worm Λ) → Lt L A B ↔ Before lt (word c A) (word c B)
+  order A B =
+      (λ p.
+          subst
+            (Means (Before lt (word c A) (word c B)) (word c A ≡ word c B)
+              (Before lt (word c B) (word c A)))
+            (one L c cr A B (lex c (word c A) (word c B)) low right p)
+            (lex-means (word c A) (word c B)),
+        λ b. subst (Right L A B) (lex-before (word c A) (word c B) b) right)
+    where
+      right : Right L A B (lex c (word c A) (word c B))
+      right = words-right (len A) (len B) A B (len-short A) (len-short B)
+
+  pub same-words : (n m : ℕ) (A B : Worm Λ)
+      → Short n A
+      → Short m B
+      → Same L A B ↔ (word-at c n A ≡ word-at c m B)
+  same-words n m A B sa sb =
+      (λ p.
+          (lex-order3 order3).eq (word-at c n A) (word-at c m B)
+            (one L c cr A B (lex c (word-at c n A) (word-at c m B)) mid right p),
+        λ e.
+          subst (Right L A B)
+            (ap (lex c (word-at c n A)) (sym e) ∙ (lex-order3 order3).self (word-at c n A)) right)
+    where
+      right : Right L A B (lex c (word-at c n A) (word-at c m B))
+      right = words-right n m A B sa sb
+
+  pub equal : (A B : Worm Λ) → Same L A B ↔ (word c A ≡ word c B)
+  equal A B = same-words (len A) (len B) A B (len-short A) (len-short B)
+
+  -- ---------------------------------------------------------- Prop 5.10(ii)
+
+  abbrev front : {E : Type 0} → Segs E → E
+  front (last e) = e
+  front (e ▹ s) = e
+
+  init : {E : Type 0} (s : Segs E) → (es : List E) × (revs s ≡ es ++ [ front s ])
+  init (last e) = ([], refl)
+  init (e ▹ s) = (revs s, refl)
+
+  front-put : (x : Λ) (s : Segs (Worm Λ)) → front (cons-seg x s) ≡ x ∷ front s
+  front-put x (last h) = refl
+  front-put x (h ▹ s) = refl
+
+  front-heads : {E : Type 0} (d : E → E → Three) (s : Segs E) → front (heads d s) ≡ front s
+  front-heads {E} d (last e) = refl
+  front-heads {E} d (e ▹ s) = front-scan e s
+    where
+      front-scan : (m : E) (s : Segs E) → front (scan d m s) ≡ m
+      front-scan m (last e) = pick (d e m)
+        where
+          pick : (a : Three) → front (choose a (last m) (m ▹ last e)) ≡ m
+          pick low = refl
+          pick mid = refl
+          pick high = refl
+      front-scan m (e ▹ s) = pick (d e m) (front-scan m s)
+        where
+          pick : (a : Three)
+              → front (scan d m s) ≡ m
+              → front (choose a (scan d m s) (m ▹ scan d e s)) ≡ m
+          pick low i = i
+          pick mid i = refl
+          pick high i = refl
+
+  front-map : {E F : Type 0} (g : E → F) (s : Segs E) → front (mapS g s) ≡ g (front s)
+  front-map g (last e) = refl
+  front-map g (e ▹ s) = refl
+
+  front-in : {E : Type 0} (s : Segs E) → (es : List E) × (front s ∈ revs s)
+  front-in s = let i = init s in (i.0, subst (λ z. front s ∈ z) (sym i.1) (in-right i.0 here))
+
+  -- λ < α なら h_α(A) = h_α(u_0)
+  top-front : (l α : Λ) (w : Worm Λ)
+      → lt l α
+      → Above lt l w
+      → top-part c α w ≡ top-part c α (front (cut c l w))
+  top-front l α [] p a = refl
+  top-front l α (x ∷ w) p a = go (c l x) (cr l x) (top-front l α w p λ z m. a z (there m))
+    where
+      go : (t : Three)
+          → Means (lt l x) (l ≡ x) (lt x l) t
+          → top-part c α w ≡ top-part c α (front (cut c l w))
+          → top-part c α (x ∷ w) ≡ top-part c α (front (put t x (cut c l w)))
+      go low r ih = both (c x α) ih ∙ ap (top-part c α) (sym (front-put x (cut c l w)))
+        where
+          both : (t : Three)
+              → top-part c α w ≡ top-part c α (front (cut c l w))
+              → (elim t as (λ _. List Λ) [
+                | low ↦ []
+                | mid ↦ x ∷ top-part c α w
+                | high ↦ x ∷ top-part c α w
+              ])
+                ≡ (elim t as (λ _. List Λ) [
+                  | low ↦ []
+                  | mid ↦ x ∷ top-part c α (front (cut c l w))
+                  | high ↦ x ∷ top-part c α (front (cut c l w))
+                ])
+          both low i = refl
+          both mid i = ap (λ z. x ∷ z) i
+          both high i = ap (λ z. x ∷ z) i
+      go mid r ih =
+          ap
+            (λ t. elim t as (λ _. List Λ) [
+              | low ↦ []
+              | mid ↦ x ∷ top-part c α w
+              | high ↦ x ∷ top-part c α w
+            ])
+            (is-below x α (subst (λ z. lt z α) r p))
+      go high r ih = elim (a x here) [
+        | inl s ↦ absurd (L.irrefl l (L.trans l x l s r))
+        | inr e ↦ absurd (L.irrefl l (subst (λ z. lt z l) (sym e) r))
+      ]
+
+  -- α がどの文字以下でもあれば h_α(A) = A
+  top-all : (α : Λ) (w : Worm Λ) → Above lt α w → top-part c α w ≡ w
+  top-all α [] a = refl
+  top-all α (x ∷ w) a = go (c x α) (cr x α) (top-all α w λ z m. a z (there m))
+    where
+      go : (t : Three)
+          → Means (lt x α) (x ≡ α) (lt α x) t
+          → top-part c α w ≡ w
+          → (elim t as (λ _. List Λ) [
+            | low ↦ []
+            | mid ↦ x ∷ top-part c α w
+            | high ↦ x ∷ top-part c α w
+          ])
+            ≡ x ∷ w
+      go low r i = elim (a x here) [
+        | inl s ↦ absurd (L.irrefl x (L.trans x α x r s))
+        | inr e ↦ absurd (L.irrefl x (subst (λ z. lt x z) e r))
+      ]
+      go mid r i = ap (λ z. x ∷ z) i
+      go high r i = ap (λ z. x ∷ z) i
+
+  rest-last :
+      (l : Λ) (es : List (List Λ)) (e : List Λ) → (p : List Λ) × (rest l (es ++ [ e ]) ≡ p ++ e)
+  rest-last l [] e = ([ l ], ap (λ z. l ∷ z) (std.List.append-nil e))
+  rest-last l (f ∷ es) e =
+      let r = rest-last l es e in
+      (l ∷ (f ++ r.0), ap (λ z. l ∷ z) (ap (λ z. f ++ z) r.1 ∙ sym (std.List.append_assoc f r.0 e)))
+
+  join-last :
+      (l : Λ) (es : List (List Λ)) (e : List Λ) → (p : List Λ) × (join l (es ++ [ e ]) ≡ p ++ e)
+  join-last l [] e = ([], std.List.append-nil e)
+  join-last l (f ∷ es) e =
+      let r = rest-last l es e in
+      (f ++ r.0, ap (λ z. f ++ z) r.1 ∙ sym (std.List.append_assoc f r.0 e))
+
+  top-short : (α : Λ) (n : ℕ) (w : Worm Λ) → Short n w → Short n (top-part c α w)
+  top-short α n [] s = nil
+  top-short α zero (x ∷ w) s = absurd (none s)
+  top-short α (suc n) (x ∷ w) (cons s) = go (c x α) (top-short α n w s)
+    where
+      go : (t : Three)
+          → Short n (top-part c α w)
+          → Short (suc n) (elim t as (λ _. List Λ) [
+            | low ↦ []
+            | mid ↦ x ∷ top-part c α w
+            | high ↦ x ∷ top-part c α w
+          ])
+      go low i = nil
+      go mid i = cons i
+      go high i = cons i
+
+  ends : (n m : ℕ) (α : Λ) (A : Worm Λ)
+      → Short n A
+      → Short m (top-part c α A)
+      → (p : List Λ) × (word-at c n A ≡ p ++ word-at c m (top-part c α A))
+  ends n m α [] s t = ([], nothing n ∙ sym (nothing m))
+  ends zero m α (x ∷ w) s t = absurd (none s)
+  ends (suc n) m α (x ∷ w) s t = let l = smallest c x w in go (L.tri l α) λ A s t. ends n m α A s t
+    where
+      whole :
+          Above lt α (x ∷ w)
+          → (p : List Λ) × (word-at c (suc n) (x ∷ w) ≡ p ++ word-at c m (top-part c α (x ∷ w)))
+      whole a = ([],
+          (same-words (suc n) m (x ∷ w) (top-part c α (x ∷ w)) s t).0
+            (subst (Same L (x ∷ w)) (sym (top-all α (x ∷ w) a)) (same-refl L (x ∷ w))))
+
+      go :
+          lt (smallest c x w) α ⊎ ((smallest c x w ≡ α) ⊎ lt α (smallest c x w))
+          → ((A : Worm Λ)
+              → Short n A
+              → Short m (top-part c α A)
+              → (p : List Λ) × (word-at c n A ≡ p ++ word-at c m (top-part c α A)))
+          → (p : List Λ) × (word-at c (suc n) (x ∷ w) ≡ p ++ word-at c m (top-part c α (x ∷ w)))
+      go (inr (inl e)) ih = whole (subst (λ z. Above lt z (x ∷ w)) e (smallest-above L c cr x w))
+      go (inr (inr p)) ih = whole λ z k. inl (lt-le L p (smallest-above L c cr x w z k))
+      go (inl p) ih =
+          let l = smallest c x w in
+          let S = cut c l (x ∷ w) in
+          let g = word-at c n in
+          let H = heads (lex c) (mapS g S) in
+          let u = front S in
+          let su : Short n u =
+            cut-shorter L c cr l n (x ∷ w) s (smallest-in c x w) u (front-in S).1 in
+          let e : top-part c α (x ∷ w) ≡ top-part c α u =
+            top-front l α (x ∷ w) p (smallest-above L c cr x w) in
+          let i = ih u su (subst (Short m) e t) in
+          let j = init H in
+          let k = join-last l j.0 (front H) in
+          (k.0 ++ i.0,
+            ap (join l) j.1
+              ∙ (k.1
+                  ∙ (ap (λ z. k.0 ++ z) (front-heads (lex c) (mapS g S) ∙ (front-map g S ∙ i.1))
+                      ∙ (sym (std.List.append_assoc k.0 i.0 (word-at c m (top-part c α u)))
+                          ∙ ap (λ z. (k.0 ++ i.0) ++ word-at c m z) (sym e)))))
+
+  -- h_α(A) の語は Â の終わりの部分
+  pub final-segment :
+      (α : Λ) (A : Worm Λ) → (p : List Λ) × (word c A ≡ p ++ word c (top-part c α A))
+  final-segment α A =
+      ends (len A) (len (top-part c α A)) α A (len-short A) (len-short (top-part c α A))
+
+  -- ---------------------------------------------------------- Thm 5.11(i) の判定
+
+  mod _ (A : Worm Λ) where
+    by-words : (l : List (Λ × Worm Λ)) → (all-before c A l ≡ true) ↔ Tests L c cr A l
+    by-words [] = (λ e. tt, λ t. refl)
+    by-words (b ∷ l) =
+        go (lex c (word c b.1) (word c (top-part c b.0 A)))
+          (words-right (len b.1) (len (top-part c b.0 A)) b.1 (top-part c b.0 A) (len-short b.1)
+            (len-short (top-part c b.0 A)))
+          (by-words l)
+      where
+        go : (t : Three)
+            → Right L b.1 (top-part c b.0 A) t
+            → (all-before c A l ≡ true) ↔ Tests L c cr A l
+            → ((is-low t && all-before c A l) ≡ true)
+              ↔ (Lt L b.1 (top-part c b.0 A) × Tests L c cr A l)
+        go low p i = (λ e. (p, i.0 e), λ s. i.1 s.1)
+        go mid p i = (λ e. absurd (std.Bool.false≢true e),
+            λ s. absurd (lt-irrefl L (top-part c b.0 A) (same-lt L (p.1, p.0) s.0)))
+        go high p i = (λ e. absurd (std.Bool.false≢true e),
+            λ s. absurd (lt-irrefl L (top-part c b.0 A) (lt-trans L p s.0)))
+
+    -- 語を比べる判定は正しい
+    pub decide-by-words-right : (B : Worm Λ) → (decide-by-words c A B ≡ true) ↔ WDer lt A B
+    decide-by-words-right [] = (λ e. wormlab.Wc.Derivation.A1, λ d. refl)
+    decide-by-words-right (x ∷ B) =
+        let i = by-words (blocks c x [] B) in
+        let j = reduce L c cr A x B in (λ e. j.1 (i.0 e), λ d. i.1 (j.0 d))
