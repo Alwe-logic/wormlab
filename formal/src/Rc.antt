@@ -17,6 +17,7 @@ pub mod Bound
 pub mod Horn
 pub mod Hitting
 pub mod PathClosure
+pub mod Ultra
 pub mod Rewriting
 pub mod RewriteLower
 pub mod RewriteTools
