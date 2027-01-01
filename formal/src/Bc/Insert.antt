@@ -1,0 +1,371 @@
+-- 語への挿入。計算量のノートの Thm 6.20 の証明の Claim 3 (2)。
+--   weave p q a :a を文字 ⊤ で切った成分のうしろに、()w の形の語を 2 つまで挿入したもの(ノートの a[b], a[b, b°])
+--   first・second :挿入した語の一方を消す導出
+from std.List use [], ◌∷◌
+from std.Nat use le_trans, suc, suc-le-suc, zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ap, refl, subst, subst₂, ◌≡◌
+from wormlab.Bc.Build use
+    NoTop, Tail, app-unit, br-app, cons, erase, fits, id!, lifts, nec!, nil, none, some, top!
+from wormlab.Bc.Size use br, bsize
+from wormlab.Bc.Syntax use word
+from wormlab.Bc.TreeShort use Tree, lift
+from wormlab.Bwc.Syntax use 𝔅, ◌⋅◌
+from wormlab.Lin use cn, given, lin, v, ◌⊕◌, ◌⊛◌
+from wormlab.Rc.Syntax use Spf
+
+infixr 60 ⟪◌⟫◌
+-- 語の文字を前に付ける
+abbrev pub ⟪◌⟫◌ : 𝔅 → 𝔅 → 𝔅
+⟪ x ⟫ c = 𝔅.⟨◌⟩◌ x c
+
+abbrev pub o : 𝔅 → 𝔅
+o c = 𝔅.⟨◌⟩◌ 𝔅.⊤ c
+
+-- ------------------------------------------------------------ 挿入
+
+-- i 番目の成分のうしろに ()w を入れる
+pub data Ins : Type 0 where
+  no : Ins
+  at : ℕ → 𝔅 → Ins
+
+abbrev pub bi : Ins → ℕ
+bi no = zero
+bi (at i w) = suc (br w)
+
+abbrev pub now : Ins → 𝔅
+now no = 𝔅.⊤
+now (at zero w) = o w
+now (at (suc i) w) = 𝔅.⊤
+
+abbrev pub later : Ins → Ins
+later no = no
+later (at zero w) = no
+later (at (suc i) w) = at i w
+
+abbrev pub weave : Ins → Ins → 𝔅 → 𝔅
+weave p q 𝔅.⊤ = now p ⋅ now q
+weave p q (𝔅.⟨◌⟩◌ 𝔅.⊤ c) = now p ⋅ (now q ⋅ o (weave (later p) (later q) c))
+weave p q (𝔅.⟨◌⟩◌ (𝔅.⟨◌⟩◌ y d) c) = ⟪ ⟪ y ⟫ d ⟫ weave p q c
+
+pub shared : (p : Ins) → br (now p) + bi (later p) ≤ bi p
+shared no = zero-le
+shared (at zero w) = lin [ br w ] (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ cn 0) (v 0 ⊕ cn 1) refl
+shared (at (suc i) w) = lin [ br w ] (cn 0 ⊕ (v 0 ⊕ cn 1)) (v 0 ⊕ cn 1) refl
+
+pub weave-size : (p q : Ins) (a : 𝔅) → br (weave p q a) ≤ br a + bi p + bi q
+weave-size p q 𝔅.⊤ = given (std.Nat.le_of_eq (br-app (now p) (now q))) (
+    given (shared p) (
+      given (shared q) (
+        lin [ br (now p ⋅ now q), br (now p), br (now q), bi p, bi q, bi (later p), bi (later q) ]
+          (v 0 ⊕ (v 1 ⊕ v 2) ⊕ v 3 ⊕ v 4) (cn 0 ⊕ v 3 ⊕ v 4 ⊕ v 0 ⊕ (v 1 ⊕ v 5) ⊕ (v 2 ⊕ v 6))
+          refl)))
+weave-size p q (𝔅.⟨◌⟩◌ 𝔅.⊤ c) =
+    let x : 𝔅 = o (weave (later p) (later q) c) in
+    given (std.Nat.le_of_eq (br-app (now p) (now q ⋅ x))) (
+      given (std.Nat.le_of_eq (br-app (now q) x)) (
+        given (weave-size (later p) (later q) c) (
+          given (shared p) (
+            given (shared q) (
+              lin [ br (now p ⋅ (now q ⋅ x)), br (now p), br (now q ⋅ x), br (now q),
+                  br (weave (later p) (later q) c), br c, bi (later p), bi (later q), bi p, bi q ]
+                (v 0 ⊕ (v 1 ⊕ v 2) ⊕ (v 3 ⊕ (cn 0 ⊕ v 4 ⊕ cn 1)) ⊕ (v 5 ⊕ v 6 ⊕ v 7) ⊕ v 8 ⊕ v 9)
+                (cn 0 ⊕ v 5 ⊕ cn 1 ⊕ v 8 ⊕ v 9 ⊕ v 0 ⊕ v 2 ⊕ v 4 ⊕ (v 1 ⊕ v 6) ⊕ (v 3 ⊕ v 7))
+                refl)))))
+weave-size p q (𝔅.⟨◌⟩◌ (𝔅.⟨◌⟩◌ y d) c) = given (weave-size p q c) (
+    lin [ br y, br d, br (weave p q c), br c, bi p, bi q ]
+      (v 0 ⊕ v 1 ⊕ cn 1 ⊕ v 2 ⊕ cn 1 ⊕ (v 3 ⊕ v 4 ⊕ v 5))
+      (v 0 ⊕ v 1 ⊕ cn 1 ⊕ v 3 ⊕ cn 1 ⊕ v 4 ⊕ v 5 ⊕ v 2) refl)
+
+pub plain : (a : 𝔅) → weave no no a ≡ a
+plain 𝔅.⊤ = refl
+plain (𝔅.⟨◌⟩◌ 𝔅.⊤ c) = ap o (plain c)
+plain (𝔅.⟨◌⟩◌ (𝔅.⟨◌⟩◌ y d) c) = ap (λ x. ⟪ ⟪ y ⟫ d ⟫ x) (plain c)
+
+pub swap : (p : Ins) (a : 𝔅) → weave p no a ≡ weave no p a
+swap p 𝔅.⊤ = app-unit (now p)
+swap p (𝔅.⟨◌⟩◌ 𝔅.⊤ c) = ap (λ x. now p ⋅ o x) (swap (later p) c)
+swap p (𝔅.⟨◌⟩◌ (𝔅.⟨◌⟩◌ y d) c) = ap (λ x. ⟪ ⟪ y ⟫ d ⟫ x) (swap p c)
+
+-- ⊤ でない文字は素通りする
+pub pass : {u : 𝔅} → NoTop u → (p q : Ins) (e : 𝔅) → weave p q (u ⋅ e) ≡ u ⋅ weave p q e
+pass nil p q e = refl
+pass (cons y d c h) p q e = ap (λ x. ⟪ ⟪ y ⟫ d ⟫ x) (pass h p q e)
+
+pub tail-now : (q : Ins) → Tail (now q)
+tail-now no = none
+tail-now (at zero w) = some w
+tail-now (at (suc i) w) = none
+
+pub tail-app : (q : Ins) (x : 𝔅) → Tail (now q ⋅ o x)
+tail-app no x = some x
+tail-app (at zero w) x = some (w ⋅ o x)
+tail-app (at (suc i) w) x = some x
+
+-- 語の等しさに沿って読み替える
+pub re : {M n : ℕ} {x x' y y' : 𝔅}
+    → x ≡ x'
+    → y ≡ y'
+    → Tree M n (word x) (word y)
+    → Tree M n (word x') (word y')
+re {M} {n} p q t = subst₂ (λ x y. Tree M n (word x) (word y)) p q t
+
+pub re-left : {M n : ℕ} {x x' : 𝔅} {ψ : Spf 𝔅} → x ≡ x' → Tree M n (word x) ψ → Tree M n (word x') ψ
+re-left {M} {n} {ψ = ψ} p t = subst (λ x. Tree M n (word x) ψ) p t
+
+pub re-right :
+    {M n : ℕ} {y y' : 𝔅} {φ : Spf 𝔅} → y ≡ y' → Tree M n φ (word y) → Tree M n φ (word y')
+re-right {M} {n} {φ = φ} p t = subst (λ y. Tree M n φ (word y)) p t
+
+-- ------------------------------------------------------------ 挿入した語を消す
+
+mod _ {M : ℕ} where
+  whole : (p q : Ins) (a : 𝔅) → br a + bi p + bi q + 1 ≤ M → bsize (word (weave p q a)) ≤ M
+  whole p q a r = fits (weave p q a) (le_trans (suc-le-suc (weave-size p q a)) r)
+
+  -- 1 つ目の挿入を消す
+  pub first : (p q : Ins) (a : 𝔅)
+      → br a + bi p + bi q + 1 ≤ M
+      → Tree M (2 * (br a + bi q) + 6 * bi p + 1) (word (weave p q a)) (word (weave no q a))
+  first no q a r =
+      lift M (lin [ br a, bi q ] (cn 1) (2 ⊛ (v 0 ⊕ v 1) ⊕ 6 ⊛ cn 0 ⊕ cn 1) refl)
+        (id! (whole no q a r))
+  first (at zero w) q 𝔅.⊤ r =
+      lift M
+        (lin [ br w, bi q ] (6 ⊛ (cn 0 ⊕ v 0 ⊕ cn 1) ⊕ cn 1)
+          (2 ⊛ (cn 0 ⊕ v 1) ⊕ 6 ⊛ (v 0 ⊕ cn 1) ⊕ cn 1) refl)
+        (erase (o w) (tail-now q) (
+          le_trans
+            (given (shared q) (
+              lin [ br w, br (now q), bi q, bi (later q) ] (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ v 1 ⊕ cn 1 ⊕ v 2)
+                (cn 0 ⊕ (v 0 ⊕ cn 1) ⊕ v 2 ⊕ cn 1 ⊕ (v 1 ⊕ v 3)) refl))
+            r))
+  first (at (suc i) w) q 𝔅.⊤ r =
+      lift M (lin [ bi q, br w ] (cn 1) (2 ⊛ (cn 0 ⊕ v 0) ⊕ 6 ⊛ (v 1 ⊕ cn 1) ⊕ cn 1) refl)
+        (id! (whole (at (suc i) w) q 𝔅.⊤ r))
+  first (at zero w) q (𝔅.⟨◌⟩◌ 𝔅.⊤ c) r =
+      let x : 𝔅 = weave no (later q) c in
+      lift M
+        (lin [ br w, br c, bi q ] (6 ⊛ (cn 0 ⊕ v 0 ⊕ cn 1) ⊕ cn 1)
+          (2 ⊛ (cn 0 ⊕ v 1 ⊕ cn 1 ⊕ v 2) ⊕ 6 ⊛ (v 0 ⊕ cn 1) ⊕ cn 1) refl)
+        (erase (o w) (tail-app q x) (
+          le_trans
+            (given (std.Nat.le_of_eq (br-app (now q) (o x))) (
+              given (weave-size no (later q) c) (
+                given (shared q) (
+                  lin [ br w, br (now q ⋅ o x), br (now q), br x, br c, bi (later q), bi q ]
+                    (cn 0
+                      ⊕ v 0
+                      ⊕ cn 1
+                      ⊕ v 1
+                      ⊕ cn 1
+                      ⊕ (v 2 ⊕ (cn 0 ⊕ v 3 ⊕ cn 1))
+                      ⊕ (v 4 ⊕ cn 0 ⊕ v 5)
+                      ⊕ v 6)
+                    (cn 0 ⊕ v 4 ⊕ cn 1 ⊕ (v 0 ⊕ cn 1) ⊕ v 6 ⊕ cn 1 ⊕ v 1 ⊕ v 3 ⊕ (v 2 ⊕ v 5))
+                    refl))))
+            r))
+  first (at (suc i) w) q (𝔅.⟨◌⟩◌ 𝔅.⊤ c) r =
+      let x : 𝔅 = weave (at i w) (later q) c in
+      let y : 𝔅 = weave no (later q) c in
+      let sx = weave-size (at i w) (later q) c in
+      let sy = weave-size no (later q) c in
+      let sq = shared q in
+      let px : br (now q) + br (o x) + 1 ≤ M =
+        le_trans
+          (given sx (
+            given sq (
+              lin [ br (now q), br x, br c, br w, bi (later q), bi q ]
+                (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1) ⊕ cn 1 ⊕ (v 2 ⊕ (v 3 ⊕ cn 1) ⊕ v 4) ⊕ v 5)
+                (cn 0 ⊕ v 2 ⊕ cn 1 ⊕ (v 3 ⊕ cn 1) ⊕ v 5 ⊕ cn 1 ⊕ v 1 ⊕ (v 0 ⊕ v 4)) refl)))
+          r in
+      let py : br (now q) + br (o y) + 1 ≤ M =
+        le_trans
+          (given sy (
+            given sq (
+              lin [ br (now q), br y, br c, bi (later q), bi q, br w ]
+                (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1) ⊕ cn 1 ⊕ (v 2 ⊕ cn 0 ⊕ v 3) ⊕ v 4)
+                (cn 0 ⊕ v 2 ⊕ cn 1 ⊕ (v 5 ⊕ cn 1) ⊕ v 4 ⊕ cn 1 ⊕ v 1 ⊕ (v 0 ⊕ v 3)) refl)))
+          r in
+      lift M
+        (given sq (
+          given sq (
+            lin [ br c, bi (later q), br w, br (now q), bi q ]
+              (2 ⊛ (v 0 ⊕ v 1) ⊕ 6 ⊛ (v 2 ⊕ cn 1) ⊕ cn 1 ⊕ cn 2 ⊕ 2 ⊛ v 3 ⊕ v 4 ⊕ v 4)
+              (2 ⊛ (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ v 4) ⊕ 6 ⊛ (v 2 ⊕ cn 1) ⊕ cn 1 ⊕ (v 3 ⊕ v 1) ⊕ (v 3 ⊕ v 1))
+              refl)))
+        (lifts (now q) (o x) (o y) px py (
+          nec!
+            (fits (o x) (
+              le_trans
+                (lin [ br x, br (now q) ] (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ cn 1)
+                  (v 1 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1) ⊕ cn 1) refl)
+                px))
+            (fits (o y) (
+              le_trans
+                (lin [ br y, br (now q) ] (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ cn 1)
+                  (v 1 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1) ⊕ cn 1) refl)
+                py))
+            (first (at i w) (later q) c (
+              le_trans
+                (given sq (
+                  lin [ br c, br w, bi (later q), bi q, br (now q) ]
+                    (v 0 ⊕ (v 1 ⊕ cn 1) ⊕ v 2 ⊕ cn 1 ⊕ v 3)
+                    (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ (v 1 ⊕ cn 1) ⊕ v 3 ⊕ cn 1 ⊕ (v 4 ⊕ v 2)) refl))
+                r))))
+  first (at i w) q (𝔅.⟨◌⟩◌ (𝔅.⟨◌⟩◌ y d) c) r =
+      lift M
+        (lin [ br c, bi q, br w, br y, br d ] (2 ⊛ (v 0 ⊕ v 1) ⊕ 6 ⊛ (v 2 ⊕ cn 1) ⊕ cn 1 ⊕ cn 2)
+          (2 ⊛ (v 3 ⊕ v 4 ⊕ cn 1 ⊕ v 0 ⊕ cn 1 ⊕ v 1) ⊕ 6 ⊛ (v 2 ⊕ cn 1) ⊕ cn 1) refl)
+        (nec! (whole (at i w) q (⟪ ⟪ y ⟫ d ⟫ c) r)
+          (whole no q (⟪ ⟪ y ⟫ d ⟫ c) (
+            le_trans
+              (lin [ br y, br d, br c, bi q, br w ]
+                (v 0 ⊕ v 1 ⊕ cn 1 ⊕ v 2 ⊕ cn 1 ⊕ cn 0 ⊕ v 3 ⊕ cn 1)
+                (v 0 ⊕ v 1 ⊕ cn 1 ⊕ v 2 ⊕ cn 1 ⊕ (v 4 ⊕ cn 1) ⊕ v 3 ⊕ cn 1) refl)
+              r))
+          (first (at i w) q c (
+            le_trans
+              (lin [ br c, br w, bi q, br y, br d ] (v 0 ⊕ (v 1 ⊕ cn 1) ⊕ v 2 ⊕ cn 1)
+                (v 3 ⊕ v 4 ⊕ cn 1 ⊕ v 0 ⊕ cn 1 ⊕ (v 1 ⊕ cn 1) ⊕ v 2 ⊕ cn 1) refl)
+              r)))
+
+  -- 2 つ目の挿入を消す
+  pub second : (p q : Ins) (a : 𝔅)
+      → br a + bi p + bi q + 1 ≤ M
+      → Tree M (2 * (br a + bi p) + 6 * bi q + 1) (word (weave p q a)) (word (weave p no a))
+  second p no a r =
+      lift M (lin [ br a, bi p ] (cn 1) (2 ⊛ (v 0 ⊕ v 1) ⊕ 6 ⊛ cn 0 ⊕ cn 1) refl)
+        (id! (whole p no a r))
+  second p (at zero w) 𝔅.⊤ r =
+      let sp = shared p in
+      let fw : br (now p) + br (o w) + 1 ≤ M =
+        le_trans
+          (given sp (
+            lin [ br (now p), br w, bi p, bi (later p) ] (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1) ⊕ cn 1 ⊕ v 2)
+              (cn 0 ⊕ v 2 ⊕ (v 1 ⊕ cn 1) ⊕ cn 1 ⊕ (v 0 ⊕ v 3)) refl))
+          r in
+      lift M
+        (given sp (
+          given sp (
+            lin [ br (now p), bi p, br w, bi (later p) ] (cn 1 ⊕ 2 ⊛ v 0 ⊕ v 1 ⊕ v 1)
+              (2 ⊛ (cn 0 ⊕ v 1) ⊕ 6 ⊛ (v 2 ⊕ cn 1) ⊕ cn 1 ⊕ (v 0 ⊕ v 3) ⊕ (v 0 ⊕ v 3)) refl)))
+        (lifts (now p) (o w) 𝔅.⊤ fw
+          (le_trans
+            (lin [ br (now p), br w ] (v 0 ⊕ cn 0 ⊕ cn 1) (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1) ⊕ cn 1) refl)
+            fw)
+          (top! (
+            fits (o w) (
+              le_trans
+                (lin [ br w, br (now p) ] (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ cn 1)
+                  (v 1 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1) ⊕ cn 1) refl)
+                fw))))
+  second p (at (suc i) w) 𝔅.⊤ r =
+      lift M (lin [ bi p, br w ] (cn 1) (2 ⊛ (cn 0 ⊕ v 0) ⊕ 6 ⊛ (v 1 ⊕ cn 1) ⊕ cn 1) refl)
+        (id! (whole p (at (suc i) w) 𝔅.⊤ r))
+  second p (at zero w) (𝔅.⟨◌⟩◌ 𝔅.⊤ c) r =
+      let x : 𝔅 = weave (later p) no c in
+      let sp = shared p in
+      let sx = weave-size (later p) no c in
+      let e = std.Nat.le_of_eq (br-app w (o x)) in
+      let f1 : br (now p) + br (o w ⋅ o x) + 1 ≤ M =
+        le_trans
+          (given e (
+            given sx (
+              given sp (
+                lin [ br (now p), br (w ⋅ o x), br w, br x, br c, bi (later p), bi p ]
+                  (v 0
+                    ⊕ (cn 0 ⊕ v 1 ⊕ cn 1)
+                    ⊕ cn 1
+                    ⊕ (v 2 ⊕ (cn 0 ⊕ v 3 ⊕ cn 1))
+                    ⊕ (v 4 ⊕ v 5 ⊕ cn 0)
+                    ⊕ v 6)
+                  (cn 0 ⊕ v 4 ⊕ cn 1 ⊕ v 6 ⊕ (v 2 ⊕ cn 1) ⊕ cn 1 ⊕ v 1 ⊕ v 3 ⊕ (v 0 ⊕ v 5)) refl))))
+          r in
+      let f2 : br (now p) + br (o x) + 1 ≤ M =
+        le_trans
+          (given sx (
+            given sp (
+              lin [ br (now p), br x, br c, bi (later p), bi p, br w ]
+                (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1) ⊕ cn 1 ⊕ (v 2 ⊕ v 3 ⊕ cn 0) ⊕ v 4)
+                (cn 0 ⊕ v 2 ⊕ cn 1 ⊕ v 4 ⊕ (v 5 ⊕ cn 1) ⊕ cn 1 ⊕ v 1 ⊕ (v 0 ⊕ v 3)) refl)))
+          r in
+      lift M
+        (given sp (
+          given sp (
+            lin [ br w, br (now p), bi p, br c, bi (later p) ]
+              (6 ⊛ (cn 0 ⊕ v 0 ⊕ cn 1) ⊕ cn 1 ⊕ 2 ⊛ v 1 ⊕ v 2 ⊕ v 2)
+              (2 ⊛ (cn 0 ⊕ v 3 ⊕ cn 1 ⊕ v 2) ⊕ 6 ⊛ (v 0 ⊕ cn 1) ⊕ cn 1 ⊕ (v 1 ⊕ v 4) ⊕ (v 1 ⊕ v 4))
+              refl)))
+        (lifts (now p) (o w ⋅ o x) (o x) f1 f2 (
+          erase (o w) (some x) (
+            le_trans
+              (given sx (
+                given sp (
+                  lin [ br w, br x, br c, bi (later p), bi p, br (now p) ]
+                    (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1) ⊕ cn 1 ⊕ (v 2 ⊕ v 3 ⊕ cn 0) ⊕ v 4)
+                    (cn 0 ⊕ v 2 ⊕ cn 1 ⊕ v 4 ⊕ (v 0 ⊕ cn 1) ⊕ cn 1 ⊕ v 1 ⊕ (v 5 ⊕ v 3)) refl)))
+              r)))
+  second p (at (suc i) w) (𝔅.⟨◌⟩◌ 𝔅.⊤ c) r =
+      let x : 𝔅 = weave (later p) (at i w) c in
+      let y : 𝔅 = weave (later p) no c in
+      let sx = weave-size (later p) (at i w) c in
+      let sy = weave-size (later p) no c in
+      let sp = shared p in
+      let px : br (now p) + br (o x) + 1 ≤ M =
+        le_trans
+          (given sx (
+            given sp (
+              lin [ br (now p), br x, br c, bi (later p), br w, bi p ]
+                (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1) ⊕ cn 1 ⊕ (v 2 ⊕ v 3 ⊕ (v 4 ⊕ cn 1)) ⊕ v 5)
+                (cn 0 ⊕ v 2 ⊕ cn 1 ⊕ v 5 ⊕ (v 4 ⊕ cn 1) ⊕ cn 1 ⊕ v 1 ⊕ (v 0 ⊕ v 3)) refl)))
+          r in
+      let py : br (now p) + br (o y) + 1 ≤ M =
+        le_trans
+          (given sy (
+            given sp (
+              lin [ br (now p), br y, br c, bi (later p), bi p, br w ]
+                (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1) ⊕ cn 1 ⊕ (v 2 ⊕ v 3 ⊕ cn 0) ⊕ v 4)
+                (cn 0 ⊕ v 2 ⊕ cn 1 ⊕ v 4 ⊕ (v 5 ⊕ cn 1) ⊕ cn 1 ⊕ v 1 ⊕ (v 0 ⊕ v 3)) refl)))
+          r in
+      lift M
+        (given sp (
+          given sp (
+            lin [ br c, bi (later p), br w, br (now p), bi p ]
+              (2 ⊛ (v 0 ⊕ v 1) ⊕ 6 ⊛ (v 2 ⊕ cn 1) ⊕ cn 1 ⊕ cn 2 ⊕ 2 ⊛ v 3 ⊕ v 4 ⊕ v 4)
+              (2 ⊛ (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ v 4) ⊕ 6 ⊛ (v 2 ⊕ cn 1) ⊕ cn 1 ⊕ (v 3 ⊕ v 1) ⊕ (v 3 ⊕ v 1))
+              refl)))
+        (lifts (now p) (o x) (o y) px py (
+          nec!
+            (fits (o x) (
+              le_trans
+                (lin [ br x, br (now p) ] (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ cn 1)
+                  (v 1 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1) ⊕ cn 1) refl)
+                px))
+            (fits (o y) (
+              le_trans
+                (lin [ br y, br (now p) ] (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ cn 1)
+                  (v 1 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1) ⊕ cn 1) refl)
+                py))
+            (second (later p) (at i w) c (
+              le_trans
+                (given sp (
+                  lin [ br c, bi (later p), br w, bi p, br (now p) ]
+                    (v 0 ⊕ v 1 ⊕ (v 2 ⊕ cn 1) ⊕ cn 1 ⊕ v 3)
+                    (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ v 3 ⊕ (v 2 ⊕ cn 1) ⊕ cn 1 ⊕ (v 4 ⊕ v 1)) refl))
+                r))))
+  second p (at i w) (𝔅.⟨◌⟩◌ (𝔅.⟨◌⟩◌ y d) c) r =
+      lift M
+        (lin [ br c, bi p, br w, br y, br d ] (2 ⊛ (v 0 ⊕ v 1) ⊕ 6 ⊛ (v 2 ⊕ cn 1) ⊕ cn 1 ⊕ cn 2)
+          (2 ⊛ (v 3 ⊕ v 4 ⊕ cn 1 ⊕ v 0 ⊕ cn 1 ⊕ v 1) ⊕ 6 ⊛ (v 2 ⊕ cn 1) ⊕ cn 1) refl)
+        (nec! (whole p (at i w) (⟪ ⟪ y ⟫ d ⟫ c) r)
+          (whole p no (⟪ ⟪ y ⟫ d ⟫ c) (
+            le_trans
+              (lin [ br y, br d, br c, bi p, br w ]
+                (v 0 ⊕ v 1 ⊕ cn 1 ⊕ v 2 ⊕ cn 1 ⊕ v 3 ⊕ cn 0 ⊕ cn 1)
+                (v 0 ⊕ v 1 ⊕ cn 1 ⊕ v 2 ⊕ cn 1 ⊕ v 3 ⊕ (v 4 ⊕ cn 1) ⊕ cn 1) refl)
+              r))
+          (second p (at i w) c (
+            le_trans
+              (lin [ br c, bi p, br w, br y, br d ] (v 0 ⊕ v 1 ⊕ (v 2 ⊕ cn 1) ⊕ cn 1)
+                (v 3 ⊕ v 4 ⊕ cn 1 ⊕ v 0 ⊕ cn 1 ⊕ v 1 ⊕ (v 2 ⊕ cn 1) ⊕ cn 1) refl)
+              r)))

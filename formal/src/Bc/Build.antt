@@ -1,0 +1,311 @@
+-- 木の BC 導出(Bc.TreeShort の Tree)の組み立ての道具。計算量のノートの Thm 6.20 の証明の Claim 1。
+--   erase :末尾 t(⊤ か () で始まる語)の前の語 u を消す。u t ⊢ t
+--   join  :文字 ⊤ を持たない語 v のうしろに ()r をつなぐ。v ∧ ()r ⊢ v ()r
+-- 語 x の式の大きさは br x + 1。現れる式はどれも M 以下。
+from std.Bool use Bool, false, true
+from std.List use [], ◌∷◌
+from std.Nat use
+    add-le-add, le-add_left, le-add_right, le_refl, le_step, le_trans, suc, suc-le-suc, zero-le, ℕ,
+    ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bc.Counting use pos-b
+from wormlab.Bc.Derivation use BC
+from wormlab.Bc.FamilyH use bsize-word
+from wormlab.Bc.Size use br, bsize
+from wormlab.Bc.Syntax use right, word
+from wormlab.Bc.TreeShort use All-under, Pair-under, Tree, lift
+from wormlab.Bwc.Syntax use 𝔅, ◌⋅◌
+from wormlab.Lin use cn, given, lin, v, ◌⊕◌, ◌⊛◌
+from wormlab.Rc.Syntax use Spf, ⊤, ◌⋏◌, ⟨◌⟩◌
+
+-- ------------------------------------------------------------ 語の大きさ
+
+pub br-app : (a b : 𝔅) → br (a ⋅ b) ≡ br a + br b
+br-app 𝔅.⊤ b = sym (std.Nat.zero-add (br b))
+br-app (𝔅.⟨◌⟩◌ x a) b =
+    ap suc (ap (λ t. br x + t) (br-app a b) ∙ sym (std.Nat.add_assoc (br x) (br a) (br b)))
+    ∙ sym (std.Nat.suc-add (br x + br a) (br b))
+
+pub app-unit : (a : 𝔅) → a ⋅ 𝔅.⊤ ≡ a
+app-unit 𝔅.⊤ = refl
+app-unit (𝔅.⟨◌⟩◌ x a) = ap (λ b. 𝔅.⟨◌⟩◌ x b) (app-unit a)
+
+pub app-assoc : (a b c : 𝔅) → (a ⋅ b) ⋅ c ≡ a ⋅ (b ⋅ c)
+app-assoc 𝔅.⊤ b c = refl
+app-assoc (𝔅.⟨◌⟩◌ x a) b c = ap (λ d. 𝔅.⟨◌⟩◌ x d) (app-assoc a b c)
+
+-- 末尾:⊤ か、() で始まる語
+pub data Tail : 𝔅 → Type 0 where
+  none : Tail 𝔅.⊤
+  some : (r : 𝔅) → Tail (𝔅.⟨◌⟩◌ 𝔅.⊤ r)
+
+-- 文字 ⊤ を持たない語
+pub data NoTop : 𝔅 → Type 0 where
+  nil : NoTop 𝔅.⊤
+  cons : (y d c : 𝔅) → NoTop c → NoTop (𝔅.⟨◌⟩◌ (𝔅.⟨◌⟩◌ y d) c)
+
+-- ------------------------------------------------------------ 組み立て
+
+mod _ {M : ℕ} where
+  pub ends : {φ ψ : Spf 𝔅} (d : BC φ ψ) → All-under M d → Pair-under M φ ψ
+  ends BC.Id f = f
+  ends BC.Top f = f
+  ends BC.∧E1 f = f
+  ends BC.∧E2 f = f
+  ends (BC.∧I d e) f = f.0
+  ends (BC.Cut d e) f = f.0
+  ends (BC.Mon i d s) f = f.0
+  ends (BC.Trans i d s) f = f.0
+  ends (BC.J s) f = f.0
+
+  pub lhs : {n : ℕ} {φ ψ : Spf 𝔅} → Tree M n φ ψ → bsize φ ≤ M
+  lhs t = (ends t.der t.under).0
+
+  pub rhs : {n : ℕ} {φ ψ : Spf 𝔅} → Tree M n φ ψ → bsize ψ ≤ M
+  rhs t = (ends t.der t.under).1
+
+  pub id! : {φ : Spf 𝔅} → bsize φ ≤ M → Tree M 1 φ φ
+  id! p = record { der = BC.Id; steps = le_refl 1; under = (p, p) }
+
+  pub pos-M : {φ : Spf 𝔅} → bsize φ ≤ M → 1 ≤ M
+  pos-M {φ = φ} p = le_trans (pos-b φ) p
+
+  pub top! : {φ : Spf 𝔅} → bsize φ ≤ M → Tree M 1 φ ⊤
+  top! {φ} p = record { der = BC.Top; steps = le_refl 1; under = (p, pos-M {φ = φ} p) }
+
+  pub fst! : {a b : Spf 𝔅} → bsize (a ⋏ b) ≤ M → Tree M 1 (a ⋏ b) a
+  fst! {a} {b} p = record {
+    der = BC.∧E1;
+    steps = le_refl 1;
+    under = (p, le_trans (le-add_right (bsize a) (bsize b)) (le_trans (le_step (le_refl _)) p));
+  }
+
+  pub snd! : {a b : Spf 𝔅} → bsize (a ⋏ b) ≤ M → Tree M 1 (a ⋏ b) b
+  snd! {a} {b} p = record {
+    der = BC.∧E2;
+    steps = le_refl 1;
+    under = (p, le_trans (le-add_left (bsize b) (bsize a)) (le_trans (le_step (le_refl _)) p));
+  }
+
+  pub pair! : {m n : ℕ} {a b d : Spf 𝔅}
+      → bsize (b ⋏ d) ≤ M
+      → Tree M m a b
+      → Tree M n a d
+      → Tree M (suc (m + n)) a (b ⋏ d)
+  pair! p d e = record {
+    der = BC.∧I d.der e.der;
+    steps = suc-le-suc (add-le-add d.steps e.steps);
+    under = ((lhs d, p), (d.under, e.under));
+  }
+
+  pub cut! : {m n : ℕ} {a b d : Spf 𝔅} → Tree M m a b → Tree M n b d → Tree M (suc (m + n)) a d
+  cut! d e = record {
+    der = BC.Cut d.der e.der;
+    steps = suc-le-suc (add-le-add d.steps e.steps);
+    under = ((lhs d, rhs e), (d.under, e.under));
+  }
+
+  pub mon! : {m n : ℕ} {k l : 𝔅} {a b : Spf 𝔅} (i : Bool)
+      → bsize (⟨ k ⟩ a) ≤ M
+      → bsize (⟨ l ⟩ b) ≤ M
+      → Tree M m a b
+      → Tree M n (word k) (word (right l i))
+      → Tree M (suc (m + n)) (⟨ k ⟩ a) (⟨ l ⟩ b)
+  mon! i p q d s = record {
+    der = BC.Mon i d.der s.der;
+    steps = suc-le-suc (add-le-add d.steps s.steps);
+    under = ((p, q), (d.under, s.under));
+  }
+
+  pub j! : {n : ℕ} {k l : 𝔅} {a b : Spf 𝔅}
+      → bsize (⟨ k ⟩ a ⋏ ⟨ l ⟩ b) ≤ M
+      → bsize (⟨ k ⟩ (a ⋏ ⟨ l ⟩ b)) ≤ M
+      → Tree M n (word k) (word (right l true))
+      → Tree M (suc n) (⟨ k ⟩ a ⋏ ⟨ l ⟩ b) (⟨ k ⟩ (a ⋏ ⟨ l ⟩ b))
+  j! p q s = record { der = BC.J s.der; steps = suc-le-suc s.steps; under = ((p, q), s.under) }
+
+  -- 番号 k の式は M に入る
+  pub label : (k : 𝔅) (a : Spf 𝔅) → bsize (⟨ k ⟩ a) ≤ M → bsize (word k) ≤ M
+  label k a p =
+      le_trans (std.Nat.le_of_eq (bsize-word k)) (le_trans (le-add_right (suc (br k)) (bsize a)) p)
+
+  pub inner : (k : 𝔅) (a : Spf 𝔅) → bsize (⟨ k ⟩ a) ≤ M → bsize a ≤ M
+  inner k a p = le_trans (le-add_left (bsize a) (suc (br k))) p
+
+  pub nec! : {n : ℕ} {k : 𝔅} {a b : Spf 𝔅}
+      → bsize (⟨ k ⟩ a) ≤ M
+      → bsize (⟨ k ⟩ b) ≤ M
+      → Tree M n a b
+      → Tree M (n + 2) (⟨ k ⟩ a) (⟨ k ⟩ b)
+  nec! {n} {k} {a} p q d = mon! false p q d (id! (label k a p))
+
+  pub four! : (c : 𝔅) (a : Spf 𝔅) → bsize (⟨ c ⟩ ⟨ c ⟩ a) ≤ M → Tree M 3 (⟨ c ⟩ ⟨ c ⟩ a) (⟨ c ⟩ a)
+  four! c a p =
+      let q : bsize (⟨ c ⟩ a) ≤ M = inner c (⟨ c ⟩ a) p in
+      let r : bsize a ≤ M = inner c a q in
+      let s : bsize (word c) ≤ M = label c a q in
+      record {
+        der = BC.Trans false BC.Id BC.Id;
+        steps = le_refl 3;
+        under = ((p, q), ((r, r), (s, s)));
+      }
+
+  pub drop! :
+      (k : 𝔅) (a : Spf 𝔅) → bsize (⟨ k ⟩ ⟨ 𝔅.⊤ ⟩ a) ≤ M → Tree M 3 (⟨ k ⟩ ⟨ 𝔅.⊤ ⟩ a) (⟨ 𝔅.⊤ ⟩ a)
+  drop! k a p =
+      let q : bsize (⟨ 𝔅.⊤ ⟩ a) ≤ M = inner k (⟨ 𝔅.⊤ ⟩ a) p in
+      let r : bsize a ≤ M = inner 𝔅.⊤ a q in
+      let s : bsize (word k) ≤ M = label k (⟨ 𝔅.⊤ ⟩ a) p in
+      record {
+        der = BC.Trans false BC.Id BC.Top;
+        steps = le_refl 3;
+        under = ((p, q), ((r, r), (s, pos-M {φ = word k} s)));
+      }
+
+  -- 語の式
+  pub fits : (x : 𝔅) → suc (br x) ≤ M → bsize (word x) ≤ M
+  fits x p = le_trans (std.Nat.le_of_eq (bsize-word x)) p
+
+  pub tight : (x : 𝔅) → bsize (word x) ≤ M → suc (br x) ≤ M
+  tight x p = le_trans (std.Nat.le_of_eq (sym (bsize-word x))) p
+
+  -- 空でない語は ()⊤ を導く
+  pub some! : (y d : 𝔅)
+      → bsize (word (𝔅.⟨◌⟩◌ y d)) ≤ M
+      → Tree M 3 (word (𝔅.⟨◌⟩◌ y d)) (word (𝔅.⟨◌⟩◌ 𝔅.⊤ 𝔅.⊤))
+  some! y d p =
+      let two : 2 ≤ M = le_trans (suc-le-suc (suc-le-suc zero-le)) (tight (𝔅.⟨◌⟩◌ y d) p) in
+      mon! false p two (top! (inner y (word d) p)) (top! (label y (word d) p))
+
+  -- 語 u の下で使う
+  pub lifts : {n : ℕ} (u a b : 𝔅)
+      → br u + br a + 1 ≤ M
+      → br u + br b + 1 ≤ M
+      → Tree M n (word a) (word b)
+      → Tree M (n + 2 * br u) (word (u ⋅ a)) (word (u ⋅ b))
+  lifts 𝔅.⊤ a b p q t = t
+  lifts {n} (𝔅.⟨◌⟩◌ x u) a b p q t =
+      let p' : suc (br (𝔅.⟨◌⟩◌ x (u ⋅ a))) ≤ M =
+        le_trans
+          (given (std.Nat.le_of_eq (br-app u a)) (
+            lin [ br x, br (u ⋅ a), br u, br a ] (v 0 ⊕ v 1 ⊕ cn 1 ⊕ cn 1 ⊕ (v 2 ⊕ v 3))
+              (v 0 ⊕ v 2 ⊕ cn 1 ⊕ v 3 ⊕ cn 1 ⊕ v 1) refl))
+          p in
+      let q' : suc (br (𝔅.⟨◌⟩◌ x (u ⋅ b))) ≤ M =
+        le_trans
+          (given (std.Nat.le_of_eq (br-app u b)) (
+            lin [ br x, br (u ⋅ b), br u, br b ] (v 0 ⊕ v 1 ⊕ cn 1 ⊕ cn 1 ⊕ (v 2 ⊕ v 3))
+              (v 0 ⊕ v 2 ⊕ cn 1 ⊕ v 3 ⊕ cn 1 ⊕ v 1) refl))
+          q in
+      lift M (lin [ n, br u, br x ] (v 0 ⊕ 2 ⊛ v 1 ⊕ cn 2) (v 0 ⊕ 2 ⊛ (v 2 ⊕ v 1 ⊕ cn 1)) refl) (
+        nec! (fits (𝔅.⟨◌⟩◌ x (u ⋅ a)) p') (fits (𝔅.⟨◌⟩◌ x (u ⋅ b)) q') (
+          lifts u a b
+            (le_trans
+              (lin [ br u, br a, br x ] (v 0 ⊕ v 1 ⊕ cn 1) (v 2 ⊕ v 0 ⊕ cn 1 ⊕ v 1 ⊕ cn 1) refl) p)
+            (le_trans
+              (lin [ br u, br b, br x ] (v 0 ⊕ v 1 ⊕ cn 1) (v 2 ⊕ v 0 ⊕ cn 1 ⊕ v 1 ⊕ cn 1) refl) q)
+            t))
+
+  -- 先頭の部分だけを残す
+  pub trunc : (u a : 𝔅) → br u + br a + 1 ≤ M → Tree M (2 * br u + 1) (word (u ⋅ a)) (word u)
+  trunc u a p =
+      subst (λ x. Tree M (2 * br u + 1) (word (u ⋅ a)) (word x)) (app-unit u)
+        (lift M (lin [ br u ] (cn 1 ⊕ 2 ⊛ v 0) (2 ⊛ v 0 ⊕ cn 1) refl) (
+          lifts u a 𝔅.⊤ p
+            (le_trans (lin [ br u, br a ] (v 0 ⊕ cn 0 ⊕ cn 1) (v 0 ⊕ v 1 ⊕ cn 1) refl) p)
+            (top! (fits a (le_trans (lin [ br a, br u ] (v 0 ⊕ cn 1) (v 1 ⊕ v 0 ⊕ cn 1) refl) p)))))
+
+  -- ノートの Claim 1 (1)
+  erase-go : (u r : 𝔅)
+      → br u + br r + 2 ≤ M
+      → Tree M (6 * br u + 1) (word (u ⋅ 𝔅.⟨◌⟩◌ 𝔅.⊤ r)) (word (𝔅.⟨◌⟩◌ 𝔅.⊤ r))
+  erase-go 𝔅.⊤ r p = id! (
+      fits (𝔅.⟨◌⟩◌ 𝔅.⊤ r)
+        (le_trans (lin [ br r ] (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ cn 1) (cn 0 ⊕ v 0 ⊕ cn 2) refl) p))
+  erase-go (𝔅.⟨◌⟩◌ c u) r p =
+      let t : 𝔅 = 𝔅.⟨◌⟩◌ 𝔅.⊤ r in
+      let p1 : suc (br (𝔅.⟨◌⟩◌ c (u ⋅ t))) ≤ M =
+        le_trans
+          (given (std.Nat.le_of_eq (br-app u t)) (
+            lin [ br c, br (u ⋅ 𝔅.⟨◌⟩◌ 𝔅.⊤ r), br u, br r ]
+              (v 0 ⊕ v 1 ⊕ cn 1 ⊕ cn 1 ⊕ (v 2 ⊕ (cn 0 ⊕ v 3 ⊕ cn 1)))
+              (v 0 ⊕ v 2 ⊕ cn 1 ⊕ v 3 ⊕ cn 2 ⊕ v 1) refl))
+          p in
+      let p2 : suc (br (𝔅.⟨◌⟩◌ c t)) ≤ M =
+        le_trans
+          (lin [ br c, br r, br u ] (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1) ⊕ cn 1 ⊕ cn 1)
+            (v 0 ⊕ v 2 ⊕ cn 1 ⊕ v 1 ⊕ cn 2) refl)
+          p in
+      lift M
+        (lin [ br u, br c ] (6 ⊛ v 0 ⊕ cn 1 ⊕ cn 2 ⊕ cn 3 ⊕ cn 1) (6 ⊛ (v 1 ⊕ v 0 ⊕ cn 1) ⊕ cn 1)
+          refl)
+        (cut!
+          (nec! (fits (𝔅.⟨◌⟩◌ c (u ⋅ t)) p1) (fits (𝔅.⟨◌⟩◌ c t) p2) (
+            erase-go u r (
+              le_trans
+                (lin [ br u, br r, br c ] (v 0 ⊕ v 1 ⊕ cn 2) (v 2 ⊕ v 0 ⊕ cn 1 ⊕ v 1 ⊕ cn 2) refl)
+                p)))
+          (drop! c (word r) (fits (𝔅.⟨◌⟩◌ c t) p2)))
+
+  pub erase :
+      (u : 𝔅) {t : 𝔅} → Tail t → br u + br t + 1 ≤ M → Tree M (6 * br u + 1) (word (u ⋅ t)) (word t)
+  erase u none p = lift M (lin [ br u ] (cn 1) (6 ⊛ v 0 ⊕ cn 1) refl) (
+      top! (
+        fits (u ⋅ 𝔅.⊤) (
+          le_trans
+            (given (std.Nat.le_of_eq (br-app u 𝔅.⊤)) (
+              lin [ br (u ⋅ 𝔅.⊤), br u ] (v 0 ⊕ cn 1 ⊕ (v 1 ⊕ cn 0)) (v 1 ⊕ cn 0 ⊕ cn 1 ⊕ v 0)
+                refl))
+            p)))
+  erase u (some r) p =
+      erase-go u r
+        (le_trans (lin [ br u, br r ] (v 0 ⊕ v 1 ⊕ cn 2) (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1) ⊕ cn 1) refl) p)
+
+  -- ノートの Claim 1 (2)
+  pub join : {u : 𝔅}
+      → NoTop u
+      → (r : 𝔅) → br u + br r + 4 ≤ M
+      → Tree M (7 * br u + 1) (word u ⋏ word (𝔅.⟨◌⟩◌ 𝔅.⊤ r)) (word (u ⋅ 𝔅.⟨◌⟩◌ 𝔅.⊤ r))
+  join nil r p = snd! (
+      le_trans
+        (given (std.Nat.le_of_eq (bsize-word r)) (
+          lin [ bsize (word r), br r ] (cn 1 ⊕ (cn 0 ⊕ cn 1 ⊕ v 0) ⊕ cn 1 ⊕ (v 1 ⊕ cn 1))
+            (cn 0 ⊕ v 1 ⊕ cn 4 ⊕ v 0) refl))
+        p)
+  join (cons y d u h) r p =
+      let c : 𝔅 = 𝔅.⟨◌⟩◌ y d in
+      let t : 𝔅 = 𝔅.⟨◌⟩◌ 𝔅.⊤ r in
+      let su = std.Nat.le_of_eq (bsize-word u) in
+      let sr = std.Nat.le_of_eq (bsize-word r) in
+      let p1 : bsize (word (𝔅.⟨◌⟩◌ c u) ⋏ word t) ≤ M =
+        le_trans
+          (given su (
+            given sr (
+              lin [ br c, bsize (word u), bsize (word r), br u, br r ]
+                (v 0 ⊕ cn 1 ⊕ v 1 ⊕ (cn 0 ⊕ cn 1 ⊕ v 2) ⊕ cn 1 ⊕ (v 3 ⊕ cn 1) ⊕ (v 4 ⊕ cn 1))
+                (v 0 ⊕ v 3 ⊕ cn 1 ⊕ v 4 ⊕ cn 4 ⊕ v 1 ⊕ v 2) refl)))
+          p in
+      let p2 : bsize (⟨ c ⟩ (word u ⋏ word t)) ≤ M =
+        le_trans
+          (given su (
+            given sr (
+              lin [ br c, bsize (word u), bsize (word r), br u, br r ]
+                (v 0 ⊕ cn 1 ⊕ (v 1 ⊕ (cn 0 ⊕ cn 1 ⊕ v 2) ⊕ cn 1) ⊕ (v 3 ⊕ cn 1) ⊕ (v 4 ⊕ cn 1))
+                (v 0 ⊕ v 3 ⊕ cn 1 ⊕ v 4 ⊕ cn 4 ⊕ v 1 ⊕ v 2) refl)))
+          p in
+      let p3 : suc (br (𝔅.⟨◌⟩◌ c (u ⋅ t))) ≤ M =
+        le_trans
+          (given (std.Nat.le_of_eq (br-app u t)) (
+            lin [ br c, br (u ⋅ 𝔅.⟨◌⟩◌ 𝔅.⊤ r), br u, br r ]
+              (v 0 ⊕ v 1 ⊕ cn 1 ⊕ cn 1 ⊕ (v 2 ⊕ (cn 0 ⊕ v 3 ⊕ cn 1)))
+              (v 0 ⊕ v 2 ⊕ cn 1 ⊕ v 3 ⊕ cn 4 ⊕ v 1) refl))
+          p in
+      lift M
+        (lin [ br u, br c ] (cn 3 ⊕ cn 1 ⊕ (7 ⊛ v 0 ⊕ cn 1 ⊕ cn 2) ⊕ cn 1)
+          (7 ⊛ (v 1 ⊕ v 0 ⊕ cn 1) ⊕ cn 1) refl)
+        (cut! (j! p1 p2 (some! y d (label c (word u ⋏ word t) p2))) (
+          nec! p2 (fits (𝔅.⟨◌⟩◌ c (u ⋅ t)) p3) (
+            join h r (
+              le_trans
+                (lin [ br u, br r, br c ] (v 0 ⊕ v 1 ⊕ cn 4) (v 2 ⊕ v 0 ⊕ cn 1 ⊕ v 1 ⊕ cn 4) refl)
+                p))))

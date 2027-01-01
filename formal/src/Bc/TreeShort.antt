@@ -31,7 +31,7 @@ from wormlab.Wc.Syntax use ◌∈◌
 
 -- 副条件 1 つの入れ子を 1 段ほどく計算。a・c は左右の文字の数、p・q は文字の中の括弧の数
 -- A = ac、B = pq として、主部 37 s t ≤ 222 A、番号の組ごとの 4 が 2 · 8 A、再帰が 2 k B
-unfold-once : (k a p c q s t c' X Y : ℕ)
+pub unfold-once : (k a p c q s t c' X Y : ℕ)
     → 135 ≤ k
     → s ≤ 2 * a
     → t ≤ 3 * c
@@ -251,7 +251,7 @@ mod _ (M : ℕ) where
         under = p.2;
       }
 
-  tree-step : (K : ℕ) (φ ψ : Spf 𝔅)
+  pub tree-step : (K : ℕ) (φ ψ : Spf 𝔅)
       → bsize φ + 2 * bsize ψ + 1 ≤ M
       → ((k l : 𝔅) (i : Bool) → k ∈ mods φ → l ∈ mods ψ → br k + 2 * br l + 6 ≤ M
           → TBC (cmp k l i) → Tree (4 + K * br l * br k) (word k) (word (right l i)))
