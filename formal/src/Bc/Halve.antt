@@ -1,5 +1,5 @@
--- 比較の分割。計算量のノートの Thm 6.20 の証明の Claim 2・3。
---   below :t = w ()t' が r ◁ t ◁ v ()r をみたせば、先頭の成分について w ◁ v(ノートの式 (6.4) の使い方に当たる)
+-- 比較の分割。計算量のノートの Lemma 6.22・6.24 と、Prop 6.28 の証明の Claim 2。
+--   below :t = w ()t' が r ◁ t ◁ v ()r をみたせば、先頭の成分について w ◁ v(ノートの Lemma 6.22 の証明の Claim 1・2 に当たる)
 --   halve :b ◁ a なら、挿入 ins と語 hat があり、
 --            mid :a[ins] ⊢ ()hat は、比較を使わずに短く出る
 --            put :a ⊢ a[ins](ほかの挿入があってもよい)は、比較 1 つから出る
@@ -294,7 +294,7 @@ mod _ {M C n N : ℕ} (O : Oracle M C n N) (nN : n ≤ N) (room : 4 * N + 8 ≤ 
   two-parts : {s t u : ℕ} → s + t ≤ u → C * s + C * t ≤ C * u
   two-parts {s} {t} h = le_trans (std.Nat.le_of_eq (sym (std.Nat.mul-add C s t))) (times-right C h)
 
-  -- 挿入が先頭の成分のすぐうしろになる場合(ノートの Claim 2 の (B)・(C))
+  -- 挿入が先頭の成分のすぐうしろになる場合(ノートの Lemma 6.22 の (B)・(C))
   front : {u : 𝔅}
       → NoTop u
       → {e : 𝔅} → Tail e
@@ -793,7 +793,7 @@ mod _ {M C n N : ℕ} (O : Oracle M C n N) (nN : n ≤ N) (room : 4 * N + 8 ≤ 
                     room)));
       }
 
-  -- ノートの Claim 2・3
+  -- ノートの Lemma 6.22 と、Prop 6.28 の証明の Claim 2
   pub halve : (m : ℕ) (a b : 𝔅) → br a ≤ m → br a + br b ≤ n → Lt b a → Half M C N a b
   halve m a b q p d = go m q (view a) p d
     where
