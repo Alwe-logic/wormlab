@@ -22,6 +22,11 @@ pub mod Counting
 pub mod TreeShort
 pub mod Relabel
 pub mod Subexp
+pub mod Build
+pub mod Insert
+pub mod Halve
+pub mod Route
+pub mod Quadratic
 pub mod Compare
 pub mod Rank
 pub mod Autonomous

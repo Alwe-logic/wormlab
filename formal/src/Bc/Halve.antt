@@ -1,0 +1,982 @@
+-- 比較の分割。計算量のノートの Thm 6.20 の証明の Claim 2・3。
+--   below :t = w ()t' が r ◁ t ◁ v ()r をみたせば、先頭の成分について w ◁ v(ノートの式 (6.4) の使い方に当たる)
+--   halve :b ◁ a なら、挿入 ins と語 hat があり、
+--            mid :a[ins] ⊢ ()hat は、比較を使わずに短く出る
+--            put :a ⊢ a[ins](ほかの挿入があってもよい)は、比較 1 つから出る
+--            low :hat ⊢ b は、比較 1 つから出る
+--          put と low で使う比較の費用の和は、a と b の比較の費用 C (2 br a + 1)(2 br b + 1) 以下
+from std.Bool use Bool, false, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    le-add_left, le_of_suc-le-suc, le_refl, le_step, le_trans, not-suc-le-zero, suc, suc-le-suc,
+    zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bc.Build use
+    NoTop, Tail, app-assoc, app-unit, br-app, cons, cut!, drop!, erase, fits, id!, join, lifts,
+    nec!, nil, none, pair!, some, trunc
+from wormlab.Bc.Derivation use BC, Le, Lt, TBC
+from wormlab.Bc.Equivalence use lt-trans
+from wormlab.Bc.FamilyH use bsize-word
+from wormlab.Bc.Final use B-irreflexive, B-trichotomy
+from wormlab.Bc.Insert use
+    Ins, at, bi, later, no, now, o, pass, plain, re, re-left, re-right, shared, tail-app, tail-now,
+    weave, weave-size, ⟪◌⟫◌
+from wormlab.Bc.Short use Good, at-root, edge-mods, from-root
+from wormlab.Bc.Size use br, bsize
+from wormlab.Bc.Syntactic use mods
+from wormlab.Bc.Syntax use cmp, right, word
+from wormlab.Bc.TreeShort use Tree, lift
+from wormlab.Bwc.Syntax use 𝔅, ◌⋅◌
+from wormlab.Lin use cn, given, lin, times-both, times-right, v, ◌⊕◌, ◌⊛◌
+from wormlab.Rc.Bound use Ext, Ext1, World, step, stop
+from wormlab.Rc.Syntax use Spf, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+-- ------------------------------------------------------------ 語を文字 ⊤ で切る
+
+pub data View : 𝔅 → Type 0 where
+  flat : {u : 𝔅} → NoTop u → View u
+  cut : {u : 𝔅} → NoTop u → (r : 𝔅) → View (u ⋅ o r)
+
+pub view : (a : 𝔅) → View a
+view 𝔅.⊤ = flat nil
+view (𝔅.⟨◌⟩◌ 𝔅.⊤ c) = cut nil c
+view (𝔅.⟨◌⟩◌ (𝔅.⟨◌⟩◌ y d) c) = go (view c)
+  where
+    go : {c : 𝔅} → View c → View (⟪ ⟪ y ⟫ d ⟫ c)
+    go (flat {u} h) = flat (cons y d u h)
+    go (cut {u} h r) = cut (cons y d u h) r
+
+-- ------------------------------------------------------------ 先頭の成分の比較
+
+-- 番号 ()⊤。⊤ の次に小さい
+abbrev one : 𝔅
+one = o 𝔅.⊤
+
+letter-one : {u : 𝔅} → NoTop u → (k : 𝔅) → k ∈ mods (word u) → Le one k
+letter-one nil k m = elim m [ ]
+letter-one (cons y d c h) _ here = (false, BC.Mon false BC.Top BC.Top)
+letter-one (cons y d c h) k (there m) = letter-one h k m
+
+-- 文字 ⊤ を持たない w, u について、w ⊢ ()u なら w ⊢ (one)u
+sharpen : {w : 𝔅} → NoTop w → (u : 𝔅) → BC (word w) (word (o u)) → BC (word w) (word (⟪ one ⟫ u))
+sharpen {w} h u d = from-root (word w) (word (⟪ one ⟫ u)) (go (at-root (word w) (word (o u)) d))
+  where
+    φ : Spf 𝔅
+    φ = word w
+
+    raise :
+        {a : World 𝔅} (y : World 𝔅) → Good φ y → Ext (λ k. Le 𝔅.⊤ k) a y → Ext (λ k. Le one k) a y
+    raise y g stop = stop
+    raise _ g (step {a} {x} {k} {c} p e) =
+        step (letter-one h k (edge-mods φ (k, c) x g)) (raise x g.1 e)
+
+    raise1 :
+        {a : World 𝔅} (y : World 𝔅) → Good φ y → Ext1 (λ k. Le 𝔅.⊤ k) a y → Ext1 (λ k. Le one k) a y
+    raise1 [] g e = e
+    raise1 (k ∷ x) g e = (letter-one h k.0 (edge-mods φ k x g), raise x g.1 e.1)
+
+    top-of : {a : World 𝔅} → Ext (λ k. Lt 𝔅.⊤ k) a [] → a ≡ []
+    top-of stop = refl
+
+    go : wormlab.Bc.Short.At-root φ (word (o u)) → wormlab.Bc.Short.At-root φ (word (⟪ one ⟫ u))
+    go s =
+        let e : s.1.1.0 ≡ [] = top-of s.1.1.1 in
+        (s.0,
+          (s.1.0, ([], stop, subst (λ a. Ext1 (λ k. Le one k) a s.0) e (raise1 s.0 s.1.0 s.1.1.2))),
+          s.2)
+
+raw-join : {u : 𝔅} → NoTop u → (r : 𝔅) → BC (word u ⋏ word (o r)) (word (u ⋅ o r))
+raw-join {u} h r = (join {M = br u + br r + 4} h r (le_refl _)).der
+
+raw-trunc : (u a : 𝔅) → BC (word (u ⋅ a)) (word u)
+raw-trunc u a = (trunc {M = br u + br a + 1} u a (le_refl _)).der
+
+raw-erase : (u r : 𝔅) → BC (word (u ⋅ o r)) (word (o r))
+raw-erase u r = (erase {M = br u + br (o r) + 1} u (some r) (le_refl _)).der
+
+nec0 : {k : 𝔅} {φ ψ : Spf 𝔅} → BC φ ψ → BC (⟨ k ⟩ φ) (⟨ k ⟩ ψ)
+nec0 d = BC.Mon false d BC.Id
+
+-- v ⊢ (one)u と v ⊢ ()r から v ⊢ ()(u ()r)
+under-one : {φ : Spf 𝔅} {u : 𝔅}
+    → NoTop u
+    → (r : 𝔅) → BC φ (word (⟪ one ⟫ u))
+    → BC φ (word (o r))
+    → BC φ (word (o (u ⋅ o r)))
+under-one h r d e =
+    BC.Cut (BC.∧I d e)
+      (BC.Cut (BC.J {a = one} {b = 𝔅.⊤} BC.Id) (BC.Mon false (raw-join h r) BC.Top))
+
+-- t の先頭の成分 w と v ()r の先頭の成分 v:r ◁ t ◁ v ()r なら w ◁ v
+pub below : {w u : 𝔅}
+    → NoTop w
+    → NoTop u
+    → (t r : 𝔅) → BC (word t) (word w)
+    → Lt r t
+    → Lt t (u ⋅ o r)
+    → Lt w u
+below {w} {u} hw hu t r tw rt td = go (B-trichotomy u w)
+  where
+    go : Lt w u ⊎ ((BC (word u) (word w) × BC (word w) (word u)) ⊎ Lt u w) → Lt w u
+    go (inl h) = h
+    go (inr (inl e)) =
+        absurd (B-irreflexive t (BC.Cut (BC.Cut (BC.∧I (BC.Cut tw e.1) rt) (raw-join hu r)) td))
+    go (inr (inr h)) = absurd (
+        B-irreflexive t
+          (lt-trans t (u ⋅ o r) t td (under-one hu r (BC.Cut tw (sharpen hw u h)) rt)))
+
+-- 成分 w と残り w' がどちらも v より小さければ、w ()w' ◁ v
+glue : {w u : 𝔅} → NoTop w → NoTop u → (w' : 𝔅) → Lt w u → Lt w' u → Lt (w ⋅ o w') u
+glue hw hu w' h h' = under-one hw w' (sharpen hu _ h) h'
+
+-- b を左から見て、r 以下になる最初の残り b' で切る
+pub data Scan (b u r : 𝔅) : Type 0 where
+  whole : Lt b u → Scan b u r
+  part : (w b' : 𝔅) → b ≡ w ⋅ o b' → Lt w u → Le b' r → Scan b u r
+
+pub scan :
+    (m : ℕ) (b : 𝔅) → br b ≤ m → {u : 𝔅} → NoTop u → (r : 𝔅) → Lt r b → Lt b (u ⋅ o r) → Scan b u r
+scan m b q {u} hu r rb bd = go m q (view b) rb bd
+  where
+    next : {w : 𝔅} → NoTop w → (b1 : 𝔅) → Lt w u → Scan b1 u r → Scan (w ⋅ o b1) u r
+    next hw b1 h (whole h1) = whole (glue hw hu b1 h h1)
+    next {w} hw b1 h (part w1 b' e h1 l) =
+        part (w ⋅ o w1) b' (ap (λ x. w ⋅ o x) e ∙ sym (app-assoc w (o w1) (o b')))
+          (glue hw hu w1 h h1) l
+
+    pick : {w : 𝔅}
+        → NoTop w
+        → (b1 : 𝔅) → Lt w u
+        → (Lt r b1 → Scan b1 u r)
+        → Lt r b1 ⊎ ((BC (word b1) (word r) × BC (word r) (word b1)) ⊎ Lt b1 r)
+        → Scan (w ⋅ o b1) u r
+    pick hw b1 h rec (inl l) = next hw b1 h (rec l)
+    pick {w} hw b1 h rec (inr (inl e)) = part w b1 refl h (false, e.1)
+    pick {w} hw b1 h rec (inr (inr l)) = part w b1 refl h (true, l)
+
+    go : (m : ℕ) {b : 𝔅} → br b ≤ m → View b → Lt r b → Lt b (u ⋅ o r) → Scan b u r
+    go m {b} q (flat h) rb bd = whole (below h hu b r BC.Id rb bd)
+    go zero q (cut {u = w} h b1) rb bd = absurd (not-suc-le-zero (
+          le_trans
+            (given (std.Nat.le_of_eq (sym (br-app w (o b1)))) (
+              lin [ br (w ⋅ o b1), br w, br b1 ] (cn 0 ⊕ cn 1 ⊕ v 0)
+                (v 0 ⊕ (v 1 ⊕ (cn 0 ⊕ v 2 ⊕ cn 1))) refl))
+            q))
+    go (suc m) q (cut {u = w} h b1) rb bd =
+        pick h b1 (below h hu (w ⋅ o b1) r (raw-trunc w (o b1)) rb bd)
+          (λ l.
+            go m
+              (le_of_suc-le-suc (
+                le_trans
+                  (given (std.Nat.le_of_eq (sym (br-app w (o b1)))) (
+                    lin [ br b1, br (w ⋅ o b1), br w ] (v 0 ⊕ cn 1 ⊕ v 1)
+                      (v 1 ⊕ (v 2 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1))) refl))
+                  q))
+              (view b1) l (lt-trans b1 (w ⋅ o b1) (u ⋅ o r) (raw-erase w b1) bd))
+          (B-trichotomy b1 r)
+
+-- ------------------------------------------------------------ 費用
+
+-- 比較 1 つの費用の形。ノートの W(p, q) = (2p − 1)(2q − 1)、p = br x + 1、q = br y + 1
+abbrev pub W : ℕ → ℕ → ℕ
+W p q = (2 * p + 1) * (2 * q + 1)
+
+mul-super : (a b c d : ℕ) → a * b + c * d ≤ (a + c) * (b + d)
+mul-super a b c d =
+    le_trans (lin [ a * b, c * d, a * d, c * b ] (v 0 ⊕ v 1) (v 0 ⊕ v 2 ⊕ (v 3 ⊕ v 1)) refl) (
+      std.Nat.le_of_eq (
+        sym (std.Path.ap₂ (λ s t. s + t) (std.Nat.mul-add a b d) (std.Nat.mul-add c b d))
+        ∙ sym (std.Nat.add-mul a c (b + d))))
+
+pub W-mono : {p q p' q' : ℕ} → p ≤ p' → q ≤ q' → W p q ≤ W p' q'
+W-mono h k = times-both (suc-le-suc (times-right 2 h)) (suc-le-suc (times-right 2 k))
+
+pub W-super : (p q p' q' s t : ℕ) → p + p' + 1 ≤ s → q + q' + 1 ≤ t → W p q + W p' q' ≤ W s t
+W-super p q p' q' s t h k = le_trans (mul-super (2 * p + 1) (2 * q + 1) (2 * p' + 1) (2 * q' + 1)) (
+    times-both
+      (given (times-right 2 h) (
+        lin [ p, p', s ] (2 ⊛ v 0 ⊕ cn 1 ⊕ (2 ⊛ v 1 ⊕ cn 1) ⊕ 2 ⊛ v 2)
+          (2 ⊛ v 2 ⊕ cn 1 ⊕ 2 ⊛ (v 0 ⊕ v 1 ⊕ cn 1)) refl))
+      (given (times-right 2 k) (
+        lin [ q, q', t ] (2 ⊛ v 0 ⊕ cn 1 ⊕ (2 ⊛ v 1 ⊕ cn 1) ⊕ 2 ⊛ v 2)
+          (2 ⊛ v 2 ⊕ cn 1 ⊕ 2 ⊛ (v 0 ⊕ v 1 ⊕ cn 1)) refl)))
+
+-- ------------------------------------------------------------ 分割
+
+-- 比較を導く手段。大きさの和が n 以下の語の比較に、長さ N 以下の末尾を付けたもの
+pub record Oracle (M C n N : ℕ) : Type 0 where
+  pub ask : (x y t : 𝔅) (i : Bool)
+      → br x + br y ≤ n
+      → Tail t
+      → br t ≤ N
+      → TBC (cmp x y i)
+      → Tree M (C * W (br x) (br y)) (word (x ⋅ t)) (word (right y i ⋅ t))
+
+mod _ {M C n N : ℕ} (O : Oracle M C n N) where
+  -- 末尾なし
+  pub ask! : (x y : 𝔅) (i : Bool)
+      → br x + br y ≤ n
+      → TBC (cmp x y i)
+      → Tree M (C * W (br x) (br y)) (word x) (word (right y i))
+  ask! x y i p d = re (app-unit x) (app-unit (right y i)) (O.ask x y 𝔅.⊤ i p none zero-le d)
+
+-- a の中に b の一部を挿入する
+pub record Half (M C N : ℕ) (a b : 𝔅) : Type 0 where
+  pub ins : Ins
+  pub hat : 𝔅
+  pub dl : ℕ
+  pub dp : ℕ
+  pub sum : dl + dp ≤ C * W (br a) (br b)
+  pub ins-size : bi ins ≤ br b + 1
+  pub hat-size : br hat ≤ br a + br b
+  pub mid : Tree M (8 * br a + 1) (word (weave ins no a)) (word (o hat))
+  pub low : Tree M (dl + 2 * br b + 6) (word hat) (word b)
+  pub put : (q : Ins)
+      → br a + bi q ≤ N
+      → Tree M (dp + 9 * br a + 2 * bi q + 5) (word (weave no q a)) (word (weave ins q a))
+
+mod _ {M C n N : ℕ} (O : Oracle M C n N) (nN : n ≤ N) (room : 4 * N + 8 ≤ M) where
+  -- 先頭の成分 u のすぐうしろに ()w を入れる。e は残り(⊤ か ()r)
+  put-first : {u : 𝔅}
+      → NoTop u
+      → (w t : 𝔅) → Tail t
+      → Lt w u
+      → br u + br w ≤ n
+      → br u + br t ≤ N
+      → Tree M (C * W (br u) (br w) + 9 * br u + 4) (word (u ⋅ t)) (word (u ⋅ (o w ⋅ t)))
+  put-first {u} hu w t ht h p q =
+      let su = std.Nat.le_of_eq (br-app w t) in
+      let small : br w ≤ N = le_trans (le-add_left (br w) (br u)) (le_trans p nN) in
+      let ut : br u + br t + 1 ≤ M =
+        le_trans
+          (given q
+            (lin [ br u, br t, N ] (v 0 ⊕ v 1 ⊕ cn 1 ⊕ v 2) (4 ⊛ v 2 ⊕ cn 8 ⊕ (v 0 ⊕ v 1)) refl))
+          room in
+      let uw : br u + br (w ⋅ t) + 4 ≤ M =
+        le_trans
+          (given q (
+            given small (
+              given su (
+                lin [ br u, br (w ⋅ t), N, br w, br t ] (v 0 ⊕ v 1 ⊕ cn 4 ⊕ v 2 ⊕ v 2 ⊕ (v 3 ⊕ v 4))
+                  (4 ⊛ v 2 ⊕ cn 8 ⊕ (v 0 ⊕ v 4) ⊕ v 3 ⊕ v 1) refl))))
+          room in
+      let pr : bsize (word u ⋏ word (o (w ⋅ t))) ≤ M =
+        le_trans
+          (given (std.Nat.le_of_eq (bsize-word u)) (
+            given (std.Nat.le_of_eq (bsize-word (w ⋅ t))) (
+              lin [ bsize (word u), bsize (word (w ⋅ t)), br u, br (w ⋅ t) ]
+                (v 0 ⊕ (cn 0 ⊕ cn 1 ⊕ v 1) ⊕ cn 1 ⊕ (v 2 ⊕ cn 1) ⊕ (v 3 ⊕ cn 1))
+                (v 2 ⊕ v 3 ⊕ cn 4 ⊕ v 0 ⊕ v 1) refl)))
+          uw in
+      lift M
+        (lin [ br u, C * W (br u) (br w) ] (2 ⊛ v 0 ⊕ cn 1 ⊕ v 1 ⊕ cn 1 ⊕ (7 ⊛ v 0 ⊕ cn 1) ⊕ cn 1)
+          (v 1 ⊕ 9 ⊛ v 0 ⊕ cn 4) refl)
+        (cut!
+          (pair! pr (trunc u t ut)
+            (O.ask u w t true p ht (le_trans (le-add_left (br t) (br u)) q) h))
+          (join hu (w ⋅ t) uw))
+
+  -- 文字 ⊤ のところで 1 つ先へずらす
+  abbrev up : Ins → Ins
+  up no = no
+  up (at i w) = at (suc i) w
+
+  up-weave : (p q : Ins) (r : 𝔅) → weave (up p) q (o r) ≡ now q ⋅ o (weave p (later q) r)
+  up-weave no q r = refl
+  up-weave (at i w) q r = refl
+
+  up-bi : (p : Ins) → bi (up p) ≡ bi p
+  up-bi no = refl
+  up-bi (at i w) = refl
+
+  two-parts : {s t u : ℕ} → s + t ≤ u → C * s + C * t ≤ C * u
+  two-parts {s} {t} h = le_trans (std.Nat.le_of_eq (sym (std.Nat.mul-add C s t))) (times-right C h)
+
+  -- 挿入が先頭の成分のすぐうしろになる場合(ノートの Claim 2 の (B)・(C))
+  front : {u : 𝔅}
+      → NoTop u
+      → {e : 𝔅} → Tail e
+      → (w b : 𝔅) (dl : ℕ) → Lt w u
+      → br w ≤ br b
+      → br (u ⋅ e) + br b ≤ n
+      → dl + C * W (br u) (br w) ≤ C * W (br (u ⋅ e)) (br b)
+      → Tree M (dl + 2 * br b + 6) (word (w ⋅ e)) (word b)
+      → Half M C N (u ⋅ e) b
+  front {u} hu {e} te w b dl h wb ab cost low =
+      let se = std.Nat.le_of_eq (sym (br-app u e)) in
+      let sw = std.Nat.le_of_eq (br-app w e) in
+      record {
+        ins = at zero w;
+        hat = w ⋅ e;
+        dl = dl;
+        dp = C * W (br u) (br w);
+        sum = cost;
+        ins-size = suc-le-suc wb;
+        hat-size = given se (
+            given sw (
+              given wb (
+                lin [ br (w ⋅ e), br (u ⋅ e), br w, br e, br b, br u ]
+                  (v 0 ⊕ v 1 ⊕ (v 2 ⊕ v 3) ⊕ v 4) (v 1 ⊕ v 4 ⊕ (v 5 ⊕ v 3) ⊕ v 0 ⊕ v 2) refl)));
+        mid = re-left (sym (pass hu (at zero w) no e ∙ ap (λ x. u ⋅ x) (shape te))) (
+            lift M
+              (given se (
+                given se (
+                  given se (
+                    given se (
+                      given se (
+                        given se (
+                          lin [ br u, br (u ⋅ e), br e ]
+                            (6 ⊛ v 0 ⊕ cn 1 ⊕ v 1 ⊕ v 1 ⊕ v 1 ⊕ v 1 ⊕ v 1 ⊕ v 1)
+                            (8 ⊛ v 1
+                              ⊕ cn 1
+                              ⊕ (v 0 ⊕ v 2)
+                              ⊕ (v 0 ⊕ v 2)
+                              ⊕ (v 0 ⊕ v 2)
+                              ⊕ (v 0 ⊕ v 2)
+                              ⊕ (v 0 ⊕ v 2)
+                              ⊕ (v 0 ⊕ v 2))
+                            refl)))))))
+              (erase u (some (w ⋅ e)) (
+                le_trans
+                  (given se (
+                    given sw (
+                      given wb (
+                        given ab (
+                          given nN (
+                            lin [ br u, br (w ⋅ e), br (u ⋅ e), br w, br e, br b, n, N ]
+                              (v 0
+                                ⊕ (cn 0 ⊕ v 1 ⊕ cn 1)
+                                ⊕ cn 1
+                                ⊕ v 2
+                                ⊕ (v 3 ⊕ v 4)
+                                ⊕ v 5
+                                ⊕ v 6
+                                ⊕ v 7)
+                              (4 ⊛ v 7 ⊕ cn 8 ⊕ (v 0 ⊕ v 4) ⊕ v 1 ⊕ v 3 ⊕ (v 2 ⊕ v 5) ⊕ v 6)
+                              refl))))))
+                  room)));
+        low = low;
+        put = λ q p.
+            re (sym (pass hu no q e))
+              (sym (pass hu (at zero w) q e ∙ ap (λ x. u ⋅ x) (shape-put te q)))
+              (lift M
+                (given se (
+                  given se (
+                    given se (
+                      given se (
+                        given se (
+                          given se (
+                            given se (
+                              given se (
+                                given se (
+                                  lin [ C * W (br u) (br w), br u, br (u ⋅ e), bi q, br e ]
+                                    (v 0
+                                      ⊕ 9 ⊛ v 1
+                                      ⊕ cn 4
+                                      ⊕ v 2
+                                      ⊕ v 2
+                                      ⊕ v 2
+                                      ⊕ v 2
+                                      ⊕ v 2
+                                      ⊕ v 2
+                                      ⊕ v 2
+                                      ⊕ v 2
+                                      ⊕ v 2)
+                                    (v 0
+                                      ⊕ 9 ⊛ v 2
+                                      ⊕ 2 ⊛ v 3
+                                      ⊕ cn 5
+                                      ⊕ (v 1 ⊕ v 4)
+                                      ⊕ (v 1 ⊕ v 4)
+                                      ⊕ (v 1 ⊕ v 4)
+                                      ⊕ (v 1 ⊕ v 4)
+                                      ⊕ (v 1 ⊕ v 4)
+                                      ⊕ (v 1 ⊕ v 4)
+                                      ⊕ (v 1 ⊕ v 4)
+                                      ⊕ (v 1 ⊕ v 4)
+                                      ⊕ (v 1 ⊕ v 4))
+                                    refl))))))))))
+                (put-first hu w (weave no q e) (tail-of te q) h
+                  (le_trans
+                    (given se (
+                      given wb (
+                        lin [ br u, br w, br (u ⋅ e), br b, br e ] (v 0 ⊕ v 1 ⊕ v 2 ⊕ v 3)
+                          (v 2 ⊕ v 3 ⊕ (v 0 ⊕ v 4) ⊕ v 1) refl)))
+                    ab)
+                  (le_trans
+                    (given se (
+                      given (weave-size no q e) (
+                        lin [ br u, br (weave no q e), br (u ⋅ e), br e, bi q ]
+                          (v 0 ⊕ v 1 ⊕ v 2 ⊕ (v 3 ⊕ cn 0 ⊕ v 4)) (v 2 ⊕ v 4 ⊕ (v 0 ⊕ v 3) ⊕ v 1)
+                          refl)))
+                    p)));
+      }
+    where
+      shape : {e : 𝔅} → Tail e → weave (at zero w) no e ≡ o (w ⋅ e)
+      shape none = refl
+      shape (some r) = ap (λ x. o (w ⋅ o x)) (plain r)
+
+      shape-put : {e : 𝔅} → Tail e → (q : Ins) → weave (at zero w) q e ≡ o w ⋅ weave no q e
+      shape-put none q = refl
+      shape-put (some r) q = refl
+
+      tail-of : {e : 𝔅} → Tail e → (q : Ins) → Tail (weave no q e)
+      tail-of none q = tail-now q
+      tail-of (some r) q = tail-app q (weave no (later q) r)
+
+  -- b が残り r より小さいとき、r の分割を先頭の成分 u ()の下で使う
+  deeper : {u : 𝔅}
+      → NoTop u
+      → (r b : 𝔅) → br (u ⋅ o r) + br b ≤ n
+      → Half M C N r b
+      → Half M C N (u ⋅ o r) b
+  deeper {u} hu r b ab H =
+      let s = std.Nat.le_of_eq (sym (br-app u (o r))) in
+      let x : 𝔅 = weave H.ins no r in
+      let sx = weave-size H.ins no r in
+      let si = H.ins-size in
+      let fx : br u + br (o x) + 1 ≤ M =
+        le_trans
+          (given s (
+            given sx (
+              given si (
+                given ab (
+                  given nN (
+                    lin [ br u, br x, br (u ⋅ o r), br r, bi H.ins, br b, n, N ]
+                      (v 0
+                        ⊕ (cn 0 ⊕ v 1 ⊕ cn 1)
+                        ⊕ cn 1
+                        ⊕ v 2
+                        ⊕ (v 3 ⊕ v 4 ⊕ cn 0)
+                        ⊕ (v 5 ⊕ cn 1)
+                        ⊕ v 6
+                        ⊕ v 7)
+                      (4 ⊛ v 7 ⊕ cn 8 ⊕ (v 0 ⊕ (cn 0 ⊕ v 3 ⊕ cn 1)) ⊕ v 1 ⊕ v 4 ⊕ (v 2 ⊕ v 5) ⊕ v 6)
+                      refl))))))
+          room in
+      let fh : suc (br (o (o H.hat))) ≤ M =
+        le_trans
+          (given s (
+            given H.hat-size (
+              given ab (
+                given nN (
+                  lin [ br H.hat, br (u ⋅ o r), br r, br b, n, N, br u ]
+                    (cn 0 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1) ⊕ cn 1 ⊕ cn 1 ⊕ v 1 ⊕ (v 2 ⊕ v 3) ⊕ v 4 ⊕ v 5)
+                    (4 ⊛ v 5 ⊕ cn 8 ⊕ (v 6 ⊕ (cn 0 ⊕ v 2 ⊕ cn 1)) ⊕ v 0 ⊕ (v 1 ⊕ v 3) ⊕ v 4)
+                    refl)))))
+          room in
+      record {
+        ins = up H.ins;
+        hat = H.hat;
+        dl = H.dl;
+        dp = H.dp;
+        sum = le_trans H.sum (
+            times-right C (
+              W-mono
+                (given s (
+                  lin [ br r, br (u ⋅ o r), br u ] (v 0 ⊕ v 1) (v 1 ⊕ (v 2 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1)))
+                    refl))
+                (le_refl (br b))));
+        ins-size = le_trans (std.Nat.le_of_eq (up-bi H.ins)) si;
+        hat-size = le_trans H.hat-size (
+            given s (
+              lin [ br r, br b, br (u ⋅ o r), br u ] (v 0 ⊕ v 1 ⊕ v 2)
+                (v 2 ⊕ v 1 ⊕ (v 3 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1))) refl));
+        mid = re-left (sym (pass hu (up H.ins) no (o r) ∙ ap (λ y. u ⋅ y) (up-weave H.ins no r))) (
+            lift M
+              (given s (
+                given s (
+                  given s (
+                    given s (
+                      given s (
+                        given s (
+                          given s (
+                            given s (
+                              lin [ br u, br r, br (u ⋅ o r) ]
+                                (6 ⊛ v 0
+                                  ⊕ cn 1
+                                  ⊕ (8 ⊛ v 1 ⊕ cn 1 ⊕ cn 2 ⊕ cn 3)
+                                  ⊕ cn 1
+                                  ⊕ cn 1
+                                  ⊕ v 2
+                                  ⊕ v 2
+                                  ⊕ v 2
+                                  ⊕ v 2
+                                  ⊕ v 2
+                                  ⊕ v 2
+                                  ⊕ v 2
+                                  ⊕ v 2)
+                                (8 ⊛ v 2
+                                  ⊕ cn 1
+                                  ⊕ (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                                  ⊕ (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                                  ⊕ (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                                  ⊕ (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                                  ⊕ (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                                  ⊕ (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                                  ⊕ (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                                  ⊕ (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1)))
+                                refl)))))))))
+              (cut! (erase u (some x) fx) (
+                cut!
+                  (nec!
+                    (fits (o x) (
+                      le_trans
+                        (lin [ br x, br u ] (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ cn 1)
+                          (v 1 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1) ⊕ cn 1) refl)
+                        fx))
+                    (fits (o (o H.hat)) fh) H.mid)
+                  (drop! 𝔅.⊤ (word H.hat) (fits (o (o H.hat)) fh)))));
+        low = H.low;
+        put = λ q p.
+            let y : 𝔅 = weave no (later q) r in
+            let z : 𝔅 = weave H.ins (later q) r in
+            let sq = shared q in
+            let sy = weave-size no (later q) r in
+            let sz = weave-size H.ins (later q) r in
+            let t = H.put (later q) (
+              le_trans
+                (given s (
+                  given sq (
+                    lin [ br r, bi (later q), br (u ⋅ o r), bi q, br u, br (now q) ]
+                      (v 0 ⊕ v 1 ⊕ v 2 ⊕ v 3)
+                      (v 2 ⊕ v 3 ⊕ (v 4 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1)) ⊕ (v 5 ⊕ v 1)) refl)))
+                p) in
+            let fy : br (now q) + br (o y) + 1 ≤ M =
+              le_trans
+                (given s (
+                  given sy (
+                    given sq (
+                      given p (
+                        lin [ br (now q), br y, br (u ⋅ o r), br r, bi (later q), bi q, N, br u ]
+                          (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1) ⊕ cn 1 ⊕ v 2 ⊕ (v 3 ⊕ cn 0 ⊕ v 4) ⊕ v 5 ⊕ v 6)
+                          (4 ⊛ v 6
+                            ⊕ cn 8
+                            ⊕ (v 7 ⊕ (cn 0 ⊕ v 3 ⊕ cn 1))
+                            ⊕ v 1
+                            ⊕ (v 0 ⊕ v 4)
+                            ⊕ (v 2 ⊕ v 5))
+                          refl)))))
+                room in
+            let fz : br (now q) + br (o z) + 1 ≤ M =
+              le_trans
+                (given s (
+                  given sz (
+                    given sq (
+                      given p (
+                        given si (
+                          given ab (
+                            given nN (
+                              lin [ br (now q), br z, br (u ⋅ o r), br r, bi H.ins, bi (later q),
+                                  bi q, N, br b, n, br u ]
+                                (v 0
+                                  ⊕ (cn 0 ⊕ v 1 ⊕ cn 1)
+                                  ⊕ cn 1
+                                  ⊕ v 2
+                                  ⊕ (v 3 ⊕ v 4 ⊕ v 5)
+                                  ⊕ v 6
+                                  ⊕ v 7
+                                  ⊕ (v 8 ⊕ cn 1)
+                                  ⊕ v 9
+                                  ⊕ v 7)
+                                (4 ⊛ v 7
+                                  ⊕ cn 8
+                                  ⊕ (v 10 ⊕ (cn 0 ⊕ v 3 ⊕ cn 1))
+                                  ⊕ v 1
+                                  ⊕ (v 0 ⊕ v 5)
+                                  ⊕ (v 2 ⊕ v 6)
+                                  ⊕ v 4
+                                  ⊕ (v 2 ⊕ v 8)
+                                  ⊕ v 9)
+                                refl))))))))
+                room in
+            let fy' : br u + br (now q ⋅ o y) + 1 ≤ M =
+              le_trans
+                (given s (
+                  given sy (
+                    given sq (
+                      given p (
+                        given (std.Nat.le_of_eq (br-app (now q) (o y))) (
+                          lin [ br u, br (now q ⋅ o y), br (u ⋅ o r), br r, bi (later q), bi q, N,
+                              br (now q), br y ]
+                            (v 0
+                              ⊕ v 1
+                              ⊕ cn 1
+                              ⊕ v 2
+                              ⊕ (v 3 ⊕ cn 0 ⊕ v 4)
+                              ⊕ v 5
+                              ⊕ v 6
+                              ⊕ (v 7 ⊕ (cn 0 ⊕ v 8 ⊕ cn 1)))
+                            (4 ⊛ v 6
+                              ⊕ cn 8
+                              ⊕ (v 0 ⊕ (cn 0 ⊕ v 3 ⊕ cn 1))
+                              ⊕ v 8
+                              ⊕ (v 7 ⊕ v 4)
+                              ⊕ (v 2 ⊕ v 5)
+                              ⊕ v 1)
+                            refl))))))
+                room in
+            let fz' : br u + br (now q ⋅ o z) + 1 ≤ M =
+              le_trans
+                (given s (
+                  given sz (
+                    given sq (
+                      given p (
+                        given si (
+                          given ab (
+                            given nN (
+                              given (std.Nat.le_of_eq (br-app (now q) (o z))) (
+                                lin [ br u, br (now q ⋅ o z), br (u ⋅ o r), br r, bi H.ins,
+                                    bi (later q), bi q, N, br b, n, br (now q), br z ]
+                                  (v 0
+                                    ⊕ v 1
+                                    ⊕ cn 1
+                                    ⊕ v 2
+                                    ⊕ (v 3 ⊕ v 4 ⊕ v 5)
+                                    ⊕ v 6
+                                    ⊕ v 7
+                                    ⊕ (v 8 ⊕ cn 1)
+                                    ⊕ v 9
+                                    ⊕ v 7
+                                    ⊕ (v 10 ⊕ (cn 0 ⊕ v 11 ⊕ cn 1)))
+                                  (4 ⊛ v 7
+                                    ⊕ cn 8
+                                    ⊕ (v 0 ⊕ (cn 0 ⊕ v 3 ⊕ cn 1))
+                                    ⊕ v 11
+                                    ⊕ (v 10 ⊕ v 5)
+                                    ⊕ (v 2 ⊕ v 6)
+                                    ⊕ v 4
+                                    ⊕ (v 2 ⊕ v 8)
+                                    ⊕ v 9
+                                    ⊕ v 1)
+                                  refl)))))))))
+                room in
+            re (sym (pass hu no q (o r)))
+              (sym (pass hu (up H.ins) q (o r) ∙ ap (λ y. u ⋅ y) (up-weave H.ins q r)))
+              (lift M
+                (given s (
+                  given s (
+                    given s (
+                      given s (
+                        given s (
+                          given s (
+                            given s (
+                              given s (
+                                given s (
+                                  given sq (
+                                    given sq (
+                                      lin [ H.dp, br r, bi (later q), br (now q), br u,
+                                          br (u ⋅ o r), bi q ]
+                                        (v 0
+                                          ⊕ 9 ⊛ v 1
+                                          ⊕ 2 ⊛ v 2
+                                          ⊕ cn 5
+                                          ⊕ cn 2
+                                          ⊕ 2 ⊛ v 3
+                                          ⊕ 2 ⊛ v 4
+                                          ⊕ v 5
+                                          ⊕ v 5
+                                          ⊕ v 5
+                                          ⊕ v 5
+                                          ⊕ v 5
+                                          ⊕ v 5
+                                          ⊕ v 5
+                                          ⊕ v 5
+                                          ⊕ v 5
+                                          ⊕ v 6
+                                          ⊕ v 6)
+                                        (v 0
+                                          ⊕ 9 ⊛ v 5
+                                          ⊕ 2 ⊛ v 6
+                                          ⊕ cn 5
+                                          ⊕ (v 4 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                                          ⊕ (v 4 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                                          ⊕ (v 4 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                                          ⊕ (v 4 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                                          ⊕ (v 4 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                                          ⊕ (v 4 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                                          ⊕ (v 4 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                                          ⊕ (v 4 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                                          ⊕ (v 4 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                                          ⊕ (v 3 ⊕ v 2)
+                                          ⊕ (v 3 ⊕ v 2))
+                                        refl))))))))))))
+                (lifts u (now q ⋅ o y) (now q ⋅ o z) fy' fz' (
+                  lifts (now q) (o y) (o z) fy fz (
+                    nec!
+                      (fits (o y) (
+                        le_trans
+                          (lin [ br y, br (now q) ] (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ cn 1)
+                            (v 1 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1) ⊕ cn 1) refl)
+                          fy))
+                      (fits (o z) (
+                        le_trans
+                          (lin [ br z, br (now q) ] (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ cn 1)
+                            (v 1 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1) ⊕ cn 1) refl)
+                          fz))
+                      t))));
+      }
+
+  -- b ≡ r のとき。挿入はいらない(ノートの (A))
+  same : {u : 𝔅}
+      → NoTop u
+      → (r b : 𝔅) → br (u ⋅ o r) + br b ≤ n
+      → BC (word r) (word b)
+      → Half M C N (u ⋅ o r) b
+  same {u} hu r b ab d =
+      let s = std.Nat.le_of_eq (sym (br-app u (o r))) in
+      let rb : br r + br b ≤ n =
+        le_trans
+          (given s (
+            lin [ br r, br b, br (u ⋅ o r), br u ] (v 0 ⊕ v 1 ⊕ v 2)
+              (v 2 ⊕ v 1 ⊕ (v 3 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1))) refl))
+          ab in
+      record {
+        ins = no;
+        hat = r;
+        dl = C * W (br r) (br b);
+        dp = zero;
+        sum = times-right C (
+            W-mono
+              (given s (
+                lin [ br r, br (u ⋅ o r), br u ] (v 0 ⊕ v 1) (v 1 ⊕ (v 2 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1)))
+                  refl))
+              (le_refl (br b)));
+        ins-size = zero-le;
+        hat-size = given s (
+            lin [ br r, br (u ⋅ o r), br b, br u ] (v 0 ⊕ v 1)
+              (v 1 ⊕ v 2 ⊕ (v 3 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1))) refl);
+        mid = re-left (sym (plain (u ⋅ o r))) (
+            lift M
+              (given s (
+                given s (
+                  given s (
+                    given s (
+                      given s (
+                        given s (
+                          lin [ br u, br (u ⋅ o r), br r ]
+                            (6 ⊛ v 0 ⊕ cn 1 ⊕ v 1 ⊕ v 1 ⊕ v 1 ⊕ v 1 ⊕ v 1 ⊕ v 1)
+                            (8 ⊛ v 1
+                              ⊕ cn 1
+                              ⊕ (v 0 ⊕ (cn 0 ⊕ v 2 ⊕ cn 1))
+                              ⊕ (v 0 ⊕ (cn 0 ⊕ v 2 ⊕ cn 1))
+                              ⊕ (v 0 ⊕ (cn 0 ⊕ v 2 ⊕ cn 1))
+                              ⊕ (v 0 ⊕ (cn 0 ⊕ v 2 ⊕ cn 1))
+                              ⊕ (v 0 ⊕ (cn 0 ⊕ v 2 ⊕ cn 1))
+                              ⊕ (v 0 ⊕ (cn 0 ⊕ v 2 ⊕ cn 1)))
+                            refl)))))))
+              (erase u (some r) (
+                le_trans
+                  (given s (
+                    given ab (
+                      given nN (
+                        lin [ br u, br r, br (u ⋅ o r), n, N, br b ]
+                          (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1) ⊕ cn 1 ⊕ v 2 ⊕ v 3 ⊕ v 4)
+                          (4 ⊛ v 4 ⊕ cn 8 ⊕ (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1)) ⊕ (v 2 ⊕ v 5) ⊕ v 3)
+                          refl))))
+                  room)));
+        low =
+            lift M (lin [ C * W (br r) (br b), br b ] (v 0) (v 0 ⊕ 2 ⊛ v 1 ⊕ cn 6) refl)
+              (ask! O r b false rb d);
+        put = λ q p.
+            lift M (lin [ br (u ⋅ o r), bi q ] (cn 1) (cn 0 ⊕ 9 ⊛ v 0 ⊕ 2 ⊛ v 1 ⊕ cn 5) refl) (
+              id! (
+                fits (weave no q (u ⋅ o r)) (
+                  le_trans
+                    (given (weave-size no q (u ⋅ o r)) (
+                      given p (
+                        lin [ br (weave no q (u ⋅ o r)), br (u ⋅ o r), bi q, N ]
+                          (v 0 ⊕ cn 1 ⊕ (v 1 ⊕ cn 0 ⊕ v 2) ⊕ v 3)
+                          (4 ⊛ v 3 ⊕ cn 8 ⊕ v 0 ⊕ (v 1 ⊕ v 2)) refl)))
+                    room)));
+      }
+
+  -- ノートの Claim 2・3
+  pub halve : (m : ℕ) (a b : 𝔅) → br a ≤ m → br a + br b ≤ n → Lt b a → Half M C N a b
+  halve m a b q p d = go m q (view a) p d
+    where
+      -- 残り e の前で b 全体を挿入する
+      all : {u : 𝔅}
+          → NoTop u
+          → {e : 𝔅} → Tail e
+          → br (u ⋅ e) + br b ≤ n
+          → Lt b u
+          → Half M C N (u ⋅ e) b
+      all {u} hu {e} te p h =
+          let s = std.Nat.le_of_eq (sym (br-app u e)) in
+          front hu te b b zero h (le_refl (br b)) p
+            (le_trans (std.Nat.le_of_eq (std.Nat.zero-add (C * W (br u) (br b)))) (
+              times-right C (
+                W-mono
+                  (given s (lin [ br u, br (u ⋅ e), br e ] (v 0 ⊕ v 1) (v 1 ⊕ (v 0 ⊕ v 2)) refl))
+                  (le_refl (br b)))))
+            (lift M (lin [ br b ] (2 ⊛ v 0 ⊕ cn 1) (cn 0 ⊕ 2 ⊛ v 0 ⊕ cn 6) refl) (
+              trunc b e (
+                le_trans
+                  (given s (
+                    given p (
+                      given nN (
+                        lin [ br b, br e, br (u ⋅ e), n, N, br u ]
+                          (v 0 ⊕ v 1 ⊕ cn 1 ⊕ v 2 ⊕ v 3 ⊕ v 4)
+                          (4 ⊛ v 4 ⊕ cn 8 ⊕ (v 5 ⊕ v 1) ⊕ (v 2 ⊕ v 0) ⊕ v 3) refl))))
+                  room)))
+
+      -- b = w ()b' で、残り r と b' を比べる
+      some-part : {u : 𝔅}
+          → NoTop u
+          → (r w b' : 𝔅) → b ≡ w ⋅ o b'
+          → br (u ⋅ o r) + br b ≤ n
+          → Lt w u
+          → Le b' r
+          → Half M C N (u ⋅ o r) b
+      some-part {u} hu r w b' e p h l =
+          let s = std.Nat.le_of_eq (sym (br-app u (o r))) in
+          let eb : br w + ((0 + br b') + 1) ≤ br b =
+            le_trans (std.Nat.le_of_eq (sym (br-app w (o b'))))
+              (std.Nat.le_of_eq (ap br (sym e))) in
+          let rb : br r + br b' ≤ n =
+            le_trans
+              (given s (
+                given eb (
+                  lin [ br r, br b', br (u ⋅ o r), br b, br u, br w ] (v 0 ⊕ v 1 ⊕ v 2 ⊕ v 3)
+                    (v 2 ⊕ v 3 ⊕ (v 4 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1)) ⊕ (v 5 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))) refl)))
+              p in
+          let f1 : br w + br (o r) + 2 ≤ M =
+            le_trans
+              (given s (
+                given eb (
+                  given p (
+                    given nN (
+                      lin [ br w, br r, br (u ⋅ o r), br b, n, N, br u, br b' ]
+                        (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1) ⊕ cn 2 ⊕ v 2 ⊕ v 3 ⊕ v 4 ⊕ v 5)
+                        (4 ⊛ v 5
+                          ⊕ cn 8
+                          ⊕ (v 6 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1))
+                          ⊕ (v 0 ⊕ (cn 0 ⊕ v 7 ⊕ cn 1))
+                          ⊕ (v 2 ⊕ v 3)
+                          ⊕ v 4)
+                        refl)))))
+              room in
+          let f2 : br w + br (o b') + 2 ≤ M =
+            le_trans
+              (given eb (
+                given p (
+                  given nN (
+                    lin [ br w, br b', br b, n, N, br (u ⋅ o r) ]
+                      (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1) ⊕ cn 2 ⊕ v 2 ⊕ v 3 ⊕ v 4)
+                      (4 ⊛ v 4 ⊕ cn 8 ⊕ (v 0 ⊕ (cn 0 ⊕ v 1 ⊕ cn 1)) ⊕ (v 5 ⊕ v 2) ⊕ v 3) refl))))
+              room in
+          front hu (some r) w b (C * W (br r) (br b')) h
+            (given eb
+              (lin [ br w, br b, br b' ] (v 0 ⊕ v 1) (v 1 ⊕ (v 0 ⊕ (cn 0 ⊕ v 2 ⊕ cn 1))) refl))
+            p
+            (two-parts {s = W (br r) (br b')} {t = W (br u) (br w)} (
+              W-super (br r) (br b') (br u) (br w) (br (u ⋅ o r)) (br b)
+                (given s (
+                  lin [ br r, br u, br (u ⋅ o r) ] (v 0 ⊕ v 1 ⊕ cn 1 ⊕ v 2)
+                    (v 2 ⊕ (v 1 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1))) refl))
+                (given eb (
+                  lin [ br b', br w, br b ] (v 0 ⊕ v 1 ⊕ cn 1 ⊕ v 2)
+                    (v 2 ⊕ (v 1 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1))) refl))))
+            (re-right (sym e) (
+              lift M
+                (given eb (
+                  given eb (
+                    lin [ C * W (br r) (br b'), br w, br b, br b' ]
+                      (v 0 ⊕ cn 6 ⊕ 2 ⊛ v 1 ⊕ v 2 ⊕ v 2)
+                      (v 0
+                        ⊕ 2 ⊛ v 2
+                        ⊕ cn 6
+                        ⊕ (v 1 ⊕ (cn 0 ⊕ v 3 ⊕ cn 1))
+                        ⊕ (v 1 ⊕ (cn 0 ⊕ v 3 ⊕ cn 1)))
+                      refl)))
+                (lifts w (o r) (o b') (le_trans (le_step (le_refl _)) f1)
+                  (le_trans (le_step (le_refl _)) f2) (body l.0 rb f1 f2 l.1))))
+        where
+          body : (i : Bool)
+              → br r + br b' ≤ n
+              → br w + br (o r) + 2 ≤ M
+              → br w + br (o b') + 2 ≤ M
+              → TBC (cmp r b' i)
+              → Tree M (C * W (br r) (br b') + 6) (word (o r)) (word (o b'))
+          body i rb f1 f2 d =
+              let g1 : bsize (word (o r)) ≤ M = fits (o r) (
+                le_trans
+                  (lin [ br r, br w ] (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ cn 1) (v 1 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1) ⊕ cn 2)
+                    refl)
+                  f1) in
+              let g2 : bsize (word (o b')) ≤ M = fits (o b') (
+                le_trans
+                  (lin [ br b', br w ] (cn 0 ⊕ v 0 ⊕ cn 1 ⊕ cn 1) (v 1 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1) ⊕ cn 2)
+                    refl)
+                  f2) in
+              let g3 : bsize (word (o (o b'))) ≤ M = fits (o (o b')) (
+                le_trans
+                  (lin [ br b', br w ] (cn 0 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1) ⊕ cn 1 ⊕ cn 1)
+                    (v 1 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1) ⊕ cn 2) refl)
+                  f2) in
+              boxed i g1 g2 g3 (ask! O r b' i rb d)
+            where
+              boxed : (i : Bool)
+                  → bsize (word (o r)) ≤ M
+                  → bsize (word (o b')) ≤ M
+                  → bsize (word (o (o b'))) ≤ M
+                  → Tree M (C * W (br r) (br b')) (word r) (word (right b' i))
+                  → Tree M (C * W (br r) (br b') + 6) (word (o r)) (word (o b'))
+              boxed false g1 g2 g3 t =
+                  lift M (lin [ C * W (br r) (br b') ] (v 0 ⊕ cn 2) (v 0 ⊕ cn 6) refl)
+                    (nec! g1 g2 t)
+              boxed true g1 g2 g3 t =
+                  lift M (lin [ C * W (br r) (br b') ] (v 0 ⊕ cn 2 ⊕ cn 3 ⊕ cn 1) (v 0 ⊕ cn 6) refl)
+                    (cut! (nec! g1 g3 t) (drop! 𝔅.⊤ (word b') g3))
+
+      scanned : {u : 𝔅}
+          → NoTop u
+          → (r : 𝔅) → br (u ⋅ o r) + br b ≤ n
+          → Scan b u r
+          → Half M C N (u ⋅ o r) b
+      scanned hu r p (whole h) = all hu (some r) p h
+      scanned hu r p (part w b' e h l) = some-part hu r w b' e p h l
+
+      choose : {u : 𝔅}
+          → NoTop u
+          → (r : 𝔅) → br (u ⋅ o r) + br b ≤ n
+          → Lt b (u ⋅ o r)
+          → (Lt b r → Half M C N r b)
+          → Lt b r ⊎ ((BC (word r) (word b) × BC (word b) (word r)) ⊎ Lt r b)
+          → Half M C N (u ⋅ o r) b
+      choose hu r p d rec (inl l) = deeper hu r b p (rec l)
+      choose hu r p d rec (inr (inl e)) = same hu r b p e.0
+      choose hu r p d rec (inr (inr l)) = scanned hu r p (scan (br b) b (le_refl (br b)) hu r l d)
+
+      go : (m : ℕ) {a : 𝔅} → br a ≤ m → View a → br a + br b ≤ n → Lt b a → Half M C N a b
+      go m {a} q (flat h) p d =
+          subst (λ x. Half M C N x b) (app-unit a)
+            (all h none (subst (λ x. br x + br b ≤ n) (sym (app-unit a)) p) d)
+      go zero q (cut {u} h r) p d = absurd (not-suc-le-zero (
+            le_trans
+              (given (std.Nat.le_of_eq (sym (br-app u (o r)))) (
+                lin [ br (u ⋅ o r), br u, br r ] (cn 0 ⊕ cn 1 ⊕ v 0)
+                  (v 0 ⊕ (v 1 ⊕ (cn 0 ⊕ v 2 ⊕ cn 1))) refl))
+              q))
+      go (suc m) q (cut {u} h r) p d =
+          let s = std.Nat.le_of_eq (sym (br-app u (o r))) in
+          choose h r p d
+            (λ l.
+              go m
+                (le_of_suc-le-suc (
+                  le_trans
+                    (given s (
+                      lin [ br r, br (u ⋅ o r), br u ] (v 0 ⊕ cn 1 ⊕ v 1)
+                        (v 1 ⊕ (v 2 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1))) refl))
+                    q))
+                (view r)
+                (le_trans
+                  (given s (
+                    lin [ br r, br b, br (u ⋅ o r), br u ] (v 0 ⊕ v 1 ⊕ v 2)
+                      (v 2 ⊕ v 1 ⊕ (v 3 ⊕ (cn 0 ⊕ v 0 ⊕ cn 1))) refl))
+                  p)
+                l)
+            (B-trichotomy r b)

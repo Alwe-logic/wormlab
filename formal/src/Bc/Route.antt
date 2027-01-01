@@ -1,0 +1,194 @@
+-- 語どうしの準同型を、道の上り下りに書き直す。計算量のノートの Thm 6.20 の証明の式 (6.5)。
+-- 語 x の点は、そこまでに通った文字の列 s(近い順)と残りの語 r の組。
+--   Sat s r z :点 (s, r) で z が真であることの、次の 2 通りのくり返しによる証拠。z = (c)z' のとき
+--     deeper:z' が真である点は (s, r) より下にあり、間の文字はどれも c 以上
+--     back  :z' が真である点は (s, r) 自身か、それより上(根ではない)にあり、そこへ入る文字と間の文字はどれも c より大きい
+--   route     :x ⊢ z なら、根で Sat が成り立つ
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    dec_le, le_of_suc-le-suc, le_refl, le_trans, lt_of_not-le, suc, suc-le-suc, suc_inj, zero,
+    zero-le, ℕ, ◌+◌, ◌≤◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Bc.Derivation use BC, Le, Lt
+from wormlab.Bc.Insert use ⟪◌⟫◌
+from wormlab.Bc.Short use Good, Wit, at, at-root, frame, val
+from wormlab.Bc.Size use br
+from wormlab.Bc.Syntax use word
+from wormlab.Bwc.Syntax use 𝔅
+from wormlab.Rc.Bound use Ext, Ext1, Fac, World, here, len, step, stop
+from wormlab.Rc.Kripke use Forces
+from wormlab.Rc.Syntax use Spf, ⟨◌⟩◌
+
+-- (s, r) から上って (s', r') に着く。通った辺の文字はどれも P
+pub data Up (P : 𝔅 → Type 0) : List 𝔅 → 𝔅 → List 𝔅 → 𝔅 → Type 0 where
+  stay : {s : List 𝔅} {r : 𝔅} → Up P s r s r
+  climb : {k r r' : 𝔅} {s s' : List 𝔅} → P k → Up P s (⟪ k ⟫ r) s' r' → Up P (k ∷ s) r s' r'
+
+pub data Sat : List 𝔅 → 𝔅 → 𝔅 → Type 0 where
+  done : {s : List 𝔅} {r : 𝔅} → Sat s r 𝔅.⊤
+  deeper : {c z k r r' : 𝔅} {s s' : List 𝔅}
+      → Le c k
+      → Up (λ l. Le c l) s' (⟪ k ⟫ r') s r
+      → Sat (k ∷ s') r' z
+      → Sat s r (⟪ c ⟫ z)
+  back : {c z k r r' : 𝔅} {s s' : List 𝔅}
+      → Lt c k
+      → Up (λ l. Lt c l) s r (k ∷ s') r'
+      → Sat (k ∷ s') r' z
+      → Sat s r (⟪ c ⟫ z)
+
+-- 点から語 x に戻す
+abbrev pub unwind : List 𝔅 → 𝔅 → 𝔅
+unwind [] r = r
+unwind (k ∷ s) r = unwind s (⟪ k ⟫ r)
+
+abbrev pub brl : List 𝔅 → ℕ
+brl [] = zero
+brl (k ∷ s) = brl s + suc (br k)
+
+pub unwind-size : (s : List 𝔅) (r : 𝔅) → br (unwind s r) ≡ brl s + br r
+unwind-size [] r = sym (std.Nat.zero-add (br r))
+unwind-size (k ∷ s) r =
+    unwind-size s (⟪ k ⟫ r)
+    ∙ (ap (λ t. brl s + t) (sym (std.Nat.suc-add (br k) (br r)))
+        ∙ sym (std.Nat.add_assoc (brl s) (suc (br k)) (br r)))
+
+-- フレームの点としての (s, r)
+abbrev path : List 𝔅 → 𝔅 → World 𝔅
+path [] r = []
+path (k ∷ s) r = (k, word r) ∷ path s (⟪ k ⟫ r)
+
+path-len : (s : List 𝔅) (r : 𝔅) → len (path s r) ≡ len s
+path-len [] r = refl
+path-len (k ∷ s) r = ap suc (path-len s (⟪ k ⟫ r))
+
+fac-word :
+    {k : 𝔅} {c : Spf 𝔅} (r : 𝔅) → Fac (⟨ k ⟩ c) (word r) → (r' : 𝔅) × (r ≡ ⟪ k ⟫ r') × (c ≡ word r')
+fac-word 𝔅.⊤ f = elim f [ ]
+fac-word (𝔅.⟨◌⟩◌ j r) here = (r, refl, refl)
+
+-- 語の木の点は、どれもこの形
+node : (x : 𝔅) (w : World 𝔅)
+    → Good (word x) w
+    → (s : List 𝔅) × (r : 𝔅) × (w ≡ path s r) × (unwind s r ≡ x)
+node x [] g = ([], x, refl, refl)
+node x (e ∷ w) g = go (node x w g.1) g.0
+  where
+    at-path : (s : List 𝔅) (r : 𝔅) → unwind s r ≡ x → at (word x) (path s r) ≡ word r
+    at-path [] r u = ap word (sym u)
+    at-path (k ∷ s) r u = refl
+
+    go :
+        ((s : List 𝔅) × (r : 𝔅) × (w ≡ path s r) × (unwind s r ≡ x))
+        → Fac (⟨ e.0 ⟩ e.1) (at (word x) w)
+        → (s : List 𝔅) × (r : 𝔅) × (e ∷ w ≡ path s r) × (unwind s r ≡ x)
+    go (s, r, p, u) f =
+        let q =
+          fac-word r (subst (λ a. Fac (⟨ e.0 ⟩ e.1) a) (ap (at (word x)) p ∙ at-path s r u) f) in
+        (e.0 ∷ s, q.0, ap₂ (λ a b. a ∷ b) (ap (λ c. (e.0, c)) q.2) (p ∙ ap (path s) q.1),
+          ap (unwind s) (sym q.1) ∙ u)
+
+head-of : 𝔅 → 𝔅
+head-of 𝔅.⊤ = 𝔅.⊤
+head-of (𝔅.⟨◌⟩◌ x c) = x
+
+rest-of : 𝔅 → 𝔅
+rest-of 𝔅.⊤ = 𝔅.⊤
+rest-of (𝔅.⟨◌⟩◌ x c) = c
+
+-- 同じ語の、同じ深さの点は 1 つ
+uniq : (s s' : List 𝔅) (r r' : 𝔅) → len s ≡ len s' → unwind s r ≡ unwind s' r' → (s ≡ s') × (r ≡ r')
+unfolding head-of rest-of
+uniq [] [] r r' e u = (refl, u)
+uniq [] (k ∷ s') r r' e u = absurd (std.Nat.suc-ne-zero (len s') (sym e))
+uniq (k ∷ s) [] r r' e u = absurd (std.Nat.suc-ne-zero (len s) e)
+uniq (k ∷ s) (k' ∷ s') r r' e u =
+    let h = uniq s s' (⟪ k ⟫ r) (⟪ k' ⟫ r') (suc_inj e) u in
+    (ap₂ (λ a b. a ∷ b) (ap head-of h.1) h.0, ap rest-of h.1)
+
+ext-len : {P : 𝔅 → Type 0} {a x : World 𝔅} → Ext P a x → len a ≤ len x
+ext-len stop = le_refl _
+ext-len (step p e) = std.Nat.le_step (ext-len e)
+
+le-split : (m n : ℕ) → m ≤ n → (m ≡ n) ⊎ (suc m ≤ n)
+le-split zero zero p = inl refl
+le-split zero (suc n) p = inr (suc-le-suc zero-le)
+le-split (suc m) zero p = absurd (std.Nat.not-suc-le-zero p)
+le-split (suc m) (suc n) p = elim (le-split m n (le_of_suc-le-suc p)) [
+  | inl e ↦ inl (ap suc e)
+  | inr q ↦ inr (suc-le-suc q)
+]
+
+same-node : {P : 𝔅 → Type 0} {a : World 𝔅} (s s' : List 𝔅) (r r' : 𝔅)
+    → Ext P a (path s r)
+    → s ≡ s'
+    → r ≡ r'
+    → Up P s r s' r' × Ext P a (path s' r')
+same-node {P} {a} s s' r r' e h k =
+    (subst (λ t. Up P s r t r') h (subst (λ t. Up P s r s t) k stay),
+      subst (λ t. Ext P a (path t r')) h (subst (λ t. Ext P a (path s t)) k e))
+
+-- a から (s, r) へ下る道の途中の点 (s', r')
+climb-to : {P : 𝔅 → Type 0} {a : World 𝔅} (s s' : List 𝔅) (r r' : 𝔅)
+    → Ext P a (path s r)
+    → len a ≤ len s'
+    → (len s' ≡ len s) ⊎ (suc (len s') ≤ len s)
+    → unwind s r ≡ unwind s' r'
+    → Up P s r s' r' × Ext P a (path s' r')
+climb-to s s' r r' e p (inl h) u = let i = uniq s s' r r' (sym h) u in same-node s s' r r' e i.0 i.1
+climb-to [] s' r r' e p (inr h) u = absurd (std.Nat.not-suc-le-zero h)
+climb-to (k ∷ s) s' r r' stop p (inr h) u = absurd (
+    std.Nat.lt_irrefl (len s')
+      (le_trans h (le_trans (std.Nat.le_of_eq (sym (ap suc (path-len s (⟪ k ⟫ r))))) p)))
+climb-to (k ∷ s) s' r r' (step pk e) p (inr h) u =
+    let i = climb-to s s' (⟪ k ⟫ r) r' e p (le-split (len s') (len s) (le_of_suc-le-suc h)) u in
+    (climb pk i.0, i.1)
+
+mod _ (x : 𝔅) where
+  φ : Spf 𝔅
+  φ = word x
+
+  sat : (z : 𝔅) (w : World 𝔅)
+      → Forces (frame (word x)) (val (word x)) w (word z)
+      → (s : List 𝔅) (r : 𝔅) → w ≡ path s r
+      → unwind s r ≡ x
+      → Sat s r z
+  sat 𝔅.⊤ w f s r e u = done
+  sat (𝔅.⟨◌⟩◌ c z) w f s r e u = go (λ s' r' e' u'. sat z f.0 f.2 s' r' e' u') (node x f.0 f.1.0)
+    where
+      wit : Wit (word x) c (path s r) f.0
+      wit = subst (λ w. Wit (word x) c w f.0) e f.1.1
+
+      go :
+          ((s' : List 𝔅) (r' : 𝔅) → f.0 ≡ path s' r' → unwind s' r' ≡ x → Sat s' r' z)
+          → ((s' : List 𝔅) × (r' : 𝔅) × (f.0 ≡ path s' r') × (unwind s' r' ≡ x))
+          → Sat s r (⟪ c ⟫ z)
+      go ih ([], r', e', u') = absurd (subst (λ y. Ext1 (λ k. Le c k) wit.0 y) e' wit.2)
+      go ih (k ∷ s', r', e', u') =
+          let d = subst (λ y. Ext1 (λ k. Le c k) wit.0 y) e' wit.2 in
+          let la : len wit.0 ≤ len s' =
+            le_trans (ext-len d.1) (std.Nat.le_of_eq (path-len s' (⟪ k ⟫ r'))) in
+          let lb : len wit.0 ≤ len s = le_trans (ext-len wit.1) (std.Nat.le_of_eq (path-len s r)) in
+          let t : Sat (k ∷ s') r' z = ih (k ∷ s') r' e' u' in
+          elim (dec_le (suc (len s')) (len s)) [
+            | yes p ↦
+                let i =
+                  climb-to s (k ∷ s') r r' wit.1 (std.Nat.le_step la)
+                    (le-split (suc (len s')) (len s) p) (u ∙ sym u') in
+                back (edge i.1 la) i.0 t
+            | no q ↦
+                let i =
+                  climb-to s' s (⟪ k ⟫ r') r d.1 lb
+                    (le-split (len s) (len s') (le_of_suc-le-suc (lt_of_not-le q))) (u' ∙ sym u) in
+                deeper d.0 i.0 t
+          ]
+        where
+          edge : {P : 𝔅 → Type 0} {a : World 𝔅} → Ext P a (path (k ∷ s') r') → len a ≤ len s' → P k
+          edge stop p = absurd (
+              std.Nat.lt_irrefl (len s')
+                (le_trans (std.Nat.le_of_eq (sym (ap suc (path-len s' (⟪ k ⟫ r'))))) p))
+          edge (step q e) p = q
+
+  pub route : (z : 𝔅) → BC (word x) (word z) → Sat [] x z
+  route z d = sat z [] (at-root (word x) (word z) d) [] x refl refl
