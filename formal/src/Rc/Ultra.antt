@@ -1,0 +1,496 @@
+-- 計算量のノートの Definition 3.1・Lemma 3.2・Proposition 3.3 (ii):標準木の道の最小ラベル μ は、順序を逆にした超距離である。
+--   μ x y は、x と y の一方だけの祖先(x, y 自身も含む)である点に入る辺の番号の最小値(なければ ∞)
+--   rt β x は、x の祖先(x も含む)a で μ a x > β であるもののうち、いちばん上のもの
+--   x R_β y ⟺ μ x y ≥ β かつ rt β x は y の真の祖先
+-- 点は根からの道(Rc.Bound の World。いちばん下の辺が先頭)で表す。
+from std.HLevel use Discrete, ×_discrete
+from std.List use List-discrete, [], ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Nat use le_refl, le_step, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Order use IsLinear, nat-irrefl
+from wormlab.Rc.Bound use
+    Ext, Ext1, Good, Wit, World, ext-comp, ext1-comp, ext1-ext, ext1-map, len, step, stop
+from wormlab.Rc.Complete use eq?, lt?, spf-discrete
+from wormlab.Rc.PathClosure use Closure, closure-explicit, edge, j, mono, trans
+from wormlab.Rc.Syntax use Spf
+from wormlab.Rc.Tree use Le
+
+-- 値:番号と、どれよりも大きい ∞
+pub data Val (Λ : Type 0) : Type 0 where
+  fin : Λ → Val Λ
+  ∞ : Val Λ
+
+-- a は x の祖先か x 自身(ノートの a ⊑ x)
+abbrev pub Anc : {Λ : Type 0} → World Λ → World Λ → Type 0
+Anc a x = Ext (λ _. Unit {0}) a x
+
+-- a は x の真の祖先(ノートの a ⊏ x)
+abbrev pub Above : {Λ : Type 0} → World Λ → World Λ → Type 0
+Above a x = Ext1 (λ _. Unit {0}) a x
+
+anc-root : {Λ : Type 0} (x : World Λ) → Anc [] x
+anc-root [] = stop
+anc-root (e ∷ x) = step tt (anc-root x)
+
+anc-len : {Λ : Type 0} {a x : World Λ} → Anc a x → len a ≤ len x
+anc-len {x} stop = le_refl (len x)
+anc-len (step t p) = le_step (anc-len p)
+
+anc-case : {Λ : Type 0} {a y : World Λ} → Anc a y → (a ≡ y) ⊎ Above a y
+anc-case stop = inl refl
+anc-case (step t p) = inr (tt, p)
+
+no-loop : {Λ : Type 0} (e : Λ × Spf Λ) (x : World Λ) → ¬ (Anc (e ∷ x) x)
+no-loop e x p = nat-irrefl (len x) (anc-len p)
+
+anc-antisym : {Λ : Type 0} {a x : World Λ} → Anc a x → Anc x a → a ≡ x
+anc-antisym stop q = refl
+anc-antisym (step {x} {k} {c} t p) q = absurd (no-loop (k, c) x (ext-comp q p))
+
+-- 間の辺の番号がすべて P であること ⟺ 「x の祖先で a の祖先でない点」に入る辺の番号がすべて P であること
+ext-all : {Λ : Type 0} {P : Λ → Type 0} {a x w : World Λ} {k : Λ} {c : Spf Λ}
+    → Ext P a x
+    → Anc ((k, c) ∷ w) x
+    → ¬ (Anc ((k, c) ∷ w) a)
+    → P k
+ext-all stop q n = absurd (n q)
+ext-all (step p e) stop n = p
+ext-all (step p e) (step t q) n = ext-all e q n
+
+all-ext : {Λ : Type 0} {P : Λ → Type 0} {a x : World Λ}
+    → Anc a x
+    → ((k : Λ) (c : Spf Λ) (w : World Λ) → Anc ((k, c) ∷ w) x → ¬ (Anc ((k, c) ∷ w) a) → P k)
+    → Ext P a x
+all-ext stop h = stop
+all-ext (step {x} {k} {c} t p) h =
+    step (h k c x stop λ q. no-loop (k, c) x (ext-comp q p))
+      (all-ext p λ k' c' w q n. h k' c' w (step tt q) n)
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  -- 値の順序
+  abbrev pub Leq : Val Λ → Val Λ → Type 0
+  Leq v ∞ = Unit {0}
+  Leq ∞ (fin k) = ⊥
+  Leq (fin l) (fin k) = Le lt l k
+
+  abbrev pub Over : Λ → Val Λ → Type 0
+  Over β ∞ = Unit {0}
+  Over β (fin k) = lt β k
+
+  leq-refl : (v : Val Λ) → Leq v v
+  leq-refl ∞ = tt
+  leq-refl (fin k) = inl refl
+
+  le-trans : (l m k : Λ) → Le lt l m → Le lt m k → Le lt l k
+  le-trans l m k (inl p) q = subst (λ i. Le lt i k) (sym p) q
+  le-trans l m k (inr p) (inl q) = inr (subst (lt l) q p)
+  le-trans l m k (inr p) (inr q) = inr (L.trans l m k p q)
+
+  leq-trans : (u v w : Val Λ) → Leq u v → Leq v w → Leq u w
+  leq-trans u v ∞ p q = tt
+  leq-trans u ∞ (fin k) p q = absurd q
+  leq-trans ∞ (fin l) (fin k) p q = absurd p
+  leq-trans (fin m) (fin l) (fin k) p q = le-trans m l k p q
+
+  leq-antisym : (u v : Val Λ) → Leq u v → Leq v u → u ≡ v
+  leq-antisym ∞ ∞ p q = refl
+  leq-antisym ∞ (fin k) p q = absurd p
+  leq-antisym (fin k) ∞ p q = absurd q
+  leq-antisym (fin l) (fin k) (inl p) q = ap fin p
+  leq-antisym (fin l) (fin k) (inr p) (inl q) = ap fin (sym q)
+  leq-antisym (fin l) (fin k) (inr p) (inr q) = absurd (L.irrefl l (L.trans l k l p q))
+
+  over-leq : (β : Λ) (v w : Val Λ) → Over β v → Leq v w → Over β w
+  over-leq β v ∞ p q = tt
+  over-leq β ∞ (fin k) p q = absurd q
+  over-leq β (fin l) (fin k) p (inl q) = subst (lt β) q p
+  over-leq β (fin l) (fin k) p (inr q) = L.trans β l k p q
+
+  over-weak : (β : Λ) (v : Val Λ) → Over β v → Leq (fin β) v
+  over-weak β ∞ p = tt
+  over-weak β (fin k) p = inr p
+
+  abbrev lower : (k l : Λ) → Dec (lt k l) → Val Λ
+  lower k l (yes p) = fin k
+  lower k l (no n) = fin l
+
+  pub min : Val Λ → Val Λ → Val Λ
+  min ∞ w = w
+  min (fin k) ∞ = fin k
+  min (fin k) (fin l) = lower k l (lt? L k l)
+
+  not-below : (k l : Λ) → ¬ (lt k l) → Le lt l k
+  not-below k l n = elim (L.tri k l) [
+    | inl p ↦ absurd (n p)
+    | inr (inl p) ↦ inl (sym p)
+    | inr (inr p) ↦ inr p
+  ]
+
+  min-left : (v w : Val Λ) → Leq (min v w) v
+  unfolding min lt?
+  min-left ∞ w = tt
+  min-left (fin k) ∞ = inl refl
+  min-left (fin k) (fin l) = go (lt? L k l)
+    where
+      go : (d : Dec (lt k l)) → Leq (lower k l d) (fin k)
+      go (yes p) = inl refl
+      go (no n) = not-below k l n
+
+  min-right : (v w : Val Λ) → Leq (min v w) w
+  unfolding min lt?
+  min-right ∞ w = leq-refl w
+  min-right (fin k) ∞ = tt
+  min-right (fin k) (fin l) = go (lt? L k l)
+    where
+      go : (d : Dec (lt k l)) → Leq (lower k l d) (fin l)
+      go (yes p) = inr p
+      go (no n) = inl refl
+
+  -- min v w は v か w なので、v と w の性質は min v w の性質
+  min-both : (Q : Val Λ → Type 0) (v w : Val Λ) → Q v → Q w → Q (min v w)
+  unfolding min lt?
+  min-both Q ∞ w p q = q
+  min-both Q (fin k) ∞ p q = p
+  min-both Q (fin k) (fin l) p q = go (lt? L k l)
+    where
+      go : (d : Dec (lt k l)) → Q (lower k l d)
+      go (yes _) = p
+      go (no _) = q
+
+  -- 祖先かどうかは決定可能
+  world? : Discrete (World Λ)
+  world? = List-discrete (×_discrete (eq? L) (spf-discrete (eq? L)))
+
+  anc? : (a x : World Λ) → Dec (Anc a x)
+  anc? a [] = go (world? a [])
+    where
+      go : Dec (a ≡ []) → Dec (Anc a [])
+      go (yes p) = yes (subst (λ b. Anc b []) (sym p) stop)
+      go (no n) = no λ q. elim (anc-case q) [ inl p ↦ n p | inr r ↦ r ]
+  anc? a (e ∷ x) = go (world? a (e ∷ x)) (anc? a x)
+    where
+      go : Dec (a ≡ (e ∷ x)) → Dec (Anc a x) → Dec (Anc a (e ∷ x))
+      go (yes p) d = yes (subst (λ b. Anc b (e ∷ x)) (sym p) stop)
+      go (no n) (yes q) = yes (step tt q)
+      go (no n) (no m) = no λ q. elim (anc-case q) [ inl p ↦ n p | inr r ↦ m r.1 ]
+
+  -- x の祖先で y の祖先でない点に入る辺の番号の最小値
+  abbrev pick : {x y : World Λ} → Dec (Anc x y) → Λ → Val Λ → Val Λ
+  pick (yes p) k v = ∞
+  pick (no n) k v = min (fin k) v
+
+  pub gap : World Λ → World Λ → Val Λ
+  gap [] y = ∞
+  gap (e ∷ x) y = pick (anc? (e ∷ x) y) e.0 (gap x y)
+
+  gap-low : (Q : Val Λ → Type 0)
+      → Q ∞
+      → (x y : World Λ)
+      → ((k : Λ) (c : Spf Λ) (w : World Λ)
+          → Anc ((k, c) ∷ w) x
+          → ¬ (Anc ((k, c) ∷ w) y)
+          → Q (fin k))
+      → Q (gap x y)
+  unfolding gap
+  gap-low Q q [] y h = q
+  gap-low Q q (e ∷ x) y h = go (anc? (e ∷ x) y) (gap-low Q q x y λ k c w a m. h k c w (step tt a) m)
+    where
+      go : (d : Dec (Anc (e ∷ x) y)) → Q (gap x y) → Q (pick d e.0 (gap x y))
+      go (yes p) r = q
+      go (no n) r = min-both Q (fin e.0) (gap x y) (h e.0 e.1 x stop n) r
+
+  gap-at : (k : Λ) (c : Spf Λ) (w x y : World Λ)
+      → Anc ((k, c) ∷ w) x
+      → ¬ (Anc ((k, c) ∷ w) y)
+      → Leq (gap x y) (fin k)
+  unfolding gap
+  gap-at k c w _ y stop n = go (anc? ((k, c) ∷ w) y)
+    where
+      go : (d : Dec (Anc ((k, c) ∷ w) y)) → Leq (pick d k (gap w y)) (fin k)
+      go (yes p) = absurd (n p)
+      go (no m) = min-left (fin k) (gap w y)
+  gap-at k c w _ y (step {x} {k = k'} {c = c'} t a) n =
+      go (anc? ((k', c') ∷ x) y) (gap-at k c w x y a n)
+    where
+      go : (d : Dec (Anc ((k', c') ∷ x) y))
+          → Leq (gap x y) (fin k)
+          → Leq (pick d k' (gap x y)) (fin k)
+      go (yes p) r = absurd (n (ext-comp (step tt a) p))
+      go (no m) r =
+          leq-trans (min (fin k') (gap x y)) (gap x y) (fin k) (min-right (fin k') (gap x y)) r
+
+  -- Definition 3.1:道の最小ラベル
+  pub μ : World Λ → World Λ → Val Λ
+  μ x y = min (gap x y) (gap y x)
+
+  -- x, y の一方だけの祖先
+  abbrev pub Only : World Λ → World Λ → World Λ → Type 0
+  Only d x y = (Anc d x × ¬ (Anc d y)) ⊎ (Anc d y × ¬ (Anc d x))
+
+  -- μ x y は、一方だけの祖先に入る辺の番号の最小値である(下の二つの補題)
+  pub mu-low : (Q : Val Λ → Type 0)
+      → Q ∞
+      → (x y : World Λ) → ((k : Λ) (c : Spf Λ) (w : World Λ) → Only ((k, c) ∷ w) x y → Q (fin k))
+      → Q (μ x y)
+  unfolding μ
+  mu-low Q q x y h =
+      min-both Q (gap x y) (gap y x) (gap-low Q q x y λ k c w a n. h k c w (inl (a, n)))
+        (gap-low Q q y x λ k c w a n. h k c w (inr (a, n)))
+
+  pub mu-at : (k : Λ) (c : Spf Λ) (w x y : World Λ) → Only ((k, c) ∷ w) x y → Leq (μ x y) (fin k)
+  unfolding μ
+  mu-at k c w x y (inl p) =
+      leq-trans (μ x y) (gap x y) (fin k) (min-left (gap x y) (gap y x)) (gap-at k c w x y p.0 p.1)
+  mu-at k c w x y (inr p) =
+      leq-trans (μ x y) (gap y x) (fin k) (min-right (gap x y) (gap y x)) (gap-at k c w y x p.0 p.1)
+
+  -- Lemma 3.2 (i):超距離
+  mu-self : (x : World Λ) → μ x x ≡ ∞
+  mu-self x =
+      mu-low (λ v. v ≡ ∞) refl x x
+        λ k c w o. elim o [ inl p ↦ absurd (p.1 p.0) | inr p ↦ absurd (p.1 p.0) ]
+
+  mu-infinite : (x y : World Λ) → μ x y ≡ ∞ → Anc x y
+  mu-infinite [] y e = anc-root y
+  mu-infinite ((k, c) ∷ x) y e = elim (anc? ((k, c) ∷ x) y) [
+    | yes p ↦ p
+    | no n ↦ absurd (subst (λ v. Leq v (fin k)) e (mu-at k c x ((k, c) ∷ x) y (inl (stop, n))))
+  ]
+
+  pub ultra-sym : (x y : World Λ) → μ x y ≡ μ y x
+  ultra-sym x y = leq-antisym (μ x y) (μ y x) (half x y) (half y x)
+    where
+      swap : {d : World Λ} (x y : World Λ) → Only d x y → Only d y x
+      swap x y (inl p) = inr p
+      swap x y (inr p) = inl p
+
+      half : (x y : World Λ) → Leq (μ x y) (μ y x)
+      half x y = mu-low (Leq (μ x y)) tt y x λ k c w o. mu-at k c w x y (swap y x o)
+
+  pub ultra-zero : (x y : World Λ) → (μ x y ≡ ∞) ↔ (x ≡ y)
+  ultra-zero x y = (λ e. anc-antisym (mu-infinite x y e) (mu-infinite y x (ultra-sym y x ∙ e)),
+      λ e. subst (λ z. μ x z ≡ ∞) e (mu-self x))
+
+  pub ultra-triangle : (x y z : World Λ) → Leq (min (μ x y) (μ y z)) (μ x z)
+  ultra-triangle x y z =
+      mu-low (Leq (min (μ x y) (μ y z))) tt x z λ k c w o. go k c w o (anc? ((k, c) ∷ w) y)
+    where
+      first : (k : Λ) (c : Spf Λ) (w : World Λ)
+          → Only ((k, c) ∷ w) x y
+          → Leq (min (μ x y) (μ y z)) (fin k)
+      first k c w o =
+          leq-trans (min (μ x y) (μ y z)) (μ x y) (fin k) (min-left (μ x y) (μ y z))
+            (mu-at k c w x y o)
+
+      second : (k : Λ) (c : Spf Λ) (w : World Λ)
+          → Only ((k, c) ∷ w) y z
+          → Leq (min (μ x y) (μ y z)) (fin k)
+      second k c w o =
+          leq-trans (min (μ x y) (μ y z)) (μ y z) (fin k) (min-right (μ x y) (μ y z))
+            (mu-at k c w y z o)
+
+      go : (k : Λ) (c : Spf Λ) (w : World Λ)
+          → Only ((k, c) ∷ w) x z
+          → Dec (Anc ((k, c) ∷ w) y)
+          → Leq (min (μ x y) (μ y z)) (fin k)
+      go k c w (inl p) (yes q) = second k c w (inl (q, p.1))
+      go k c w (inl p) (no n) = first k c w (inl (p.0, n))
+      go k c w (inr p) (yes q) = first k c w (inr (q, p.1))
+      go k c w (inr p) (no n) = second k c w (inr (p.0, n))
+
+  -- Lemma 3.2 (ii):a ⊑ b ⊑ z なら μ a z = min (μ a b) (μ b z)
+  pub ultra-branch : (a b z : World Λ) → Anc a b → Anc b z → μ a z ≡ min (μ a b) (μ b z)
+  ultra-branch a b z p q =
+      leq-antisym (μ a z) (min (μ a b) (μ b z))
+        (min-both (Leq (μ a z)) (μ a b) (μ b z) upper lower') (ultra-triangle a b z)
+    where
+      upper : Leq (μ a z) (μ a b)
+      upper = mu-low (Leq (μ a z)) tt a b λ k c w o. elim o [
+        | inl r ↦ absurd (r.1 (ext-comp r.0 p))
+        | inr r ↦ mu-at k c w a z (inr (ext-comp r.0 q, r.1))
+      ]
+
+      lower' : Leq (μ a z) (μ b z)
+      lower' = mu-low (Leq (μ a z)) tt b z λ k c w o. elim o [
+        | inl r ↦ absurd (r.1 (ext-comp r.0 q))
+        | inr r ↦ mu-at k c w a z (inr (r.0, λ s. r.1 (ext-comp s p)))
+      ]
+
+  -- 枝の上では、μ a x > β(≥ β)は、間の辺の番号がすべて > β(≥ β)であること
+  ext-over : (β : Λ) {a x : World Λ} → Ext (lt β) a x → Over β (μ a x)
+  ext-over β {a} {x} e =
+      mu-low (Over β) tt a x λ k c w o. elim o [
+        | inl r ↦ absurd (r.1 (ext-comp r.0 (anc e)))
+        | inr r ↦ ext-all e r.0 r.1
+      ]
+    where
+      anc : {a x : World Λ} → Ext (lt β) a x → Anc a x
+      anc stop = stop
+      anc (step p e) = step tt (anc e)
+
+  ext-weak : (β : Λ) {a x : World Λ} → Ext (Le lt β) a x → Leq (fin β) (μ a x)
+  ext-weak β {a} {x} e =
+      mu-low (Leq (fin β)) tt a x λ k c w o. elim o [
+        | inl r ↦ absurd (r.1 (ext-comp r.0 (anc e)))
+        | inr r ↦ ext-all e r.0 r.1
+      ]
+    where
+      anc : {a x : World Λ} → Ext (Le lt β) a x → Anc a x
+      anc stop = stop
+      anc (step p e) = step tt (anc e)
+
+  over-ext : (β : Λ) {a x : World Λ} → Anc a x → Over β (μ a x) → Ext (lt β) a x
+  over-ext β {a} {x} p h =
+      all-ext p λ k c w q n. over-leq β (μ a x) (fin k) h (mu-at k c w a x (inr (q, n)))
+
+  -- Definition 3.1:μ a x > β となる x の祖先 a(x も含む)のうち、いちばん上のもの
+  abbrev upper : {k β : Λ} → Dec (lt β k) → World Λ → World Λ → World Λ
+  upper (yes p) r x = r
+  upper (no n) r x = x
+
+  pub rt : Λ → World Λ → World Λ
+  rt β [] = []
+  rt β (e ∷ x) = upper (lt? L β e.0) (rt β x) (e ∷ x)
+
+  rt-ext : (β : Λ) (x : World Λ) → Ext (lt β) (rt β x) x
+  unfolding rt
+  rt-ext β [] = stop
+  rt-ext β (e ∷ x) = go (lt? L β e.0) (rt-ext β x)
+    where
+      go : (d : Dec (lt β e.0))
+          → Ext (lt β) (rt β x) x
+          → Ext (lt β) (upper d (rt β x) (e ∷ x)) (e ∷ x)
+      go (yes p) r = step p r
+      go (no n) r = stop
+
+  ext-anc : {P : Λ → Type 0} {a x : World Λ} → Ext P a x → Anc a x
+  ext-anc stop = stop
+  ext-anc (step p e) = step tt (ext-anc e)
+
+  -- rt β x ⊑ x、μ (rt β x) x > β で、そのような点のうちでいちばん上
+  pub rt-anc : (β : Λ) (x : World Λ) → Anc (rt β x) x
+  rt-anc β x = ext-anc (rt-ext β x)
+
+  pub rt-over : (β : Λ) (x : World Λ) → Over β (μ (rt β x) x)
+  rt-over β x = ext-over β (rt-ext β x)
+
+  -- y の祖先でない x の祖先に入る辺の番号がすべて > β なら、rt β x ⊑ y
+  rt-in : (β : Λ) (x y : World Λ)
+      → ((k : Λ) (c : Spf Λ) (w : World Λ) → Anc ((k, c) ∷ w) x → ¬ (Anc ((k, c) ∷ w) y) → lt β k)
+      → Anc (rt β x) y
+  unfolding rt
+  rt-in β [] y h = anc-root y
+  rt-in β (e ∷ x) y h =
+      go (lt? L β e.0) (anc? (e ∷ x) y) (rt-in β x y λ k c w a m. h k c w (step tt a) m)
+    where
+      go : (d : Dec (lt β e.0))
+          → Dec (Anc (e ∷ x) y)
+          → Anc (rt β x) y
+          → Anc (upper d (rt β x) (e ∷ x)) y
+      go (yes p) d r = r
+      go (no n) (yes q) r = q
+      go (no n) (no m) r = absurd (n (h e.0 e.1 x stop m))
+
+  pub rt-least : (β : Λ) (a x : World Λ) → Anc a x → Over β (μ a x) → Anc (rt β x) a
+  rt-least β a x p h =
+      rt-in β x a λ k c w q n. over-leq β (μ a x) (fin k) h (mu-at k c w a x (inr (q, n)))
+
+  over-sym : (β : Λ) (x y : World Λ) → Over β (μ x y) → Over β (μ y x)
+  over-sym β x y = subst (Over β) (ultra-sym x y)
+
+  over-triangle : (β : Λ) (x y z : World Λ) → Over β (μ x y) → Over β (μ y z) → Over β (μ x z)
+  over-triangle β x y z p q =
+      over-leq β (min (μ x y) (μ y z)) (μ x z) (min-both (Over β) (μ x y) (μ y z) p q)
+        (ultra-triangle x y z)
+
+  leq-triangle : (u : Val Λ) (x y z : World Λ) → Leq u (μ x y) → Leq u (μ y z) → Leq u (μ x z)
+  leq-triangle u x y z p q =
+      leq-trans u (min (μ x y) (μ y z)) (μ x z) (min-both (Leq u) (μ x y) (μ y z) p q)
+        (ultra-triangle x y z)
+
+  -- Lemma 3.2 (iii):μ x y > β ⟺ rt β x ≡ rt β y
+  rt-below : (β : Λ) (x y : World Λ) → Over β (μ x y) → Anc (rt β y) (rt β x)
+  rt-below β x y h = rt-least β (rt β x) y inside (over-triangle β (rt β x) x y (rt-over β x) h)
+    where
+      inside : Anc (rt β x) y
+      inside = rt-in β x y λ k c w q n. over-leq β (μ x y) (fin k) h (mu-at k c w x y (inl (q, n)))
+
+  pub same-ball : (β : Λ) (x y : World Λ) → Over β (μ x y) ↔ (rt β x ≡ rt β y)
+  same-ball β x y = (λ h. anc-antisym (rt-below β y x (over-sym β x y h)) (rt-below β x y h),
+      λ e.
+        over-triangle β x (rt β x) y (over-sym β (rt β x) x (rt-over β x))
+          (subst (λ a. Over β (μ a y)) (sym e) (rt-over β y)))
+
+  -- Proposition 3.3:(ii) ⟺ (iii)。Wit m x y は (iii) の「ある点 a があって」
+  pub Near : Λ → World Λ → World Λ → Type 0
+  Near m x y = Leq (fin m) (μ x y) × Above (rt m x) y
+
+  strict-weak :
+      (m : Λ) {a : World Λ} (y : World Λ) → Above a y → Leq (fin m) (μ a y) → Ext1 (Le lt m) a y
+  strict-weak m [] p h = absurd p
+  strict-weak m {a} (e ∷ y) p h = (leq e.0 e.1 y stop λ q. no-loop e y (ext-comp q p.1),
+      all-ext p.1 λ k c w q n. leq k c w (step tt q) n)
+    where
+      leq : (k : Λ) (c : Spf Λ) (w : World Λ)
+          → Anc ((k, c) ∷ w) (e ∷ y)
+          → ¬ (Anc ((k, c) ∷ w) a)
+          → Le lt m k
+      leq k c w q n = leq-trans (fin m) (μ a (e ∷ y)) (fin k) h (mu-at k c w a (e ∷ y) (inr (q, n)))
+
+  pub near-witness : (m : Λ) (φ : Spf Λ) (x y : World Λ) → Near m x y ↔ Wit {lt = lt} φ L m x y
+  unfolding Near
+  near-witness m φ x y =
+      (λ h. (rt m x, rt-ext m x,
+          strict-weak m y h.1
+            (leq-triangle (fin m) (rt m x) x y (over-weak m (μ (rt m x) x) (rt-over m x)) h.0)),
+        λ w.
+          (leq-triangle (fin m) x w.0 y (over-weak m (μ x w.0) (over-sym m w.0 x (ext-over m w.1)))
+              (ext-weak m (ext1-ext y w.2)),
+            ext1-comp y (rt-least m w.0 x (ext-anc w.1) (ext-over m w.1))
+              (ext1-map (λ _ _. tt) y w.2)))
+
+  -- Proposition 3.3:(i) ⟺ (ii)
+  pub closure-distance : (φ : Spf Λ) (m : Λ) (x y : World Λ)
+      → Good {lt = lt} φ x
+      → Closure {lt = lt} φ m x y ↔ (Good {lt = lt} φ y × Near m x y)
+  closure-distance φ m x y g =
+      (λ c. let e = (closure-explicit φ L m x y g).0 c in (e.0, (near-witness m φ x y).1 e.1),
+        λ h. (closure-explicit φ L m x y g).1 (h.0, (near-witness m φ x y).0 h.1))
+
+  -- μ x y > β は、R_γ(γ > β)が生成する同値関係である(ノートの Proposition 3.3 のあと)
+  pub data Sheet (φ : Spf Λ) (β : Λ) : World Λ → World Λ → Type 0 where
+    rel : {k : Λ} {x y : World Λ} → lt β k → Closure {lt = lt} φ k x y → Sheet φ β x y
+    same : {x : World Λ} → Sheet φ β x x
+    back : {x y : World Λ} → Sheet φ β x y → Sheet φ β y x
+    join : {x y z : World Λ} → Sheet φ β x y → Sheet φ β y z → Sheet φ β x z
+
+  along : (φ : Spf Λ) (β : Λ) {a x : World Λ} → Ext (lt β) a x → Good {lt = lt} φ x → Sheet φ β a x
+  along φ β stop g = same
+  along φ β (step p e) g = join (along φ β e g.1) (rel p (edge g))
+
+  closure-good : (φ : Spf Λ) {m : Λ} {x y : World Λ}
+      → Closure {lt = lt} φ m x y
+      → Good {lt = lt} φ x × Good {lt = lt} φ y
+  closure-good φ (edge g) = (g.1, g)
+  closure-good φ (trans p q) = ((closure-good φ p).0, (closure-good φ q).1)
+  closure-good φ (mono h p) = closure-good φ p
+  closure-good φ (j h p q) = ((closure-good φ p).1, (closure-good φ q).1)
+
+  over-sheet : (φ : Spf Λ) (β : Λ) {x y : World Λ} → Sheet φ β x y → Over β (μ x y)
+  unfolding Near
+  over-sheet φ β (rel {k} {x} {y} h c) =
+      over-leq β (fin k) (μ x y) h ((closure-distance φ k x y (closure-good φ c).0).0 c).1.0
+  over-sheet φ β (same {x}) = subst (Over β) (sym (mu-self x)) tt
+  over-sheet φ β (back {x} {y} s) = over-sym β x y (over-sheet φ β s)
+  over-sheet φ β (join {x} {y} {z} s t) =
+      over-triangle β x y z (over-sheet φ β s) (over-sheet φ β t)
+
+  pub sheets : (φ : Spf Λ) (β : Λ) (x y : World Λ)
+      → Good {lt = lt} φ x
+      → Good {lt = lt} φ y
+      → Sheet φ β x y ↔ Over β (μ x y)
+  sheets φ β x y g h = (over-sheet φ β,
+      λ o.
+        join (back (along φ β (rt-ext β x) g))
+          (subst (λ a. Sheet φ β a y) (sym ((same-ball β x y).0 o)) (along φ β (rt-ext β y) h)))
