@@ -1,0 +1,611 @@
+-- 論文「判定の計算量」の Prop 3.23 の還元の正しさ:様相 0 だけの RC のシーケントで、深さ h のブール式の値が書ける。
+--   δ h v ⊢ γ h ⟺ ∃o₁∀a₁…∃o_h∀a_h. v (o₁…o_h) (a₁…a_h) = 1(reduction)
+--   深さ h 以下のブール式 g は、この形の交代に書ける(formula)。v の値は、入力のビット 1 つか定数だけで決まる
+-- 回路をブール式にほどくこと、NC¹ の定義、還元が射影であることは、ここでは扱わない。
+from std.Bool use Bool, false, false≢true, not, true
+from std.List use List, [], length, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Nat use
+    add-le-add, add_left_cancel, le-add_right, le-max_left, le-max_right, le_antisymm, le_of_eq,
+    le_of_suc-le-suc, le_refl, le_step, le_trans, lt_irrefl, max, suc, suc-le-suc, two-pow-succ,
+    zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Lin use cn, given, lin, v, ◌⊕◌
+from wormlab.Order use nat-tri
+from wormlab.Rc.Derivation use Cut, Nec, ∧E1, ∧E2, ∧I, ◌⊢◌
+from wormlab.Rc.Finite use in-left, in-map, in-right, ◌∈◌
+from wormlab.Rc.Kripke use Forces, Frame, IsRC, Valuation, sound
+from wormlab.Rc.Size use size
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Space.Input use length-append, length-map
+from wormlab.Space.Lists use
+    both, both-in, both-out, either, either-left, either-out, either-right, in-map-out
+
+abbrev pub Word : Type 0
+Word = List Bool
+
+-- ------------------------------------------------------------ 変数の名前
+-- 語に番号を付ける(頭に 1 を置いて 2 進で読む)
+abbrev bit-of : Bool → ℕ
+bit-of false = 0
+bit-of true = 1
+
+abbrev pub name : Word → ℕ
+name [] = 1
+name (b ∷ w) = (name w + name w) + bit-of b
+
+name-pos : (w : Word) → 1 ≤ name w
+name-pos [] = le_refl 1
+name-pos (b ∷ w) =
+    le_trans (name-pos w)
+      (le_trans (le-add_right (name w) (name w)) (le-add_right (name w + name w) (bit-of b)))
+
+bit-small : (b : Bool) → bit-of b ≤ 1
+bit-small false = zero-le
+bit-small true = le_refl 1
+
+twice-lt : (m n : ℕ) (b c : Bool) → m < n → (m + m) + bit-of b < (n + n) + bit-of c
+twice-lt m n b c h = given h (
+    given h (
+      given (bit-small b) (
+        lin [ m, n, bit-of b, bit-of c ] ((((((v 0 ⊕ v 0) ⊕ v 2) ⊕ cn 1) ⊕ v 1) ⊕ v 1) ⊕ cn 1)
+          (((((v 1 ⊕ v 1) ⊕ v 3) ⊕ (v 0 ⊕ cn 1)) ⊕ (v 0 ⊕ cn 1)) ⊕ v 2) refl)))
+
+half-eq : (m n : ℕ) (b c : Bool) → (m + m) + bit-of b ≡ (n + n) + bit-of c → (m ≡ n) × (b ≡ c)
+half-eq m n b c e = elim (nat-tri m n) [
+  | inl h ↦ absurd (lt_irrefl _ (subst (λ k. (m + m) + bit-of b < k) (sym e) (twice-lt m n b c h)))
+  | inr (inr h) ↦ absurd (lt_irrefl _ (subst (λ k. (n + n) + bit-of c < k) e (twice-lt n m c b h)))
+  | inr (inl h) ↦ (h,
+      same b c (add_left_cancel (n + n) (subst (λ k. (k + k) + bit-of b ≡ (n + n) + bit-of c) h e)))
+]
+  where
+    same : (b c : Bool) → bit-of b ≡ bit-of c → b ≡ c
+    same false false e = refl
+    same true true e = refl
+    same false true e = absurd (std.Nat.suc-ne-zero 0 (sym e))
+    same true false e = absurd (std.Nat.suc-ne-zero 0 e)
+
+pub name-inj : (u w : Word) → name u ≡ name w → u ≡ w
+name-inj [] [] e = refl
+name-inj [] (c ∷ w) e = absurd (not-one c w (sym e))
+  where
+    not-one : (c : Bool) (w : Word) → name (c ∷ w) ≡ 1 → ⊥
+    not-one c w e =
+        let big : 2 ≤ name (c ∷ w) =
+          le_trans (add-le-add (name-pos w) (name-pos w))
+            (le-add_right (name w + name w) (bit-of c)) in
+        lt_irrefl 1 (subst (λ k. 2 ≤ k) e big)
+name-inj (b ∷ u) [] e = absurd (
+    lt_irrefl 1 (
+      subst (λ k. 2 ≤ k) e
+        (le_trans (add-le-add (name-pos u) (name-pos u))
+          (le-add_right (name u + name u) (bit-of b)))))
+name-inj (b ∷ u) (c ∷ w) e =
+    let s = half-eq (name u) (name w) b c e in ap₂ (λ x y. x ∷ y) s.1 (name-inj u w s.0)
+
+-- 長さ h の語の列
+abbrev pub words : ℕ → List Word
+words zero = [ [] ]
+words (suc h) = map (λ w. false ∷ w) (words h) ++ map (λ w. true ∷ w) (words h)
+
+pub all-words : (w : Word) → w ∈ words (length w)
+all-words [] = inl refl
+all-words (false ∷ w) = in-left _ _ _ (in-map (λ w. false ∷ w) w (words (length w)) (all-words w))
+all-words (true ∷ w) =
+    in-right _ (map (λ w. false ∷ w) (words (length w))) _
+      (in-map (λ w. true ∷ w) w (words (length w)) (all-words w))
+
+-- ------------------------------------------------------------ 式
+abbrev pub conj : List ℕ → Spf ℕ
+conj [] = ⊤
+conj (p ∷ l) = atom p ⋏ conj l
+
+-- 変数 p_{b, a}
+abbrev pub var : Bool → Word → ℕ
+var b a = name (b ∷ a)
+
+mod _ (h : ℕ) where
+  -- δ:◇◇ で o を選ぶ。葉には、すべての語 a について p_{z(o, a), a} を置く
+  abbrev pub δ : ℕ → (Word → Word → Bool) → Spf ℕ
+  δ zero z = conj (map (λ a. var (z [] a) a) (words h))
+  δ (suc r) z = ⟨ 0 ⟩ ⟨ 0 ⟩ δ r (λ o. z (false ∷ o)) ⋏ ⟨ 0 ⟩ ⟨ 0 ⟩ δ r λ o. z (true ∷ o)
+
+  -- γ:◇(◇ ∧ ◇) で a のすべてを問う。f は残りの語から a 全体を作る
+  abbrev pub γ : ℕ → (Word → Word) → Spf ℕ
+  γ zero f = atom (var true (f []))
+  γ (suc r) f = ⟨ 0 ⟩ (⟨ 0 ⟩ γ r (λ s. f (false ∷ s)) ⋏ ⟨ 0 ⟩ γ r λ s. f (true ∷ s))
+
+  -- ∃o∀a…∃o∀a. z o a = 1
+  abbrev pub Alt : ℕ → (Word → Word → Bool) → (Word → Word) → Type 0
+  Alt zero z f = z [] (f []) ≡ true
+  Alt (suc r) z f = (o : Bool) × ((a : Bool) → Alt r (λ os. z (o ∷ os)) λ s. f (a ∷ s))
+
+  conj-part : (l : List ℕ) (p : ℕ) → p ∈ l → conj l ⊢ atom p
+  conj-part [] p i = absurd i
+  conj-part (q ∷ l) p (inl e) = subst (λ q. (atom q ⋏ conj l) ⊢ atom p) e ∧E1
+  conj-part (q ∷ l) p (inr i) = Cut ∧E2 (conj-part l p i)
+
+  -- f の値は長さ h の語
+  abbrev Full : ℕ → (Word → Word) → Type 0
+  Full r f = (s : Word) → length s ≡ r → f s ∈ words h
+
+  full-next : (r : ℕ) (f : Word → Word) (a : Bool) → Full (suc r) f → Full r λ s. f (a ∷ s)
+  full-next r f a F s e = F (a ∷ s) (ap suc e)
+
+  -- (⇐) 導出
+  pub alt-der :
+      (r : ℕ) (z : Word → Word → Bool) (f : Word → Word) → Full r f → Alt r z f → δ r z ⊢ γ r f
+  alt-der zero z f F e =
+      subst (λ b. δ zero z ⊢ atom (var b (f []))) e
+        (conj-part (map (λ a. var (z [] a) a) (words h)) (var (z [] (f [])) (f []))
+          (in-map (λ a. var (z [] a) a) (f []) (words h) (F [] refl)))
+  alt-der (suc r) z f F (o, d) = Cut (choose o) (
+      Nec (
+        ∧I
+          (Nec
+            (alt-der r (λ os. z (o ∷ os)) (λ s. f (false ∷ s)) (full-next r f false F) (d false)))
+          (Nec (alt-der r (λ os. z (o ∷ os)) (λ s. f (true ∷ s)) (full-next r f true F) (d true)))))
+    where
+      choose : (o : Bool) → δ (suc r) z ⊢ (⟨ 0 ⟩ ⟨ 0 ⟩ δ r λ os. z (o ∷ os))
+      choose false = ∧E1
+      choose true = ∧E2
+
+  -- ---------------------------------------------------------- (⇒) 木のモデル
+  -- δ r の木の点:top は根、mid o は o を選ぶ ◇ の 1 段目、sub o x は 2 段目から先
+  data Node : ℕ → Type 0 where
+    leaf : Node zero
+    top : {r : ℕ} → Node (suc r)
+    mid : {r : ℕ} → Bool → Node (suc r)
+    sub : {r : ℕ} → Bool → Node r → Node (suc r)
+
+  abbrev root : (r : ℕ) → Node r
+  root zero = leaf
+  root (suc r) = top
+
+  -- 真に下
+  data Below : {r : ℕ} → Node r → Node r → Type 0 where
+    top-mid : {r : ℕ} {o : Bool} → Below (top {r = r}) (mid o)
+    top-sub : {r : ℕ} {o : Bool} {x : Node r} → Below (top {r = r}) (sub o x)
+    mid-sub : {r : ℕ} {o : Bool} {x : Node r} → Below (mid {r = r} o) (sub o x)
+    sub-sub : {r : ℕ} {o : Bool} {x y : Node r} → Below x y → Below (sub o x) (sub o y)
+
+  below-trans : {r : ℕ} {x y w : Node r} → Below x y → Below y w → Below x w
+  below-trans top-mid mid-sub = top-sub
+  below-trans top-sub (sub-sub q) = top-sub
+  below-trans mid-sub (sub-sub q) = mid-sub
+  below-trans (sub-sub p) (sub-sub q) = sub-sub (below-trans p q)
+
+  abbrev model : ℕ → Frame ℕ
+  model r = record { World = Node r; Rel = λ n x y. (n ≡ 0) × Below x y }
+
+  model-rc : (r : ℕ) → IsRC ◌<◌ (model r)
+  model-rc r = record {
+    trans = λ n x y w p q. (p.0, below-trans p.1 q.1);
+    mono = λ m n x y l p. absurd (none m n l p.0);
+    j = λ m n x y w l p q. absurd (none m n l p.0);
+  }
+    where
+      none : (m n : ℕ) → m < n → n ≡ 0 → ⊥
+      none m n l e = elim (subst (λ k. m < k) e l) [ ]
+
+  abbrev value : (r : ℕ) → (Word → Word → Bool) → Node r → ℕ → Type 0
+  value zero z leaf p = p ∈ map (λ a. var (z [] a) a) (words h)
+  value (suc r) z top p = ⊥
+  value (suc r) z (mid o) p = ⊥
+  value (suc r) z (sub o x) p = value r (λ os. z (o ∷ os)) x p
+
+  -- sub o の先は、o を選んだあとの木そのもの
+  sub-up : (r : ℕ) (z : Word → Word → Bool) (o : Bool) (ψ : Spf ℕ) (x : Node r)
+      → Forces (model r) (value r λ os. z (o ∷ os)) x ψ
+      → Forces (model (suc r)) (value (suc r) z) (sub o x) ψ
+  sub-up r z o ⊤ x s = tt
+  sub-up r z o (atom p) x s = s
+  sub-up r z o (a ⋏ b) x s = (sub-up r z o a x s.0, sub-up r z o b x s.1)
+  sub-up r z o (⟨ k ⟩ a) x s = (sub o s.0, (s.1.0, sub-sub s.1.1), sub-up r z o a s.0 s.2)
+
+  sub-down : (r : ℕ) (z : Word → Word → Bool) (o : Bool) (ψ : Spf ℕ) (x : Node r)
+      → Forces (model (suc r)) (value (suc r) z) (sub o x) ψ
+      → Forces (model r) (value r λ os. z (o ∷ os)) x ψ
+  sub-down r z o ⊤ x s = tt
+  sub-down r z o (atom p) x s = s
+  sub-down r z o (a ⋏ b) x s = (sub-down r z o a x s.0, sub-down r z o b x s.1)
+  sub-down r z o (⟨ k ⟩ a) x (y, (e, b), s) = go y b s λ y' t. sub-down r z o a y' t
+    where
+      go : (y : Node (suc r))
+          → Below (sub o x) y
+          → Forces (model (suc r)) (value (suc r) z) y a
+          → ((y' : Node r)
+              → Forces (model (suc r)) (value (suc r) z) (sub o y') a
+              → Forces (model r) (value r λ os. z (o ∷ os)) y' a)
+          → (y' : Node r) × ((k ≡ 0) × Below x y')
+            × Forces (model r) (value r λ os. z (o ∷ os)) y' a
+      go _ (sub-sub {y} b) s f = (y, (e, b), f y s)
+
+  conj-holds : (l : List ℕ) (r : ℕ) (V : Valuation (model r)) (x : Node r)
+      → ((p : ℕ) → p ∈ l → V x p)
+      → Forces (model r) V x (conj l)
+  conj-holds [] r V x f = tt
+  conj-holds (p ∷ l) r V x f = (f p (inl refl), conj-holds l r V x λ q i. f q (inr i))
+
+  root-holds : (r : ℕ) (z : Word → Word → Bool) → Forces (model r) (value r z) (root r) (δ r z)
+  root-holds zero z =
+      conj-holds (map (λ a. var (z [] a) a) (words h)) zero (value zero z) leaf λ p i. i
+  root-holds (suc r) z =
+      (one false (root-holds r λ os. z (false ∷ os)), one true (root-holds r λ os. z (true ∷ os)))
+    where
+      one : (o : Bool)
+          → Forces (model r) (value r λ os. z (o ∷ os)) (root r) (δ r λ os. z (o ∷ os))
+          → Forces (model (suc r)) (value (suc r) z) top (⟨ 0 ⟩ ⟨ 0 ⟩ δ r λ os. z (o ∷ os))
+      one o s = (mid o, (refl, top-mid), (sub o (root r), (refl, mid-sub),
+          sub-up r z o (δ r λ os. z (o ∷ os)) (root r) s))
+
+  -- 残りの深さ
+  two : ℕ → ℕ
+  two zero = zero
+  two (suc r) = suc (suc (two r))
+
+  rem : {r : ℕ} → Node r → ℕ
+  rem leaf = zero
+  rem (top {r}) = suc (suc (two r))
+  rem (mid {r} o) = suc (two r)
+  rem (sub o x) = rem x
+
+  rem-le : {r : ℕ} (x : Node r) → rem x ≤ two r
+  unfolding rem two
+  rem-le leaf = zero-le
+  rem-le (top {r}) = le_refl _
+  rem-le (mid {r} o) = le_step (le_refl _)
+  rem-le (sub o x) = le_step (le_step (rem-le x))
+
+  below-rem : {r : ℕ} {x y : Node r} → Below x y → rem y < rem x
+  unfolding rem two
+  below-rem top-mid = le_refl _
+  below-rem (top-sub {x}) = suc-le-suc (le_step (rem-le x))
+  below-rem (mid-sub {x}) = suc-le-suc (rem-le x)
+  below-rem (sub-sub p) = below-rem p
+
+  root-only : {r : ℕ} (x : Node r) → two r ≤ rem x → x ≡ root r
+  unfolding rem two
+  root-only leaf p = refl
+  root-only top p = refl
+  root-only (mid {r} o) p = absurd (lt_irrefl _ p)
+  root-only (sub {r} o x) p = absurd (lt_irrefl _ (le_trans p (le_step (rem-le x))))
+
+  -- γ r が真の点の下には、少なくとも深さ 2r が残っている
+  deep-enough : (q r : ℕ) (V : Valuation (model q)) (f : Word → Word) (x : Node q)
+      → Forces (model q) V x (γ r f)
+      → two r ≤ rem x
+  unfolding two
+  deep-enough q zero V f x s = zero-le
+  deep-enough q (suc r) V f x (y, (e, b), ((w, (e', b'), t), s')) =
+      le_trans
+        (suc-le-suc
+          (le_trans (suc-le-suc (deep-enough q r V (λ s. f (false ∷ s)) w t)) (below-rem b')))
+        (below-rem b)
+
+  cons-inj : {b c : Bool} {u w : Word} → (b ∷ u) ≡ (c ∷ w) → (b ≡ c) × (u ≡ w)
+  cons-inj {b} {u} e = (ap hd e, ap tl e)
+    where
+      hd : Word → Bool
+      hd [] = b
+      hd (x ∷ l) = x
+
+      tl : Word → Word
+      tl [] = u
+      tl (x ∷ l) = l
+
+  holds-alt : (r : ℕ) (z : Word → Word → Bool) (f : Word → Word)
+      → Forces (model r) (value r z) (root r) (γ r f)
+      → Alt r z f
+  unfolding rem two
+  holds-alt zero z f i =
+      let s = in-map-out (λ a. var (z [] a) a) (words h) (var true (f [])) i in
+      let t = cons-inj (name-inj (true ∷ f []) (z [] s.0 ∷ s.0) s.2) in
+      subst (λ a. z [] a ≡ true) (sym t.1) (sym t.0)
+  holds-alt (suc r) z f (y, (e, b), (s0, s1)) =
+      go y b s0 s1 λ o g t. holds-alt r (λ os. z (o ∷ os)) g t
+    where
+      Here : Node (suc r) → (Word → Word) → Type 0
+      Here y g = Forces (model (suc r)) (value (suc r) z) y (⟨ 0 ⟩ γ r g)
+
+      found : (o : Bool) (g : Word → Word)
+          → Here (mid o) g
+          → Forces (model r) (value r λ os. z (o ∷ os)) (root r) (γ r g)
+      found o g (w, (e, b), t) = at-sub w b t
+        where
+          at-sub : (w : Node (suc r))
+              → Below (mid o) w
+              → Forces (model (suc r)) (value (suc r) z) w (γ r g)
+              → Forces (model r) (value r λ os. z (o ∷ os)) (root r) (γ r g)
+          at-sub _ (mid-sub {x}) t =
+              let t' = sub-down r z o (γ r g) x t in
+              subst (λ x. Forces (model r) (value r λ os. z (o ∷ os)) x (γ r g))
+                (root-only x (deep-enough r r (value r λ os. z (o ∷ os)) g x t')) t'
+
+      low : (o : Bool) (x : Node r) (g : Word → Word) → Here (sub o x) g → ⊥
+      low o x g (w, (e, b), t) = lt_irrefl (two r) (
+          le_trans (suc-le-suc (deep-enough (suc r) r (value (suc r) z) g w t))
+            (le_trans (below-rem b) (rem-le x)))
+
+      go : (y : Node (suc r))
+          → Below top y
+          → Here y (λ s. f (false ∷ s))
+          → Here y (λ s. f (true ∷ s))
+          → ((o : Bool) (g : Word → Word)
+              → Forces (model r) (value r λ os. z (o ∷ os)) (root r) (γ r g)
+              → Alt r (λ os. z (o ∷ os)) g)
+          → Alt (suc r) z f
+      go _ (top-mid {o}) s0 s1 k = (o, λ a. both a)
+        where
+          both : (a : Bool) → Alt r (λ os. z (o ∷ os)) λ s. f (a ∷ s)
+          both false = k o (λ s. f (false ∷ s)) (found o (λ s. f (false ∷ s)) s0)
+          both true = k o (λ s. f (true ∷ s)) (found o (λ s. f (true ∷ s)) s1)
+      go _ (top-sub {o} {x}) s0 s1 k = absurd (low o x (λ s. f (false ∷ s)) s0)
+
+-- Prop 3.23 の還元
+pub reduction : (h : ℕ) (z : Word → Word → Bool) → (δ h h z ⊢ γ h h λ a. a) ↔ Alt h h z λ a. a
+reduction h z =
+    (λ d.
+        holds-alt h h z (λ a. a)
+          (sound (model h h) (model-rc h h) d (value h h z) (root h h) (root-holds h h z)),
+      alt-der h h z (λ a. a) λ s e. subst (λ k. s ∈ words k) e (all-words s))
+
+-- ------------------------------------------------------------ 大きさ
+length-words : (h : ℕ) → length (words h) ≡ 2 ^ h
+length-words zero = refl
+length-words (suc h) =
+    length-append (map (λ w. false ∷ w) (words h)) (map (λ w. true ∷ w) (words h))
+    ∙ (ap₂ (λ s t. s + t) (length-map (λ w. false ∷ w) (words h) ∙ length-words h)
+          (length-map (λ w. true ∷ w) (words h) ∙ length-words h)
+        ∙ sym (two-pow-succ h))
+
+conj-size : (l : List ℕ) → size (conj l) ≡ (length l + length l) + 1
+conj-size [] = refl
+conj-size (p ∷ l) =
+    ap (λ k. suc (1 + k)) (conj-size l)
+    ∙ le_antisymm
+        (lin [ length l ] ((cn 1 ⊕ ((v 0 ⊕ v 0) ⊕ cn 1)) ⊕ cn 1)
+          (((v 0 ⊕ cn 1) ⊕ (v 0 ⊕ cn 1)) ⊕ cn 1) refl)
+        (lin [ length l ] (((v 0 ⊕ cn 1) ⊕ (v 0 ⊕ cn 1)) ⊕ cn 1)
+          ((cn 1 ⊕ ((v 0 ⊕ v 0) ⊕ cn 1)) ⊕ cn 1) refl)
+
+mod _ (h : ℕ) where
+  δ-grows : (r : ℕ) (z : Word → Word → Bool) → size (δ h r z) + 5 ≤ 2 ^ r * (2 ^ suc h + 6)
+  δ-grows zero z =
+      le_trans
+        (le_of_eq (
+          ap (λ k. k + 5)
+            (conj-size (map (λ a. var (z [] a) a) (words h))
+              ∙ ap (λ k. (k + k) + 1)
+                  (length-map (λ a. var (z [] a) a) (words h) ∙ length-words h))))
+        (le_trans (le_of_eq (ap (λ k. k + 6) (sym (two-pow-succ h))))
+          (le_of_eq (sym (std.Nat.one-mul (2 ^ suc h + 6)))))
+  δ-grows (suc r) z =
+      let K = 2 ^ suc h + 6 in
+      let p = δ-grows r λ o. z (false ∷ o) in
+      let q = δ-grows r λ o. z (true ∷ o) in
+      le_trans
+        (le_trans
+          (lin [ size (δ h r λ o. z (false ∷ o)), size (δ h r λ o. z (true ∷ o)) ]
+            ((((v 0 ⊕ cn 2) ⊕ (v 1 ⊕ cn 2)) ⊕ cn 1) ⊕ cn 5) ((v 0 ⊕ cn 5) ⊕ (v 1 ⊕ cn 5)) refl)
+          (add-le-add p q))
+        (le_of_eq (sym (ap (λ k. k * K) (two-pow-succ r) ∙ std.Nat.add-mul (2 ^ r) (2 ^ r) K)))
+
+  γ-grows : (r : ℕ) (f : Word → Word) → size (γ h r f) + 4 ≤ 2 ^ r * 5
+  γ-grows zero f = le_refl 5
+  γ-grows (suc r) f =
+      let p = γ-grows r λ s. f (false ∷ s) in
+      let q = γ-grows r λ s. f (true ∷ s) in
+      le_trans
+        (le_trans
+          (lin [ size (γ h r λ s. f (false ∷ s)), size (γ h r λ s. f (true ∷ s)) ]
+            ((((v 0 ⊕ cn 1) ⊕ (v 1 ⊕ cn 1)) ⊕ cn 2) ⊕ cn 4) ((v 0 ⊕ cn 4) ⊕ (v 1 ⊕ cn 4)) refl)
+          (add-le-add p q))
+        (le_of_eq (sym (ap (λ k. k * 5) (two-pow-succ r) ∙ std.Nat.add-mul (2 ^ r) (2 ^ r) 5)))
+
+-- 左辺は 2^h (2^{h+1} + 6) 以下、右辺は 5·2^h 以下。h = O(log n) なら多項式
+pub reduction-size : (h : ℕ) (z : Word → Word → Bool)
+    → (size (δ h h z) ≤ 2 ^ h * (2 ^ suc h + 6)) × (size (γ h h λ a. a) ≤ 2 ^ h * 5)
+reduction-size h z = (le_trans (le-add_right (size (δ h h z)) 5) (δ-grows h h z),
+    le_trans (le-add_right (size (γ h h λ a. a)) 4) (γ-grows h h λ a. a))
+
+-- ------------------------------------------------------------ ブール式
+pub data Form : Type 0 where
+  input : ℕ → Form
+  neg : Form → Form
+  ◌∧ᵇ◌ : Form → Form → Form
+  ◌∨ᵇ◌ : Form → Form → Form
+
+infixr 60 ◌∧ᵇ◌
+infixr 55 ◌∨ᵇ◌
+abbrev pub eval : (ℕ → Bool) → Form → Bool
+eval x (input j) = x j
+eval x (neg g) = not (eval x g)
+eval x (g ∧ᵇ k) = both (eval x g) (eval x k)
+eval x (g ∨ᵇ k) = either (eval x g) (eval x k)
+
+-- 深さ(否定は数えない)
+abbrev pub depth : Form → ℕ
+depth (input j) = zero
+depth (neg g) = depth g
+depth (g ∧ᵇ k) = suc (max (depth g) (depth k))
+depth (g ∨ᵇ k) = suc (max (depth g) (depth k))
+
+-- 入力のビット j か、その否定
+pub data Lit : Type 0 where
+  lit : Bool → ℕ → Lit
+
+abbrev signed : Bool → Bool → Bool
+signed true b = b
+signed false b = not b
+
+abbrev pub lit-value : (ℕ → Bool) → Lit → Bool
+lit-value x (lit s j) = signed s (x j)
+
+abbrev select : {X : Type 0} → Bool → X → X → X
+select false x y = x
+select true x y = y
+
+-- 否定を葉まで下ろしながら、語 o, a が指す葉を読む。∨ は o、∧ は a のビットで枝を選ぶ
+abbrev pub pick : Bool → Form → Word → Word → Lit
+pick s (input j) o a = lit s j
+pick s (neg g) o a = pick (not s) g o a
+pick true (g ∧ᵇ k) (o ∷ u) (a ∷ w) = select a (pick true g u w) (pick true k u w)
+pick false (g ∧ᵇ k) (o ∷ u) (a ∷ w) = select o (pick false g u w) (pick false k u w)
+pick true (g ∨ᵇ k) (o ∷ u) (a ∷ w) = select o (pick true g u w) (pick true k u w)
+pick false (g ∨ᵇ k) (o ∷ u) (a ∷ w) = select a (pick false g u w) (pick false k u w)
+pick s (g ∧ᵇ k) _ _ = lit s zero
+pick s (g ∨ᵇ k) _ _ = lit s zero
+
+not-both-in : (a b : Bool) → (not a ≡ true) ⊎ (not b ≡ true) → not (both a b) ≡ true
+not-both-in true b (inl e) = absurd (false≢true e)
+not-both-in true b (inr e) = e
+not-both-in false b e = refl
+
+not-both-out : (a b : Bool) → not (both a b) ≡ true → (not a ≡ true) ⊎ (not b ≡ true)
+not-both-out true b e = inr e
+not-both-out false b e = inl refl
+
+not-either-in : (a b : Bool) → not a ≡ true → not b ≡ true → not (either a b) ≡ true
+not-either-in true b p q = p
+not-either-in false b p q = q
+
+not-either-out : (a b : Bool) → not (either a b) ≡ true → (not a ≡ true) × (not b ≡ true)
+not-either-out true b e = absurd (false≢true e)
+not-either-out false b e = (refl, e)
+
+mod _ (h : ℕ) where
+  alt-same : (r : ℕ) (z z' : Word → Word → Bool) (f f' : Word → Word)
+      → ((u s : Word) → z u (f s) ≡ z' u (f' s))
+      → Alt h r z f
+      → Alt h r z' f'
+  alt-same zero z z' f f' e d = sym (e [] []) ∙ d
+  alt-same (suc r) z z' f f' e (o, d) = (o,
+      λ a.
+        alt-same r (λ u. z (o ∷ u)) (λ u. z' (o ∷ u)) (λ s. f (a ∷ s)) (λ s. f' (a ∷ s))
+          (λ u s. e (o ∷ u) (a ∷ s)) (d a))
+
+  alt-const : (r : ℕ) (b : Bool) (f : Word → Word) → Alt h r (λ u s. b) f ↔ (b ≡ true)
+  alt-const zero b f = (λ e. e, λ e. e)
+  alt-const (suc r) b f = (λ d. (alt-const r b λ s. f (false ∷ s)).0 (d.1 false),
+      λ e. (false, λ a. (alt-const r b λ s. f (a ∷ s)).1 e))
+
+  -- 1 段で a を問うと「かつ」、o を選ぶと「または」
+  mod _ (r : ℕ) (g k : Word → Word → Bool) where
+    abbrev Top : (Word → Word → Bool) → Type 0
+    Top z = Alt h (suc r) z λ a. a
+
+    abbrev In : (Word → Word → Bool) → Type 0
+    In z = Alt h r z λ a. a
+
+    ask-both : (z : Word → Word → Bool)
+        → ((o : Bool) (u w : Word) → z (o ∷ u) (false ∷ w) ≡ g u w)
+        → ((o : Bool) (u w : Word) → z (o ∷ u) (true ∷ w) ≡ k u w)
+        → Top z ↔ (In g × In k)
+    ask-both z e e' =
+        (λ d. (alt-same r (λ u. z (d.0 ∷ u)) g (λ s. false ∷ s) (λ s. s) (e d.0) (d.1 false),
+            alt-same r (λ u. z (d.0 ∷ u)) k (λ s. true ∷ s) (λ s. s) (e' d.0) (d.1 true)),
+          λ p. (false, back p))
+      where
+        back : In g × In k → (a : Bool) → Alt h r (λ u. z (false ∷ u)) λ s. a ∷ s
+        back p false =
+            alt-same r g (λ u. z (false ∷ u)) (λ s. s) (λ s. false ∷ s) (λ u w. sym (e false u w))
+              p.0
+        back p true =
+            alt-same r k (λ u. z (false ∷ u)) (λ s. s) (λ s. true ∷ s) (λ u w. sym (e' false u w))
+              p.1
+
+    choose-one : (z : Word → Word → Bool)
+        → ((a : Bool) (u w : Word) → z (false ∷ u) (a ∷ w) ≡ g u w)
+        → ((a : Bool) (u w : Word) → z (true ∷ u) (a ∷ w) ≡ k u w)
+        → Top z ↔ (In g ⊎ In k)
+    choose-one z e e' = (to, back)
+      where
+        to : Top z → In g ⊎ In k
+        to (false, d) =
+            inl (alt-same r (λ u. z (false ∷ u)) g (λ s. false ∷ s) (λ s. s) (e false) (d false))
+        to (true, d) =
+            inr (alt-same r (λ u. z (true ∷ u)) k (λ s. false ∷ s) (λ s. s) (e' false) (d false))
+
+        back : In g ⊎ In k → Top z
+        back (inl p) = (false,
+            λ a. alt-same r g (λ u. z (false ∷ u)) (λ s. s) (λ s. a ∷ s) (λ u w. sym (e a u w)) p)
+        back (inr p) = (true,
+            λ a. alt-same r k (λ u. z (true ∷ u)) (λ s. s) (λ s. a ∷ s) (λ u w. sym (e' a u w)) p)
+
+  mod _ (x : ℕ → Bool) where
+    abbrev leafs : Bool → Form → Word → Word → Bool
+    leafs s g o a = lit-value x (pick s g o a)
+
+    abbrev Right : ℕ → Bool → Form → Type 0
+    Right r s g = Alt h r (leafs s g) (λ a. a) ↔ (signed s (eval x g) ≡ true)
+
+    formula-at : (r : ℕ) (s : Bool) (g : Form) → depth g ≤ r → Right r s g
+    formula-at r s (input j) p = alt-const r (signed s (x j)) λ a. a
+    formula-at r true (neg g) p = formula-at r false g p
+    formula-at r false (neg g) p =
+        let c = formula-at r true g p in
+        (λ d. ap (λ b. not (not b)) (c.0 d), λ e. c.1 (sym (std.Bool.not-not (eval x g)) ∙ e))
+    formula-at zero s (g ∧ᵇ k) p = elim p [ ]
+    formula-at zero s (g ∨ᵇ k) p = elim p [ ]
+    formula-at (suc r) true (g ∧ᵇ k) p =
+        let q =
+          ask-both r (leafs true g) (leafs true k) (leafs true (g ∧ᵇ k)) (λ o u w. refl)
+            λ o u w. refl in
+        let a =
+          formula-at r true g (le_trans (le-max_left (depth g) (depth k)) (le_of_suc-le-suc p)) in
+        let b =
+          formula-at r true k (le_trans (le-max_right (depth g) (depth k)) (le_of_suc-le-suc p)) in
+        (λ d. let t = q.0 d in both-in (eval x g) (eval x k) (a.0 t.0) (b.0 t.1),
+          λ e. let t = both-out (eval x g) (eval x k) e in q.1 (a.1 t.0, b.1 t.1))
+    formula-at (suc r) false (g ∧ᵇ k) p =
+        let q =
+          choose-one r (leafs false g) (leafs false k) (leafs false (g ∧ᵇ k)) (λ o u w. refl)
+            λ o u w. refl in
+        let a =
+          formula-at r false g (le_trans (le-max_left (depth g) (depth k)) (le_of_suc-le-suc p)) in
+        let b =
+          formula-at r false k (le_trans (le-max_right (depth g) (depth k)) (le_of_suc-le-suc p)) in
+        (λ d.
+            not-both-in (eval x g) (eval x k)
+              (elim (q.0 d) [ inl t ↦ inl (a.0 t) | inr t ↦ inr (b.0 t) ]),
+          λ e. q.1 (elim (not-both-out (eval x g) (eval x k) e) [
+            | inl t ↦ inl (a.1 t)
+            | inr t ↦ inr (b.1 t)
+          ]))
+    formula-at (suc r) true (g ∨ᵇ k) p =
+        let q =
+          choose-one r (leafs true g) (leafs true k) (leafs true (g ∨ᵇ k)) (λ o u w. refl)
+            λ o u w. refl in
+        let a =
+          formula-at r true g (le_trans (le-max_left (depth g) (depth k)) (le_of_suc-le-suc p)) in
+        let b =
+          formula-at r true k (le_trans (le-max_right (depth g) (depth k)) (le_of_suc-le-suc p)) in
+        (λ d. elim (q.0 d) [
+          | inl t ↦ either-left (eval x g) (eval x k) (a.0 t)
+          | inr t ↦ either-right (eval x g) (eval x k) (b.0 t)
+        ],
+          λ e. q.1 (elim (either-out (eval x g) (eval x k) e) [
+            | inl t ↦ inl (a.1 t)
+            | inr t ↦ inr (b.1 t)
+          ]))
+    formula-at (suc r) false (g ∨ᵇ k) p =
+        let q =
+          ask-both r (leafs false g) (leafs false k) (leafs false (g ∨ᵇ k)) (λ o u w. refl)
+            λ o u w. refl in
+        let a =
+          formula-at r false g (le_trans (le-max_left (depth g) (depth k)) (le_of_suc-le-suc p)) in
+        let b =
+          formula-at r false k (le_trans (le-max_right (depth g) (depth k)) (le_of_suc-le-suc p)) in
+        (λ d. let t = q.0 d in not-either-in (eval x g) (eval x k) (a.0 t.0) (b.0 t.1),
+          λ e. let t = not-either-out (eval x g) (eval x k) e in q.1 (a.1 t.0, b.1 t.1))
+
+-- 深さ h 以下のブール式 g の値は、様相 0 だけのシーケントの導出可能性で決まる。
+-- シーケントの形は g と h だけで決まり、入力 x で変わるのは、左辺の変数 p_{b, a} の b(入力のビット 1 つか、その否定)だけ
+pub formula : (h : ℕ) (g : Form)
+    → depth g ≤ h
+    → (x : ℕ → Bool)
+    → (δ h h (λ o a. lit-value x (pick true g o a)) ⊢ γ h h λ a. a) ↔ (eval x g ≡ true)
+formula h g p x =
+    let r = reduction h λ o a. lit-value x (pick true g o a) in
+    let s = formula-at h x h true g p in (λ d. s.0 (r.0 d), λ e. r.1 (s.1 e))

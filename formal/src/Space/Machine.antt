@@ -1,0 +1,211 @@
+-- 論文「判定の計算量」Thm 3.9 の手続き Call(i, 𝒟, 𝒬) を、スタックを明示した機械として書く。
+--   レジスタ:段 i と残りの段の数 n、点 D, Q(𝒟, 𝒬 のいちばん上の点)、走査の途中の姿 Local、済んだ走査の値
+--   スタック:軽い組(2w ≤ W)を呼ぶときだけ、Local などを 1 枚積む。重い組を呼ぶときは何も積まない
+--   呼び出しから戻ったとき、呼び出し元の D, Q は、戻ってきた d, q と段 i だけから復元する(step の ret の節)
+-- 中の数はどれも (𝒟, 𝒬) に相対的な番号なので、大きさ(記号の数)は桁数で数える
+from std.Bool use Bool, false
+from std.List use List, [], ◌∷◌
+from std.Nat use suc, suc-add, zero, ℕ, ℕ_discrete, ◌+◌
+from std.Option use Option, none, some
+from std.Path use sym, ◌∙◌, ◌≡◌
+from wormlab.Rc.Finite use all-dec, in-dec, ◌∈◌
+from wormlab.Space.Code use Code, K, code, decode, first, heavy?
+from wormlab.Space.Hom use Aim, all, at, below
+from wormlab.Space.Lists use bit
+from wormlab.Space.Log use lg
+from wormlab.Space.Tree use Tree, top
+from wormlab.Space.Value use State, kids, state?, toward
+from wormlab.Space.Walk use
+    Local, Play, aimed-of, answered, back, down, enter, local, next, recs-of, up, wait
+
+-- 三つの値 F_i^0, F_i^1, F_i^2
+abbrev pub Three : Type 0
+Three = Bool × Bool × Bool
+
+abbrev pub get : Aim → Three → Bool
+get at v = v.0
+get all v = v.1
+get below v = v.2
+
+-- 済んだ走査の値
+pub data Done : Type 0 where
+  done0 : Done
+  done1 : Bool → Done
+  done2 : Bool → Bool → Done
+
+-- いまの走査の f₀
+abbrev pub goal : Done → Aim
+goal done0 = at
+goal (done1 a) = all
+goal (done2 a b) = below
+
+mod _ (A B : Tree) where
+  -- 番号 1 つの大きさ:桁数と、f・値・区切りの 3 記号
+  abbrev pub item : Code A B → ℕ
+  item c = suc (lg c.0) + 3
+
+  abbrev pub play : ℕ → A.Node → B.Node → Aim → Play
+  play i D Q f = record {
+    St = State A B;
+    Cd = Code A B;
+    same? = state? A B;
+    b = λ Z. lg (K A B i D Q Z);
+    code = code A B i D Q;
+    decode = decode A B i D Q;
+    kids = kids A B i;
+    toward = toward A B i;
+    root = record { d = D; q = Q; f = f };
+    it = item;
+  }
+
+  -- スタックの 1 枚
+  pub record Frame : Type 0 where
+    pub h : Option Three
+    pub g : Done
+    pub z : Code A B
+    pub r : List (Code A B × Bool)
+    pub t : Option (Code A B × Bool)
+
+  pub data Mach : Type 0 where
+    call : ℕ → ℕ → A.Node → B.Node → List Frame → Mach
+    run :
+        ℕ
+        → (i : ℕ) (D : A.Node) (Q : B.Node) → Option Three
+        → (g : Done) → Local (play i D Q (goal g))
+        → List Frame
+        → Mach
+    ret : ℕ → ℕ → A.Node → B.Node → Three → List Frame → Mach
+    halt : Bool → Mach
+
+  -- 最後の段:類は 1 点で、変数だけを比べる
+  unfoldable pub base : A.Node → B.Node → Three
+  base D Q =
+      let e = bit (all-dec (λ p. p ∈ A.at D) (λ p. in-dec ℕ_discrete p (A.at D)) (B.at Q)) in
+      (e, e, false)
+
+  abbrev pub begin : (i : ℕ) (D : A.Node) (Q : B.Node) (f : Aim) → Local (play i D Q f)
+  begin i D Q f = enter (play i D Q f) (record { d = D; q = Q; f = f }) [] none
+
+  -- 走査が値 a で終わった
+  abbrev pub finish :
+      ℕ → (i : ℕ) (D : A.Node) (Q : B.Node) → Option Three → Done → Bool → List Frame → Mach
+  finish n i D Q h done0 a σ = run n i D Q h (done1 a) (begin i D Q all) σ
+  finish n i D Q h (done1 a0) a σ = run n i D Q h (done2 a0 a) (begin i D Q below) σ
+  finish n i D Q h (done2 a0 a1) a σ = ret (suc n) i D Q (a0, a1, a) σ
+
+  -- 呼び出しの前に、重い組があれば先に計算する
+  abbrev pub open-call :
+      ℕ → (i : ℕ) (D : A.Node) (Q : B.Node) {P : Type 0} → Dec P → List Frame → Mach
+  open-call n i D Q (yes p) σ = call n (suc i) (first A B i D Q).0 (first A B i D Q).1 σ
+  open-call n i D Q (no m) σ = run n i D Q none done0 (begin i D Q at) σ
+
+  -- 呼び出し元 (D, Q) に値 v を持って戻る
+  abbrev pub resume :
+      ℕ → (i : ℕ) (D : A.Node) (Q : B.Node) {P : Type 0} → Dec P → Three → List Frame → Mach
+  resume n i D Q (yes p) v σ = run n i D Q (some v) done0 (begin i D Q at) σ
+  resume n i D Q (no m) v [] = halt false
+  resume n i D Q (no m) v (φ ∷ σ) =
+      run n i D Q φ.h φ.g (answered (play i D Q (goal φ.g)) φ.z φ.r φ.t (get φ.z.1 v)) σ
+
+  -- u(Z) を求める:重い組なら前に計算した値、そうでなければ呼び出す
+  abbrev pub ask-for :
+      ℕ
+      → (i : ℕ) (D : A.Node) (Q : B.Node) → Option Three
+      → (g : Done) → Code A B
+      → List (Code A B × Bool)
+      → Option (Code A B × Bool)
+      → State A B
+      → {P : Type 0} → Dec P
+      → List Frame
+      → Mach
+  ask-for n i D Q none g z r t Z (yes p) σ = halt false
+  ask-for n i D Q (some v) g z r t Z (yes p) σ =
+      run n i D Q (some v) g (answered (play i D Q (goal g)) z r t (get Z.f v)) σ
+  ask-for n i D Q h g z r t Z (no m) σ =
+      call n (suc i) Z.d Z.q (record { h = h; g = g; z = z; r = r; t = t } ∷ σ)
+
+  abbrev pub give-back :
+      ℕ
+      → (i : ℕ) (D : A.Node) (Q : B.Node) → Option Three
+      → (g : Done) → Code A B
+      → List (Code A B × Bool)
+      → Bool
+      → {P : Type 0} → Dec P
+      → List Frame
+      → Mach
+  give-back n i D Q h g z r a (yes p) σ = finish n i D Q h g a σ
+  give-back n i D Q h g z r a (no m) σ = run n i D Q h g (up r z a) σ
+
+  unfoldable pub step : Mach → Mach
+  step (call zero i D Q σ) = ret zero i D Q (base D Q) σ
+  step (call (suc n) i D Q σ) = open-call n i D Q (heavy? A B i D Q (first A B i D Q)) σ
+  step (ret n zero D Q v σ) = halt (get at v)
+  step (ret n (suc i) d q v σ) =
+      resume n i (top A i d) (top B i q) (heavy? A B i (top A i d) (top B i q) (d, q)) v σ
+  step (run n i D Q h g (wait z r t) σ) =
+      let Z = decode A B i D Q z in ask-for n i D Q h g z r t Z (heavy? A B i D Q (Z.d, Z.q)) σ
+  step (run n i D Q h g (back z e r a) σ) =
+      give-back n i D Q h g z r a
+        (state? A B (decode A B i D Q z) (record { d = D; q = Q; f = goal g })) σ
+  step (run n i D Q h g (down z e r) σ) =
+      run n i D Q h g (next (play i D Q (goal g)) (down z e r)) σ
+  step (run n i D Q h g (up r t a) σ) = run n i D Q h g (next (play i D Q (goal g)) (up r t a)) σ
+  step (halt a) = halt a
+
+  -- 大きさ:スタックと Local に現れる記号の数(8 は h, g と区切りの分)
+  abbrev pub frame : Frame → ℕ
+  frame φ = 8 + (item φ.z + (recs-of item φ.r + aimed-of item φ.t))
+
+  abbrev pub stack : List Frame → ℕ
+  stack [] = zero
+  stack (φ ∷ σ) = frame φ + stack σ
+
+  abbrev pub mem : Mach → ℕ
+  mem (call n i D Q σ) = 8 + stack σ
+  mem (run n i D Q h g l σ) = (8 + local (play i D Q (goal g)) l) + stack σ
+  mem (ret n i D Q v σ) = 8 + stack σ
+  mem (halt a) = zero
+
+  -- 二つの段の番号の和は変わらない:どの姿でも i ≤ m、n ≤ m
+  abbrev pub Level : ℕ → Mach → Type 0
+  Level m (call n i D Q σ) = n + i ≡ m
+  Level m (run n i D Q h g l σ) = suc n + i ≡ m
+  Level m (ret n i D Q v σ) = n + i ≡ m
+  Level m (halt a) = Unit {0}
+
+  pub step-level : (m : ℕ) (s : Mach) → Level m s → Level m (step s)
+  unfolding step
+  step-level m (call zero i D Q σ) e = e
+  step-level m (call (suc n) i D Q σ) e = go (heavy? A B i D Q (first A B i D Q))
+    where
+      go : {P : Type 0} (d : Dec P) → Level m (open-call n i D Q d σ)
+      go (yes p) = sym (suc-add n i) ∙ e
+      go (no q) = e
+  step-level m (ret n zero D Q v σ) e = tt
+  step-level m (ret n (suc i) d q v σ) e = go (heavy? A B i (top A i d) (top B i q) (d, q)) σ
+    where
+      go : {P : Type 0} (c : Dec P) (σ : List Frame)
+          → Level m (resume n i (top A i d) (top B i q) c v σ)
+      go (yes p) σ = suc-add n i ∙ e
+      go (no p) [] = tt
+      go (no p) (φ ∷ σ) = suc-add n i ∙ e
+  step-level m (run n i D Q h g (wait z r t) σ) e =
+      go h (heavy? A B i D Q ((decode A B i D Q z).d, (decode A B i D Q z).q))
+    where
+      go : (h : Option Three) {P : Type 0} (c : Dec P)
+          → Level m (ask-for n i D Q h g z r t (decode A B i D Q z) c σ)
+      go none (yes p) = tt
+      go (some v) (yes p) = e
+      go none (no p) = sym (suc-add n i) ∙ e
+      go (some v) (no p) = sym (suc-add n i) ∙ e
+  step-level m (run n i D Q h g (back z e' r a) σ) e =
+      go g (state? A B (decode A B i D Q z) (record { d = D; q = Q; f = goal g }))
+    where
+      go : (g : Done) {P : Type 0} (c : Dec P) → Level m (give-back n i D Q h g z r a c σ)
+      go done0 (yes p) = e
+      go (done1 a0) (yes p) = e
+      go (done2 a0 a1) (yes p) = e
+      go g (no p) = e
+  step-level m (run n i D Q h g (down z e' r) σ) e = e
+  step-level m (run n i D Q h g (up r t a) σ) e = e
+  step-level m (halt a) e = tt

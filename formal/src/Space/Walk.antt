@@ -1,0 +1,649 @@
+-- 論文「判定の計算量」§3.5 の走査:評価木を深さ優先でたどり、根の値を求める。
+-- 根からの道のうち、帯 b(Z) の値が後ろのどれよりも真に小さい状態だけを、値 u(Z) と一緒に記録する(Def 3.20)。
+-- 状態が値を返したら、その記録を消し、残った記録のうちいちばん下の状態から、根の側から順にもう一度下りる(replay)。
+-- ここでは評価木を抽象的に扱う:子 kids、ある子孫へ向かう子 toward、符号 code。u(Z) は外から答えてもらう(wait)。
+from std.Bool use Bool, Bool-discrete, false, true
+from std.HLevel use Discrete
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Nat use
+    add-le-add, dec_le, le-add_left, le-add_right, le_of_eq, le_of_lt, le_refl, le_trans, lt_irrefl,
+    lt_of_not-le, mul-add, suc, suc-add, suc-le-suc, two-pow-succ, zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌<◌,
+    ◌^◌, ◌≤◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Lin use times-right
+from wormlab.Rc.Finite use ◌∈◌
+from wormlab.Space.Lists use both, either, every-bit, some-bit
+from wormlab.Space.Log use pow-mono
+from wormlab.Space.Tree use Once
+from wormlab.Space.Value use fold
+
+-- 計算に使う部分
+pub record Play : Type 1 where
+  pub St : Type 0
+  pub Cd : Type 0
+  pub same? : Discrete St
+  pub b : St → ℕ
+  pub code : St → Cd
+  pub decode : Cd → St
+  pub kids : St → Bool → List St
+  pub toward : St → Bool → St → St
+  pub root : St
+  pub it : Cd → ℕ  -- 記録 1 つの大きさ
+
+-- 記録の列と、もう一度下りる行き先の大きさ
+abbrev pub recs-of : {Cd : Type 0} → (Cd → ℕ) → List (Cd × Bool) → ℕ
+recs-of it [] = zero
+recs-of it (c ∷ r) = it c.0 + recs-of it r
+
+abbrev pub aimed-of : {Cd : Type 0} → (Cd → ℕ) → Option (Cd × Bool) → ℕ
+aimed-of it none = zero
+aimed-of it (some t) = it t.0
+
+-- 列 l の中で x の次から後ろ
+abbrev skip : {X P : Type 0} → Dec P → List X → List X → List X
+skip (yes p) l m = l
+skip (no n) l m = m
+
+abbrev pub after : {X : Type 0} → Discrete X → X → List X → List X
+after d x [] = []
+after d x (y ∷ l) = skip (d x y) l (after d x l)
+
+-- l は m の終わりの部分
+pub data Tail {X : Type 0} (l : List X) : List X → Type 0 where
+  here : Tail l l
+  there : {y : X} {m : List X} → Tail l m → Tail l (y ∷ m)
+
+tail-in : {X : Type 0} {x : X} {l m : List X} → Tail (x ∷ l) m → x ∈ m
+tail-in here = inl refl
+tail-in (there t) = inr (tail-in t)
+
+tail-next : {X : Type 0} {x : X} {l m : List X} → Tail (x ∷ l) m → Tail l m
+tail-next here = there here
+tail-next (there t) = there (tail-next t)
+
+after-tail : {X : Type 0} (d : Discrete X) {x : X} {l : List X} (m : List X)
+    → Once m
+    → Tail (x ∷ l) m
+    → after d x m ≡ l
+after-tail d {x} {l} _ o here = go (d x x)
+  where
+    go : (c : Dec (x ≡ x)) → skip c l (after d x l) ≡ l
+    go (yes p) = refl
+    go (no n) = absurd (n refl)
+after-tail {X} d {x} {l} (y ∷ m) o (there t) = go (d x y) (after-tail d m o.1 t)
+  where
+    go : (c : Dec (x ≡ y)) → after d x m ≡ l → skip c m (after d x m) ≡ l
+    go (yes p) e = absurd (o.0 (subst (λ (z : X). z ∈ m) p (tail-in t)))
+    go (no n) e = e
+
+mod _ (P : Play) where
+  open P use St, Cd, same?, b, code, decode, kids, toward, root, it
+
+  abbrev pub Recs : Type 0
+  Recs = List (Cd × Bool)
+
+  -- 走査の途中の姿。z は記録の最後の状態、r はその前の記録、t は値 a を返した状態(もう一度下りる行き先)
+  pub data Local : Type 0 where
+    wait : Cd → Recs → Option (Cd × Bool) → Local  -- z に入り、u(z) の答えを待つ
+    down : Cd → Bool → Recs → Local  -- z に入った
+    back : Cd → Bool → Recs → Bool → Local  -- z が値 a を返す
+    up : Recs → Cd → Bool → Local  -- t が値 a を返した。その親を探す
+
+  abbrev drop : {Q : Type 0} → Dec Q → Recs → Recs → Recs
+  drop (yes p) r s = r
+  drop (no n) r s = s
+
+  pub trim : ℕ → Recs → Recs
+  trim β [] = []
+  trim β (c ∷ r) = drop (dec_le β (b (decode c.0))) (trim β r) (c ∷ r)
+
+  -- 論文の Enter(Z)
+  pub enter : St → Recs → Option (Cd × Bool) → Local
+  enter Z r t = wait (code Z) (trim (b Z) r) t
+
+  abbrev pub answered : Cd → Recs → Option (Cd × Bool) → Bool → Local
+  answered z r none e = down z e r
+  answered z r (some t) e = up ((z, e) ∷ r) t.0 t.1
+
+  first-kid : Cd → Bool → Recs → List St → Local
+  first-kid z e r [] = back z e r e
+  first-kid z e r (Z ∷ l) = enter Z ((z, e) ∷ r) none
+
+  sibling : Cd → Bool → Recs → Bool → List St → Local
+  sibling y e r a [] = back y e r a
+  sibling y e r a (Z ∷ l) = enter Z ((y, e) ∷ r) none
+
+  verdict : Cd → Bool → Recs → Bool → {Q : Type 0} → Dec Q → List St → Local
+  verdict y e r a (yes p) l = sibling y e r a l
+  verdict y e r a (no n) l = back y e r a
+
+  judge : Cd → Bool → Recs → Cd → Bool → St → St → {Q : Type 0} → Dec Q → Local
+  judge y e r t a Y T (yes p) = verdict y e r a (Bool-discrete a e) (after same? T (kids Y e))
+  judge y e r t a Y T (no n) = enter (toward Y e T) ((y, e) ∷ r) (some (t, a))
+
+  -- 一歩(wait は外の答えを待つので動かない)
+  pub next : Local → Local
+  next (wait z r t) = wait z r t
+  next (down z e r) = first-kid z e r (kids (decode z) e)
+  next (back z e r a) = up r z a
+  next (up [] t a) = enter root [] (some (t, a))
+  next (up ((y, e) ∷ r) t a) =
+      judge y e r t a (decode y) (decode t) (same? (toward (decode y) e (decode t)) (decode t))
+
+  -- 大きさ
+  abbrev pub recs : Recs → ℕ
+  recs = recs-of it
+
+  abbrev pub aimed : Option (Cd × Bool) → ℕ
+  aimed = aimed-of it
+
+  abbrev pub local : Local → ℕ
+  local (wait z r t) = it z + (recs r + aimed t)
+  local (down z e r) = it z + recs r
+  local (back z e r a) = it z + recs r
+  local (up r t a) = recs r + it t
+
+  -- ------------------------------------------------------------ 帯と記録
+  -- β 以上の帯の状態を、後ろから消す
+  pub cut : ℕ → List St → List St
+  cut β [] = []
+  cut β (Y ∷ l) = skip (dec_le β (b Y)) (cut β l) (Y ∷ l)
+
+  -- Def 3.20 の rec(π)。道 π は後ろの状態を先頭に書く。Lemma 3.21 (ii) の形で定める
+  pub rec : List St → List St
+  rec [] = []
+  rec (Z ∷ π) = Z ∷ cut (b Z) (rec π)
+
+  cut-yes : {β : ℕ} {Y : St} (l : List St) → β ≤ b Y → cut β (Y ∷ l) ≡ cut β l
+  unfolding cut
+  cut-yes {β} {Y} l p = go (dec_le β (b Y))
+    where
+      go : (d : Dec (β ≤ b Y)) → skip d (cut β l) (Y ∷ l) ≡ cut β l
+      go (yes q) = refl
+      go (no n) = absurd (n p)
+
+  cut-no : {β : ℕ} {Y : St} (l : List St) → ¬ (β ≤ b Y) → cut β (Y ∷ l) ≡ Y ∷ l
+  unfolding cut
+  cut-no {β} {Y} l n = go (dec_le β (b Y))
+    where
+      go : (d : Dec (β ≤ b Y)) → skip d (cut β l) (Y ∷ l) ≡ Y ∷ l
+      go (yes q) = absurd (n q)
+      go (no n) = refl
+
+  cut-cut : {β γ : ℕ} → β ≤ γ → (l : List St) → cut β (cut γ l) ≡ cut β l
+  unfolding cut
+  cut-cut p [] = refl
+  cut-cut {β} {γ} p (Y ∷ l) = go (dec_le γ (b Y)) (cut-cut p l)
+    where
+      go : (d : Dec (γ ≤ b Y))
+          → cut β (cut γ l) ≡ cut β l
+          → cut β (skip d (cut γ l) (Y ∷ l)) ≡ cut β (Y ∷ l)
+      go (yes q) e = e ∙ sym (cut-yes l (le_trans p q))
+      go (no n) e = refl
+
+-- 帯 x の状態の記録 1 つに見込む大きさ
+unfoldable pub cost : ℕ → ℕ
+cost x = 3 * 2 ^ suc x
+
+pub cost-suc : (x : ℕ) → cost (suc x) ≡ cost x + cost x
+unfolding cost
+cost-suc x = ap (λ t. 3 * t) (two-pow-succ (suc x)) ∙ mul-add 3 (2 ^ suc x) (2 ^ suc x)
+
+pub cost-mono : {x y : ℕ} → x ≤ y → cost x ≤ cost y
+unfolding cost
+cost-mono p = times-right 3 (pow-mono (suc-le-suc p))
+
+-- 仮定。Run は「途中の大きさが上界以内のまま着く」という関係にあとで置き換える
+mod _ (P : Play) where
+  open P use St, Cd, b, code, decode, kids, toward, root, it
+
+  pub record Laws : Type 1 where
+    pub OK : St → Type 0
+    pub ok-root : OK root
+    pub decode-code : (Z : St) → OK Z → decode (code Z) ≡ Z
+    pub u : St → Bool
+    pub val : St → Bool
+    pub greedy : (Z : St) → OK Z → val Z ≡ fold (u Z) val (kids Z (u Z))
+    pub ok-kid : (Y Z : St) → OK Y → Z ∈ kids Y (u Y) → OK Z
+    pub once : (Y : St) → Once (kids Y (u Y))
+    pub Under : St → St → Type 0
+    pub under-refl : (Z : St) → Under Z Z
+    pub under-trans : (X Y Z : St) → Under X Y → Under Y Z → Under X Z
+    pub kid-under : (Y Z : St) → Z ∈ kids Y (u Y) → Under Y Z
+    pub ht : St → ℕ
+    pub kid-deeper : (Y Z : St) → Z ∈ kids Y (u Y) → ht Y < ht Z
+    pub most : ℕ
+    pub ht-most : (Z : St) → ht Z ≤ most
+    pub toward-right : (Y C Z : St) → C ∈ kids Y (u Y) → Under C Z → toward Y (u Y) Z ≡ C
+    pub it-le : (Z : St) → OK Z → it (code Z) ≤ cost (b Z)
+    pub top : ℕ
+    pub b-top : (Z : St) → OK Z → b Z ≤ top
+    pub Run : Local P → Local P → Type 0
+    pub trans : (l m n : Local P) → Run l m → Run m n → Run l n
+    -- 動く姿からは一歩進める
+    pub go-down : (z : Cd) (e : Bool) (r : Recs P)
+        → local P (down z e r) ≤ cost top + (cost top + cost top)
+        → Run (down z e r) (next P (down z e r))
+    pub go-up : (r : Recs P) (t : Cd) (a : Bool)
+        → local P (up r t a) ≤ cost top + (cost top + cost top)
+        → Run (up r t a) (next P (up r t a))
+    pub go-back : (Z : St) (e : Bool) (r : Recs P) (a : Bool)
+        → OK Z
+        → ht root < ht Z
+        → local P (back (code Z) e r a) ≤ cost top + (cost top + cost top)
+        → Run (back (code Z) e r a) (up r (code Z) a)
+    -- 外の答え。帯 b(Z) で決まる大きさしか使わない
+    pub ask : (Z : St) (r : Recs P) (t : Option (Cd × Bool))
+        → OK Z
+        → local P (wait (code Z) r t) ≤ cost (b Z) + (cost (b Z) + cost (b Z))
+        → Run (wait (code Z) r t) (answered P (code Z) r t (u Z))
+
+mod _ (P : Play) (L : Laws P) where
+  open P use St, Cd, same?, b, code, decode, kids, toward, root, it
+  open L use
+      OK, ok-root, decode-code, u, val, greedy, ok-kid, once, Under, under-refl, under-trans,
+      kid-under, ht, kid-deeper, most, ht-most, toward-right, it-le, top, b-top, Run, trans,
+      go-down, go-up, go-back, ask
+
+  abbrev coded : List St → Recs P
+  coded [] = []
+  coded (Y ∷ l) = (code Y, u Y) ∷ coded l
+
+  abbrev AllOK : List St → Type 0
+  AllOK [] = Unit {0}
+  AllOK (Y ∷ l) = OK Y × AllOK l
+
+  cut-ok : (β : ℕ) (l : List St) → AllOK l → AllOK (cut P β l)
+  unfolding cut
+  cut-ok β [] a = tt
+  cut-ok β (Y ∷ l) a = go (dec_le β (b Y)) (cut-ok β l a.1)
+    where
+      go : (d : Dec (β ≤ b Y)) → AllOK (cut P β l) → AllOK (skip d (cut P β l) (Y ∷ l))
+      go (yes p) c = c
+      go (no n) c = a
+
+  rec-ok : (π : List St) → AllOK π → AllOK (rec P π)
+  unfolding rec
+  rec-ok [] a = tt
+  rec-ok (Z ∷ π) a = (a.0, cut-ok (b Z) (rec P π) (rec-ok π a.1))
+
+  trim-coded : (β : ℕ) (l : List St) → AllOK l → trim P β (coded l) ≡ coded (cut P β l)
+  unfolding cut trim
+  trim-coded β [] a = refl
+  trim-coded β (Y ∷ l) a =
+      ap (λ t. drop P (dec_le β (b t)) (trim P β (coded l)) (coded (Y ∷ l))) (decode-code Y a.0)
+      ∙ go (dec_le β (b Y)) (trim-coded β l a.1)
+    where
+      go : (d : Dec (β ≤ b Y))
+          → trim P β (coded l) ≡ coded (cut P β l)
+          → drop P d (trim P β (coded l)) (coded (Y ∷ l)) ≡ coded (skip d (cut P β l) (Y ∷ l))
+      go (yes p) e = e
+      go (no n) e = refl
+
+  -- Lemma 3.21 (i):帯の小さい記録を全部足しても、次の帯 1 つ分
+  cut-size : (β : ℕ) (π : List St) → AllOK π → recs P (coded (cut P β (rec P π))) ≤ cost β
+  unfolding rec cut
+  cut-size β [] a = zero-le
+  cut-size β (Y ∷ π) a = go (dec_le β (b Y)) (cut-size β π a.1) (cut-size (b Y) π a.1)
+    where
+      go :
+          Dec (β ≤ b Y)
+          → recs P (coded (cut P β (rec P π))) ≤ cost β
+          → recs P (coded (cut P (b Y) (rec P π))) ≤ cost (b Y)
+          → recs P (coded (cut P β (rec P (Y ∷ π)))) ≤ cost β
+      go (yes p) h g =
+          subst (λ l. recs P (coded l) ≤ cost β)
+            (sym (cut-yes P (cut P (b Y) (rec P π)) p ∙ cut-cut P p (rec P π))) h
+      go (no n) h g =
+          subst (λ l. recs P (coded l) ≤ cost β) (sym (cut-no P (cut P (b Y) (rec P π)) n))
+            (le_trans (add-le-add (it-le Y a.0) g)
+              (le_trans (le_of_eq (sym (cost-suc (b Y)))) (cost-mono (lt_of_not-le n))))
+
+  rec-size : (π : List St) → AllOK π → recs P (coded (rec P π)) ≤ cost top + cost top
+  unfolding rec
+  rec-size [] a = zero-le
+  rec-size (Z ∷ π) a =
+      add-le-add (le_trans (it-le Z a.0) (cost-mono (b-top Z a.0)))
+        (le_trans (cut-size (b Z) π a.1) (cost-mono (b-top Z a.0)))
+
+  -- 根からの道
+  data Path : List St → Type 0 where
+    one : Path [ root ]
+    more : {Z Y : St} {π : List St} → Path (Y ∷ π) → Z ∈ kids Y (u Y) → Path (Z ∷ (Y ∷ π))
+
+  path-ok : {π : List St} → Path π → AllOK π
+  path-ok one = (ok-root, tt)
+  path-ok (more {Z} {Y} p k) = let a = path-ok p in (ok-kid Y Z a.0 k, a)
+
+  root-above : {Z Y : St} {π : List St} → Path (Y ∷ π) → Z ∈ kids Y (u Y) → ht root < ht Z
+  root-above {Z} one k = kid-deeper root Z k
+  root-above {Z} {Y} (more p h) k = le_trans (root-above {Z = Y} p h) (le_of_lt (kid-deeper Y Z k))
+
+  three : ℕ → ℕ
+  three x = cost x + (cost x + cost x)
+
+  -- ------------------------------------------------------------ 探す一歩
+  judge-pursue : (X T Y : St) (r : Recs P) (a : Bool)
+      → OK X
+      → OK T
+      → toward X (u X) T ≡ Y
+      → Y ≢ T
+      → next P (up ((code X, u X) ∷ r) (code T) a)
+        ≡ enter P Y ((code X, u X) ∷ r) (some (code T, a))
+  unfolding next judge
+  judge-pursue X T Y r a ox ot e n =
+      ap₂ (λ s t. judge P (code X) (u X) r (code T) a s t (same? (toward s (u X) t) t))
+        (decode-code X ox) (decode-code T ot)
+      ∙ go (same? (toward X (u X) T) T)
+    where
+      go : (d : Dec (toward X (u X) T ≡ T))
+          → judge P (code X) (u X) r (code T) a X T d
+            ≡ enter P Y ((code X, u X) ∷ r) (some (code T, a))
+      go (yes p) = absurd (n (sym e ∙ p))
+      go (no m) = ap (λ s. enter P s ((code X, u X) ∷ r) (some (code T, a))) e
+
+  judge-found : (X T : St) (r : Recs P) (a : Bool) (l : List St)
+      → OK X
+      → OK T
+      → toward X (u X) T ≡ T
+      → after same? T (kids X (u X)) ≡ l
+      → next P (up ((code X, u X) ∷ r) (code T) a)
+        ≡ verdict P (code X) (u X) r a (Bool-discrete a (u X)) l
+  unfolding next judge
+  judge-found X T r a l ox ot e q =
+      ap₂ (λ s t. judge P (code X) (u X) r (code T) a s t (same? (toward s (u X) t) t))
+        (decode-code X ox) (decode-code T ot)
+      ∙ go (same? (toward X (u X) T) T)
+    where
+      go : (d : Dec (toward X (u X) T ≡ T))
+          → judge P (code X) (u X) r (code T) a X T d
+            ≡ verdict P (code X) (u X) r a (Bool-discrete a (u X)) l
+      go (yes p) = ap (verdict P (code X) (u X) r a (Bool-discrete a (u X))) q
+      go (no m) = absurd (m e)
+
+  -- ------------------------------------------------------------ もう一度下りる(replay)
+  -- 状態 Y に、記録 rec(Y の道)を作って入り、答えを受け取る
+  enter-path : (Y : St) (π : List St) (t : Option (Cd × Bool))
+      → AllOK (Y ∷ π)
+      → aimed P t ≤ cost (b Y)
+      → Run
+          (enter P Y (coded (rec P π)) t)
+          (answered P (code Y) (coded (cut P (b Y) (rec P π))) t (u Y))
+  unfolding enter
+  enter-path Y π t a h =
+      subst
+        (λ r. Run (wait (code Y) r t) (answered P (code Y) (coded (cut P (b Y) (rec P π))) t (u Y)))
+        (sym (trim-coded (b Y) (rec P π) (rec-ok π a.1)))
+        (ask Y (coded (cut P (b Y) (rec P π))) t a.0
+          (add-le-add (it-le Y a.0) (add-le-add (cut-size (b Y) π a.1) h)))
+
+  up-fits : (r : Recs P) (T : St) (a : Bool)
+      → OK T
+      → recs P r ≤ cost top + cost top
+      → local P (up r (code T) a) ≤ three top
+  unfolding three
+  up-fits r T a o h =
+      le_trans (add-le-add h (le_trans (it-le T o) (cost-mono (b-top T o))))
+        (le_of_eq (std.Nat.add_assoc (cost top) (cost top) (cost top)))
+
+  replay : (T : St) (a : Bool)
+      → OK T
+      → {Y : St} {π : List St} → Path (Y ∷ π)
+      → Under Y T
+      → ht Y < ht T
+      → Run
+          (up (coded (cut P (b T) (rec P (Y ∷ π)))) (code T) a)
+          (up (coded (rec P (Y ∷ π))) (code T) a)
+        ⊎ (coded (cut P (b T) (rec P (Y ∷ π))) ≡ coded (rec P (Y ∷ π)))
+  unfolding rec next three cut
+  replay T a ot one w h = go (dec_le (b T) (b root))
+    where
+      go :
+          Dec (b T ≤ b root)
+          → Run
+              (up (coded (cut P (b T) (rec P [ root ]))) (code T) a)
+              (up (coded (rec P [ root ])) (code T) a)
+            ⊎ (coded (cut P (b T) (rec P [ root ])) ≡ coded (rec P [ root ]))
+      go (no n) = inr (ap coded (cut-no P (cut P (b root) []) n))
+      go (yes p) = inl (
+          subst (λ l. Run (up (coded l) (code T) a) (up (coded (rec P [ root ])) (code T) a))
+            (sym (cut-yes P (cut P (b root) []) p ∙ cut-cut P p []))
+            (trans _ _ _ (go-up [] (code T) a (up-fits [] T a ot zero-le)) (
+              enter-path root [] (some (code T, a)) (ok-root, tt)
+                (le_trans (it-le T ot) (cost-mono p)))))
+  replay T a ot (more {Z = Y} {Y = X} {π} p k) w h = go (dec_le (b T) (b Y)) (replay T a ot p wx hx)
+    where
+      wx : Under X T
+      wx = under-trans X Y T (kid-under X Y k) w
+
+      hx : ht X < ht T
+      hx = le_trans (kid-deeper X Y k) (le_of_lt h)
+
+      ok : AllOK (Y ∷ (X ∷ π))
+      ok = path-ok (more p k)
+
+      last :
+          b T ≤ b Y
+          → Run
+              (up (coded (rec P (X ∷ π))) (code T) a)
+              (up (coded (rec P (Y ∷ (X ∷ π)))) (code T) a)
+      last q =
+          trans _ _ _
+            (subst (λ l. Run (up (coded (rec P (X ∷ π))) (code T) a) l)
+              (judge-pursue X T Y (coded (cut P (b X) (rec P π))) a ok.1.0 ot
+                (toward-right X Y T k w) λ e. lt_irrefl (ht T) (subst (λ z. ht z < ht T) e h))
+              (go-up (coded (rec P (X ∷ π))) (code T) a
+                (up-fits (coded (rec P (X ∷ π))) T a ot (rec-size (X ∷ π) ok.1))))
+            (enter-path Y (X ∷ π) (some (code T, a)) ok (le_trans (it-le T ot) (cost-mono q)))
+
+      join :
+          b T ≤ b Y
+          → Run
+              (up (coded (cut P (b T) (rec P (X ∷ π)))) (code T) a)
+              (up (coded (rec P (X ∷ π))) (code T) a)
+            ⊎ (coded (cut P (b T) (rec P (X ∷ π))) ≡ coded (rec P (X ∷ π)))
+          → Run
+              (up (coded (cut P (b T) (rec P (X ∷ π)))) (code T) a)
+              (up (coded (rec P (Y ∷ (X ∷ π)))) (code T) a)
+      join q (inl r) = trans _ _ _ r (last q)
+      join q (inr e) =
+          subst (λ l. Run (up l (code T) a) (up (coded (rec P (Y ∷ (X ∷ π)))) (code T) a)) (sym e)
+            (last q)
+
+      go :
+          Dec (b T ≤ b Y)
+          → Run
+              (up (coded (cut P (b T) (rec P (X ∷ π)))) (code T) a)
+              (up (coded (rec P (X ∷ π))) (code T) a)
+            ⊎ (coded (cut P (b T) (rec P (X ∷ π))) ≡ coded (rec P (X ∷ π)))
+          → Run
+              (up (coded (cut P (b T) (rec P (Y ∷ (X ∷ π))))) (code T) a)
+              (up (coded (rec P (Y ∷ (X ∷ π)))) (code T) a)
+            ⊎ (coded (cut P (b T) (rec P (Y ∷ (X ∷ π)))) ≡ coded (rec P (Y ∷ (X ∷ π))))
+      go (no n) r = inr (ap coded (cut-no P (cut P (b Y) (rec P (X ∷ π))) n))
+      go (yes q) r = inl (
+          subst (λ l. Run (up (coded l) (code T) a) (up (coded (rec P (Y ∷ (X ∷ π)))) (code T) a))
+            (sym (cut-yes P (cut P (b Y) (rec P (X ∷ π))) q ∙ cut-cut P q (rec P (X ∷ π))))
+            (join q r))
+
+  -- ------------------------------------------------------------ 値のまとめ方
+  fold-nil : (e : Bool) → fold e val [] ≡ e
+  fold-nil true = refl
+  fold-nil false = refl
+
+  fold-go : (e : Bool) (Z : St) (l : List St) → val Z ≡ e → fold e val (Z ∷ l) ≡ fold e val l
+  fold-go true Z l h = ap (λ v. both v (every-bit val l)) h
+  fold-go false Z l h = ap (λ v. either v (some-bit val l)) h
+
+  fold-stop : (e : Bool) (Z : St) (l : List St) → val Z ≢ e → fold e val (Z ∷ l) ≡ val Z
+  fold-stop true Z l h = go (val Z) h
+    where
+      go : (v : Bool) → v ≢ true → both v (every-bit val l) ≡ v
+      go true n = absurd (n refl)
+      go false n = refl
+  fold-stop false Z l h = go (val Z) h
+    where
+      go : (v : Bool) → v ≢ false → either v (some-bit val l) ≡ v
+      go true n = refl
+      go false n = absurd (n refl)
+
+  -- ------------------------------------------------------------ 走査
+  -- 状態 Z に入って答えを受け取った姿と、Z が値 a を返す姿
+  entered : St → List St → Local P
+  entered Z π = down (code Z) (u Z) (coded (cut P (b Z) (rec P π)))
+
+  home : St → List St → Bool → Local P
+  home Z π a = back (code Z) (u Z) (coded (cut P (b Z) (rec P π))) a
+
+  two-fits : (Z : St) (π : List St)
+      → AllOK (Z ∷ π)
+      → it (code Z) + recs P (coded (cut P (b Z) (rec P π))) ≤ three top
+  unfolding three
+  two-fits Z π a =
+      le_trans
+        (add-le-add (le_trans (it-le Z a.0) (cost-mono (b-top Z a.0)))
+          (le_trans (cut-size (b Z) π a.1) (cost-mono (b-top Z a.0))))
+        (add-le-add (le_refl (cost top)) (le-add_right (cost top) (cost top)))
+
+  -- 残りの兄弟 l の最初のものに入ってから、Z が値を返すまで
+  abbrev Rest : St → List St → List St → Type 0
+  Rest Z π [] = Unit {0}
+  Rest Z π (Z'' ∷ l) =
+      Run (enter P Z'' (coded (rec P (Z ∷ π))) none) (home Z π (fold (u Z) val (Z'' ∷ l)))
+
+  -- 子 Z' が値を返してから、親 Z に戻って次の兄弟へ移るか、Z が値を返すまで
+  return : {Z : St} {π : List St} {Z' : St} (l : List St)
+      → Path (Z ∷ π)
+      → Tail (Z' ∷ l) (kids Z (u Z))
+      → Rest Z π l
+      → Run (home Z' (Z ∷ π) (val Z')) (home Z π (fold (u Z) val (Z' ∷ l)))
+  unfolding home rec next three verdict sibling
+  return {Z} {π} {Z'} l p t f =
+      trans _ _ _
+        (go-back Z' (u Z') (coded (cut P (b Z') (rec P (Z ∷ π)))) (val Z') ok.0 (root-above p k)
+          (two-fits Z' (Z ∷ π) ok))
+        (reach (replay Z' (val Z') ok.0 p (kid-under Z Z' k) (kid-deeper Z Z' k)))
+    where
+      k : Z' ∈ kids Z (u Z)
+      k = tail-in t
+
+      ok : AllOK (Z' ∷ (Z ∷ π))
+      ok = path-ok (more p k)
+
+      r : Recs P
+      r = coded (cut P (b Z) (rec P π))
+
+      after-verdict : (d : Dec (val Z' ≡ u Z)) (m : List St)
+          → m ≡ l
+          → Run
+              (up (coded (rec P (Z ∷ π))) (code Z') (val Z'))
+              (verdict P (code Z) (u Z) r (val Z') d m)
+          → Run (up (coded (rec P (Z ∷ π))) (code Z') (val Z')) (home Z π (fold (u Z) val (Z' ∷ l)))
+      after-verdict (no n) m e s =
+          subst (λ v. Run (up (coded (rec P (Z ∷ π))) (code Z') (val Z')) (back (code Z) (u Z) r v))
+            (sym (fold-stop (u Z) Z' l n)) s
+      after-verdict (yes q) [] e s =
+          subst (λ v. Run (up (coded (rec P (Z ∷ π))) (code Z') (val Z')) (back (code Z) (u Z) r v))
+            (q
+              ∙ sym (
+                  ap (λ l. fold (u Z) val (Z' ∷ l)) (sym e)
+                  ∙ (fold-go (u Z) Z' [] q ∙ fold-nil (u Z))))
+            s
+      after-verdict (yes q) (Z'' ∷ l') e s = trans _ _ _ s (
+          subst (λ v. Run (enter P Z'' (coded (rec P (Z ∷ π))) none) (back (code Z) (u Z) r v))
+            (sym (fold-go (u Z) Z' l q ∙ ap (fold (u Z) val) (sym e))) (subst (Rest Z π) (sym e) f))
+
+      here-up :
+          Run (up (coded (rec P (Z ∷ π))) (code Z') (val Z')) (home Z π (fold (u Z) val (Z' ∷ l)))
+      here-up = after-verdict (Bool-discrete (val Z') (u Z)) l refl (
+          subst (λ n. Run (up (coded (rec P (Z ∷ π))) (code Z') (val Z')) n)
+            (judge-found Z Z' r (val Z') l ok.1.0 ok.0 (toward-right Z Z' Z' k (under-refl Z'))
+              (after-tail same? (kids Z (u Z)) (once Z) t))
+            (go-up (coded (rec P (Z ∷ π))) (code Z') (val Z')
+              (up-fits (coded (rec P (Z ∷ π))) Z' (val Z') ok.0 (rec-size (Z ∷ π) ok.1))))
+
+      reach :
+          Run
+              (up (coded (cut P (b Z') (rec P (Z ∷ π)))) (code Z') (val Z'))
+              (up (coded (rec P (Z ∷ π))) (code Z') (val Z'))
+            ⊎ (coded (cut P (b Z') (rec P (Z ∷ π))) ≡ coded (rec P (Z ∷ π)))
+          → Run
+              (up (coded (cut P (b Z') (rec P (Z ∷ π)))) (code Z') (val Z'))
+              (home Z π (fold (u Z) val (Z' ∷ l)))
+      reach (inl s) = trans _ _ _ s here-up
+      reach (inr e) =
+          subst (λ c. Run (up c (code Z') (val Z')) (home Z π (fold (u Z) val (Z' ∷ l)))) (sym e)
+            here-up
+
+  -- 子を順に調べる
+  loop : {Z : St} {π : List St}
+      → Path (Z ∷ π)
+      → ((Z' : St) → Z' ∈ kids Z (u Z) → Run (entered Z' (Z ∷ π)) (home Z' (Z ∷ π) (val Z')))
+      → (Z' : St) (l : List St) → Tail (Z' ∷ l) (kids Z (u Z))
+      → Run (enter P Z' (coded (rec P (Z ∷ π))) none) (home Z π (fold (u Z) val (Z' ∷ l)))
+  unfolding entered
+  loop {Z} {π} p f Z' [] t =
+      trans _ _ _ (enter-path Z' (Z ∷ π) none (path-ok (more p (tail-in t))) zero-le)
+        (trans _ _ _ (f Z' (tail-in t)) (return [] p t tt))
+  loop {Z} {π} p f Z' (Z'' ∷ l) t =
+      trans _ _ _ (enter-path Z' (Z ∷ π) none (path-ok (more p (tail-in t))) zero-le)
+        (trans _ _ _ (f Z' (tail-in t)) (return (Z'' ∷ l) p t (loop p f Z'' l (tail-next t))))
+
+  -- 状態 Z に入ってから、Z が値 val Z を返すまで
+  step-in : (Z : St) (π : List St)
+      → Path (Z ∷ π)
+      → ((Z' : St) → Z' ∈ kids Z (u Z) → Run (entered Z' (Z ∷ π)) (home Z' (Z ∷ π) (val Z')))
+      → Run (entered Z π) (home Z π (val Z))
+  unfolding entered home next three rec first-kid
+  step-in Z π p f = pick (kids Z (u Z)) refl
+    where
+      ok : AllOK (Z ∷ π)
+      ok = path-ok p
+
+      r : Recs P
+      r = coded (cut P (b Z) (rec P π))
+
+      shown : (m : List St)
+          → kids Z (u Z) ≡ m
+          → first-kid P (code Z) (u Z) r (kids (decode (code Z)) (u Z))
+            ≡ first-kid P (code Z) (u Z) r m
+      shown m e =
+          ap (first-kid P (code Z) (u Z) r) (ap (λ Y. kids Y (u Z)) (decode-code Z ok.0) ∙ e)
+
+      value : (m : List St) → kids Z (u Z) ≡ m → fold (u Z) val m ≡ val Z
+      value m e = sym (greedy Z ok.0 ∙ ap (fold (u Z) val) e)
+
+      first : (m : List St)
+          → kids Z (u Z) ≡ m
+          → Run (down (code Z) (u Z) r) (first-kid P (code Z) (u Z) r m)
+      first m e =
+          subst (Run (down (code Z) (u Z) r)) (shown m e)
+            (go-down (code Z) (u Z) r (two-fits Z π ok))
+
+      pick : (m : List St)
+          → kids Z (u Z) ≡ m
+          → Run (down (code Z) (u Z) r) (back (code Z) (u Z) r (val Z))
+      pick [] e =
+          subst (λ v. Run (down (code Z) (u Z) r) (back (code Z) (u Z) r v))
+            (sym (fold-nil (u Z)) ∙ value [] e) (first [] e)
+      pick (Z' ∷ l) e = trans _ _ _ (first (Z' ∷ l) e) (
+          subst (λ v. Run (enter P Z' (coded (rec P (Z ∷ π))) none) (back (code Z) (u Z) r v))
+            (value (Z' ∷ l) e) (loop p f Z' l (subst (Tail (Z' ∷ l)) (sym e) here)))
+
+  explore : (h : ℕ) (Z : St) (π : List St)
+      → Path (Z ∷ π)
+      → most < ht Z + h
+      → Run (entered Z π) (home Z π (val Z))
+  explore zero Z π p q = absurd (lt_irrefl most (le_trans q (ht-most Z)))
+  explore (suc h) Z π p q = step-in Z π p λ Z' k. explore h Z' (Z ∷ π) (more p k) (
+      le_trans q
+        (le_trans (le_of_eq (sym (suc-add (ht Z) h))) (add-le-add (kid-deeper Z Z' k) (le_refl h))))
+
+  -- 根に入ってから、根が値を返すまで
+  pub traverse : Run (enter P root [] none) (back (code root) (u root) [] (val root))
+  unfolding entered home rec cut
+  traverse =
+      trans _ _ _ (enter-path root [] none (ok-root, tt) zero-le)
+        (explore (suc most) root [] one (le-add_left (suc most) (ht root)))

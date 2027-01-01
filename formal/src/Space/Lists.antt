@@ -1,0 +1,185 @@
+-- 列の道具:判定をビットにする、条件で選ぶ、ある・すべて。
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], map, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use refl, subst, sym, ◌≡◌
+from wormlab.Rc.Finite use ◌∈◌
+from wormlab.Space.Tree use Once
+
+abbrev pub bit : {P : Type 0} → Dec P → Bool
+bit (yes p) = true
+bit (no n) = false
+
+pub bit-yes : {P : Type 0} (d : Dec P) → P → bit d ≡ true
+bit-yes (yes p) q = refl
+bit-yes (no n) q = absurd (n q)
+
+pub bit-no : {P : Type 0} (d : Dec P) → ¬ P → bit d ≡ false
+bit-no (yes p) n = absurd (n p)
+bit-no (no n) m = refl
+
+pub bit-true : {P : Type 0} (d : Dec P) → bit d ≡ true → P
+bit-true (yes p) e = p
+bit-true (no n) e = absurd (false≢true e)
+
+-- ビットは、true である条件だけで決まる
+pub bit-by : {P : Type 0} (d : Dec P) (b : Bool) → (P → b ≡ true) → (b ≡ true → P) → bit d ≡ b
+bit-by (yes p) b f g = sym (f p)
+bit-by (no n) true f g = absurd (n (g refl))
+bit-by (no n) false f g = refl
+
+-- ------------------------------------------------------------ 選ぶ
+abbrev if-in : {X P : Type 0} → Dec P → X → List X → List X
+if-in (yes p) x l = x ∷ l
+if-in (no n) x l = l
+
+abbrev pub keep : {X : Type 0} {P : X → Type 0} → ((x : X) → Dec (P x)) → List X → List X
+keep d [] = []
+keep d (x ∷ l) = if-in (d x) x (keep d l)
+
+pub in-keep : {X : Type 0} {P : X → Type 0} (d : (x : X) → Dec (P x)) (l : List X) (x : X)
+    → x ∈ l
+    → P x
+    → x ∈ keep d l
+in-keep d [] x h p = absurd h
+in-keep {X} {P} d (y ∷ l) x h p = go (d y) h λ q. in-keep d l x q p
+  where
+    go : (e : Dec (P y)) → x ∈ (y ∷ l) → (x ∈ l → x ∈ keep d l) → x ∈ if-in e y (keep d l)
+    go (yes q) (inl r) f = inl r
+    go (yes q) (inr r) f = inr (f r)
+    go (no n) (inl r) f = absurd (n (subst P r p))
+    go (no n) (inr r) f = f r
+
+pub keep-in : {X : Type 0} {P : X → Type 0} (d : (x : X) → Dec (P x)) (l : List X) (x : X)
+    → x ∈ keep d l
+    → x ∈ l × P x
+keep-in d [] x h = absurd h
+keep-in {X} {P} d (y ∷ l) x h = go (d y) h λ q. keep-in d l x q
+  where
+    go : (e : Dec (P y))
+        → x ∈ if-in e y (keep d l)
+        → (x ∈ keep d l → x ∈ l × P x)
+        → x ∈ (y ∷ l) × P x
+    go (yes q) (inl r) f = (inl r, subst P (sym r) q)
+    go (yes q) (inr r) f = let s = f r in (inr s.0, s.1)
+    go (no n) r f = let s = f r in (inr s.0, s.1)
+
+pub keep-once :
+    {X : Type 0} {P : X → Type 0} (d : (x : X) → Dec (P x)) (l : List X) → Once l → Once (keep d l)
+keep-once d [] o = tt
+keep-once {X} {P} d (y ∷ l) o = go (d y) (keep-once d l o.1)
+  where
+    go : (e : Dec (P y)) → Once (keep d l) → Once (if-in e y (keep d l))
+    go (yes q) r = (λ h. o.0 (keep-in d l y h).0, r)
+    go (no n) r = r
+
+-- ------------------------------------------------------------ ある・すべて
+abbrev pub both : Bool → Bool → Bool
+both true b = b
+both false b = false
+
+abbrev pub either : Bool → Bool → Bool
+either true b = true
+either false b = b
+
+abbrev pub every-bit : {X : Type 0} → (X → Bool) → List X → Bool
+every-bit f [] = true
+every-bit f (x ∷ l) = both (f x) (every-bit f l)
+
+abbrev pub some-bit : {X : Type 0} → (X → Bool) → List X → Bool
+some-bit f [] = false
+some-bit f (x ∷ l) = either (f x) (some-bit f l)
+
+pub both-in : (a b : Bool) → a ≡ true → b ≡ true → both a b ≡ true
+both-in true b p q = q
+both-in false b p q = p
+
+pub both-out : (a b : Bool) → both a b ≡ true → (a ≡ true) × (b ≡ true)
+both-out true b p = (refl, p)
+both-out false b p = absurd (false≢true p)
+
+pub either-out : (a b : Bool) → either a b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either-out true b p = inl refl
+either-out false b p = inr p
+
+pub either-left : (a b : Bool) → a ≡ true → either a b ≡ true
+either-left true b p = refl
+either-left false b p = absurd (false≢true p)
+
+pub either-right : (a b : Bool) → b ≡ true → either a b ≡ true
+either-right true b p = refl
+either-right false b p = p
+
+pub every-in :
+    {X : Type 0} (f : X → Bool) (l : List X) → ((x : X) → x ∈ l → f x ≡ true) → every-bit f l ≡ true
+every-in f [] h = refl
+every-in f (x ∷ l) h =
+    both-in (f x) (every-bit f l) (h x (inl refl)) (every-in f l λ y q. h y (inr q))
+
+pub every-out :
+    {X : Type 0} (f : X → Bool) (l : List X) → every-bit f l ≡ true → (x : X) → x ∈ l → f x ≡ true
+every-out f [] e x h = absurd h
+every-out f (y ∷ l) e x (inl p) =
+    subst (λ z. f z ≡ true) (sym p) (both-out (f y) (every-bit f l) e).0
+every-out f (y ∷ l) e x (inr h) = every-out f l (both-out (f y) (every-bit f l) e).1 x h
+
+pub some-in :
+    {X : Type 0} (f : X → Bool) (l : List X) (x : X) → x ∈ l → f x ≡ true → some-bit f l ≡ true
+some-in f [] x h e = absurd h
+some-in f (y ∷ l) x (inl p) e = either-left (f y) (some-bit f l) (subst (λ z. f z ≡ true) p e)
+some-in f (y ∷ l) x (inr h) e = either-right (f y) (some-bit f l) (some-in f l x h e)
+
+pub some-out :
+    {X : Type 0} (f : X → Bool) (l : List X) → some-bit f l ≡ true → (x : X) × x ∈ l × (f x ≡ true)
+some-out f [] e = absurd (false≢true e)
+some-out f (y ∷ l) e = elim (either-out (f y) (some-bit f l) e) [
+  | inl p ↦ (y, inl refl, p)
+  | inr p ↦ let s = some-out f l p in (s.0, inr s.1, s.2)
+]
+
+pub bool-ext : {a b : Bool} → (a ≡ true → b ≡ true) → (b ≡ true → a ≡ true) → a ≡ b
+bool-ext {a = true} {b} f g = sym (f refl)
+bool-ext {a = false} {b = true} f g = g refl
+bool-ext {a = false} {b = false} f g = refl
+
+-- ------------------------------------------------------------ 写した列
+pub in-map-out :
+    {X Y : Type 0} (f : X → Y) (l : List X) (y : Y) → y ∈ map f l → (x : X) × x ∈ l × (y ≡ f x)
+in-map-out f [] y h = absurd h
+in-map-out f (x ∷ l) y (inl p) = (x, inl refl, p)
+in-map-out f (x ∷ l) y (inr h) = let s = in-map-out f l y h in (s.0, inr s.1, s.2)
+
+pub once-map : {X Y : Type 0} (f : X → Y)
+    → ((a b : X) → f a ≡ f b → a ≡ b)
+    → (l : List X) → Once l
+    → Once (map f l)
+once-map f g [] o = tt
+once-map {X} f g (x ∷ l) o =
+    (λ h. let s = in-map-out f l (f x) h in o.0 (subst (λ (z : X). z ∈ l) (sym (g x s.0 s.2)) s.1),
+      once-map f g l o.1)
+
+-- 条件をみたす最初の元(なければ z)
+abbrev pick : {X P : Type 0} → Dec P → X → X → X
+pick (yes p) x r = x
+pick (no n) x r = r
+
+abbrev pub find : {X : Type 0} {P : X → Type 0} → ((x : X) → Dec (P x)) → X → List X → X
+find d z [] = z
+find d z (x ∷ l) = pick (d x) x (find d z l)
+
+pub find-only : {X : Type 0} {P : X → Type 0} (d : (x : X) → Dec (P x)) (z : X) (l : List X) (x : X)
+    → x ∈ l
+    → P x
+    → ((y : X) → y ∈ l → P y → y ≡ x)
+    → find d z l ≡ x
+find-only d z [] x h p u = absurd h
+find-only {X} {P} d z (y ∷ l) x h p u = go (d y) h λ q. find-only d z l x q p λ w r. u w (inr r)
+  where
+    go : (e : Dec (P y)) → x ∈ (y ∷ l) → (x ∈ l → find d z l ≡ x) → pick e y (find d z l) ≡ x
+    go (yes q) h f = u y (inl refl) q
+    go (no n) (inl r) f = absurd (n (subst P r p))
+    go (no n) (inr r) f = f r
+
+pub not-true : {b : Bool} → b ≢ true → b ≡ false
+not-true {b = true} n = absurd (n refl)
+not-true {b = false} n = refl

@@ -1,0 +1,87 @@
+-- ⌊log₂ n⌋ と 2 の冪の大小。
+from std.Nat use
+    add-le-add, dec_le, le_of_suc-le-suc, le_refl, le_step, le_trans, lt_irrefl, lt_of_not-le,
+    one-le-pow, suc, suc-le-suc, two-pow-succ, zero, zero-le, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from std.Path use subst, sym
+
+pub pow-mono : {a b : ℕ} → a ≤ b → 2 ^ a ≤ 2 ^ b
+pow-mono {b = b} zero-le = one-le-pow b 2 (suc-le-suc zero-le)
+pow-mono (suc-le-suc {n = a} {m = b} p) =
+    std.Path.subst₂ (λ s t. s ≤ t) (sym (two-pow-succ a)) (sym (two-pow-succ b))
+      (add-le-add (pow-mono p) (pow-mono p))
+
+pub pow-pos : (a : ℕ) → 1 ≤ 2 ^ a
+pow-pos a = one-le-pow a 2 (suc-le-suc zero-le)
+
+pub pow-cancel : {a b : ℕ} → 2 ^ a < 2 ^ b → a < b
+pow-cancel {a} {b} h = lt_of_not-le λ q. lt_irrefl (2 ^ a) (le_trans h (pow-mono q))
+
+pub pow-above : (n : ℕ) → n < 2 ^ n
+pow-above zero = le_refl 1
+pow-above (suc n) =
+    subst (λ t. suc (suc n) ≤ t) (sym (two-pow-succ n)) (add-le-add (pow-above n) (pow-pos n))
+
+-- e から始めて、2^(e+1) ≤ n の間 e を増やす
+climb : {P : Type 0} → ℕ → Dec P → ℕ → ℕ
+climb e (yes p) r = r
+climb e (no m) r = e
+
+climb-from : ℕ → ℕ → ℕ → ℕ
+climb-from zero e n = e
+climb-from (suc h) e n = climb e (dec_le (2 ^ suc e) n) (climb-from h (suc e) n)
+
+pub lg : ℕ → ℕ
+lg n = climb-from n zero n
+
+climb-low : (h e n : ℕ) → 2 ^ e ≤ n → 2 ^ climb-from h e n ≤ n
+unfolding climb climb-from
+climb-low zero e n p = p
+climb-low (suc h) e n p = go (dec_le (2 ^ suc e) n) λ q. climb-low h (suc e) n q
+  where
+    go : (d : Dec (2 ^ suc e ≤ n))
+        → (2 ^ suc e ≤ n → 2 ^ climb-from h (suc e) n ≤ n)
+        → 2 ^ climb e d (climb-from h (suc e) n) ≤ n
+    go (yes q) f = f q
+    go (no m) f = p
+
+climb-high : (h e n : ℕ) → n < 2 ^ suc (e + h) → n < 2 ^ suc (climb-from h e n)
+unfolding climb climb-from
+climb-high zero e n p = p
+climb-high (suc h) e n p =
+    go (dec_le (2 ^ suc e) n)
+      (climb-high h (suc e) n (subst (λ t. n < 2 ^ suc t) (sym (std.Nat.suc-add e h)) p))
+  where
+    go : (d : Dec (2 ^ suc e ≤ n))
+        → n < 2 ^ suc (climb-from h (suc e) n)
+        → n < 2 ^ suc (climb e d (climb-from h (suc e) n))
+    go (yes q) f = f
+    go (no m) f = lt_of_not-le m
+
+pub lg-low : {n : ℕ} → 1 ≤ n → 2 ^ lg n ≤ n
+unfolding lg
+lg-low {n} p = climb-low n zero n p
+
+pub lg-high : (n : ℕ) → n < 2 ^ suc (lg n)
+unfolding lg
+lg-high n =
+    climb-high n zero n
+      (le_trans (pow-above n) (pow-mono (le_step (std.Nat.le_of_eq (sym (std.Nat.zero-add n))))))
+
+-- 2^a ≤ n なら a ≤ lg n
+pub lg-least : {a n : ℕ} → 2 ^ a ≤ n → a ≤ lg n
+lg-least {a} {n} p = le_of_suc-le-suc (pow-cancel (le_trans (suc-le-suc p) (lg-high n)))
+
+pub lg-mono : {m n : ℕ} → 1 ≤ m → m ≤ n → lg m ≤ lg n
+lg-mono p q = lg-least (le_trans (lg-low p) q)
+
+pub lg-double : {w n : ℕ} → 1 ≤ w → w + w ≤ n → suc (lg w) ≤ lg n
+lg-double {w} {n} p q =
+    lg-least (
+      subst (λ t. t ≤ n) (sym (two-pow-succ (lg w)))
+        (le_trans (add-le-add (lg-low p) (lg-low p)) q))
+
+-- r < 2^k(k ≥ 1)なら、r の桁数 1 + lg r は k 以下
+pub lg-digits : {r k : ℕ} → 1 ≤ k → r < 2 ^ k → suc (lg r) ≤ k
+unfolding lg climb-from
+lg-digits {r = zero} p q = p
+lg-digits {r = suc r} p q = pow-cancel (le_trans (suc-le-suc (lg-low (suc-le-suc zero-le))) q)

@@ -1,0 +1,230 @@
+-- 論文「判定の計算量」の Thm 3.9 の、機械化した部分の最終形。
+--   φ ⊢ ψ(様相は任意の線形順序、変数・∧ に制限なし)を、スタックを明示した機械 Space.Machine が正しく判定する。
+--   途中のどの姿でも、スタックと走査の記録に現れる記号の数は 52⌊log₂(|φ||ψ|)⌋ + 26 以下。
+-- 機械はこのほかに、段の番号を 2 つ(levels 以下)と、木 T[φ]・T[ψ] の点を 1 つずつ持つ。
+-- 機械の一歩(類の大きさを数える、順位から組を求める、など)が対数領域で計算できることは、ここでは扱わない。
+from std.Bool use Bool, true
+from std.List use List, [], length, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Nat use
+    add-le-add, add-lt-add_of_le_of_lt, add-lt-add_of_lt_of_le, le_of_eq, le_of_suc-le, le_refl,
+    le_trans, lt_irrefl, suc, suc-add, suc-le-suc, zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from std.Option use none, some
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from wormlab.Lin use times-both, times-right
+from wormlab.Order use IsLinear, nat-linear
+from wormlab.Rc.Complete use lt?
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Finite use in-left, in-right, ◌∈◌
+from wormlab.Rc.Size use size
+from wormlab.Rc.Syntax use Spf, atom, rename, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Rc.Transport use Occurs, here, left, right, transport, under
+from wormlab.Space.Correct use after, machine-right, reach-steps, root-state, start
+from wormlab.Space.Input use Pt, derivable, lab-at, label, length-append, points-size, tree
+from wormlab.Space.Log use lg, lg-mono
+from wormlab.Space.Machine use Level, Mach, halt, mem, step, step-level
+from wormlab.Space.Sort use count, count-all, one-if
+from wormlab.Space.Tree use Tree
+from wormlab.Space.Value use V, V-in, V-out
+
+-- 式に現れる様相の列
+abbrev pub mods : {Λ : Type 0} → Spf Λ → List Λ
+mods ⊤ = []
+mods (atom p) = []
+mods (a ⋏ b) = mods a ++ mods b
+mods (⟨ k ⟩ a) = k ∷ mods a
+
+occurs-mods : {Λ : Type 0} {k : Λ} (a : Spf Λ) → Occurs k a → k ∈ mods a
+occurs-mods _ here = inl refl
+occurs-mods _ (under {a} o) = inr (occurs-mods a o)
+occurs-mods {k} _ (left {a} {b} o) = in-left k (mods a) (mods b) (occurs-mods a o)
+occurs-mods {k} _ (right {a} {b} o) = in-right k (mods a) (mods b) (occurs-mods b o)
+
+mods-size : {Λ : Type 0} (a : Spf Λ) → suc (length (mods a)) ≤ size a
+mods-size ⊤ = le_refl 1
+mods-size (atom p) = le_refl 1
+mods-size (a ⋏ b) =
+    subst (λ k. suc k ≤ size (a ⋏ b)) (sym (length-append (mods a) (mods b)))
+      (suc-le-suc (add-le-add (le_of_suc-le (mods-size a)) (le_of_suc-le (mods-size b))))
+mods-size (⟨ k ⟩ a) = suc-le-suc (mods-size a)
+
+-- 様相が自然数で、どれも m より小さいとき
+mod _ (φ ψ : Spf ℕ) (m : ℕ) (lφ : (x : Pt φ) → label φ x < m)
+    (lψ : (x : Pt ψ) → label ψ x < m) where
+  below :
+      (χ : Spf ℕ) → ((x : Pt χ) → label χ x < m) → (x : (tree χ).Node) → x ≢ none → lab-at χ x < m
+  below χ l none n = absurd (n refl)
+  below χ l (some x) n = l x
+
+  pub decide-nat :
+      (a : Bool) × ((k : ℕ) × (after (tree φ) (tree ψ) k (start (tree φ) (tree ψ) m) ≡ halt a))
+      × ((j : ℕ)
+          → mem (tree φ) (tree ψ) (after (tree φ) (tree ψ) j (start (tree φ) (tree ψ) m))
+            ≤ 52 * lg (size φ * size ψ) + 26)
+      × ((a ≡ true) ↔ Der ◌<◌ φ ψ)
+  decide-nat = (V (tree φ) (tree ψ) 0 (root-state (tree φ) (tree ψ)), r.0,
+      λ j. le_trans (r.1 j) grow, (to, from'))
+    where
+      r :
+          ((k : ℕ) × (after (tree φ) (tree ψ) k (start (tree φ) (tree ψ) m)
+              ≡ halt (V (tree φ) (tree ψ) 0 (root-state (tree φ) (tree ψ)))))
+          × ((j : ℕ)
+              → mem (tree φ) (tree ψ) (after (tree φ) (tree ψ) j (start (tree φ) (tree ψ) m))
+                ≤ 52 * lg (length (tree φ).all * length (tree ψ).all) + 26)
+      r =
+          reach-steps (tree φ) (tree ψ)
+            (machine-right (tree φ) (tree ψ) m (below φ lφ) (below ψ lψ))
+
+      grow :
+          52 * lg (length (tree φ).all * length (tree ψ).all) + 26 ≤ 52 * lg (size φ * size ψ) + 26
+      grow =
+          add-le-add
+            (times-right 52 (
+              lg-mono (times-both {a = 1} {c = 1} (suc-le-suc zero-le) (suc-le-suc zero-le))
+                (times-both (points-size φ) (points-size ψ))))
+            (le_refl 26)
+
+      to : V (tree φ) (tree ψ) 0 (root-state (tree φ) (tree ψ)) ≡ true → Der ◌<◌ φ ψ
+      to e =
+          let s = V-out (tree φ) (tree ψ) 0 (root-state (tree φ) (tree ψ)) e in
+          (derivable φ ψ).1 (subst (λ x. wormlab.Space.Hom.Sat (tree φ) (tree ψ) 0 none x) s.1 s.2)
+
+      from' : Der ◌<◌ φ ψ → V (tree φ) (tree ψ) 0 (root-state (tree φ) (tree ψ)) ≡ true
+      from' d =
+          V-in (tree φ) (tree ψ) 0 (root-state (tree φ) (tree ψ)) (none, refl, (derivable φ ψ).0 d)
+
+-- ------------------------------------------------------------ 任意の線形順序
+rename-size : {Λ Λ' : Type 0} (g : Λ → Λ') (a : Spf Λ) → size (rename g a) ≡ size a
+rename-size g ⊤ = refl
+rename-size g (atom p) = refl
+rename-size g (a ⋏ b) = ap₂ (λ s t. suc (s + t)) (rename-size g a) (rename-size g b)
+rename-size g (⟨ k ⟩ a) = ap suc (rename-size g a)
+
+rename-id : {Λ : Type 0} (a : Spf Λ) → rename (λ k. k) a ≡ a
+rename-id ⊤ = refl
+rename-id (atom p) = refl
+rename-id (a ⋏ b) = ap₂ (λ s t. s ⋏ t) (rename-id a) (rename-id b)
+rename-id (⟨ k ⟩ a) = ap (λ s. ⟨ k ⟩ s) (rename-id a)
+
+label-renamed : {Λ : Type 0} (g : Λ → ℕ) (m : ℕ)
+    → ((k : Λ) → g k < m)
+    → (a : Spf Λ) (x : Pt (rename g a)) → label (rename g a) x < m
+label-renamed g m h ⊤ x = absurd x
+label-renamed g m h (atom p) x = absurd x
+label-renamed g m h (a ⋏ b) (inl x) = label-renamed g m h a x
+label-renamed g m h (a ⋏ b) (inr x) = label-renamed g m h b x
+label-renamed g m h (⟨ k ⟩ a) none = h k
+label-renamed g m h (⟨ k ⟩ a) (some x) = label-renamed g m h a x
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  -- k の番号:列 l の中の、k より小さいものの個数
+  abbrev pub number : List Λ → Λ → ℕ
+  number l k = count (λ x. lt? L x k) l
+
+  number-le : (l : List Λ) (j k : Λ) → lt j k → number l j ≤ number l k
+  number-le [] j k h = zero-le
+  number-le (x ∷ l) j k h = add-le-add (one (lt? L x j) (lt? L x k)) (number-le l j k h)
+    where
+      one : (d : Dec (lt x j)) (e : Dec (lt x k)) → one-if d ≤ one-if e
+      one (yes p) (yes q) = le_refl 1
+      one (yes p) (no n) = absurd (n (L.trans x j k p h))
+      one (no n) e = zero-le
+
+  number-lt : (l : List Λ) (j k : Λ) → j ∈ l → lt j k → number l j < number l k
+  number-lt [] j k i h = absurd i
+  number-lt (x ∷ l) j k (inl e) h =
+      add-lt-add_of_lt_of_le (one (lt? L x j) (lt? L x k)) (number-le l j k h)
+    where
+      one : (d : Dec (lt x j)) (e' : Dec (lt x k)) → one-if d < one-if e'
+      one (yes p) e' = absurd (L.irrefl j (subst (λ y. lt y j) (sym e) p))
+      one (no n) (yes q) = le_refl 1
+      one (no n) (no m) = absurd (m (subst (λ y. lt y k) e h))
+  number-lt (x ∷ l) j k (inr i) h =
+      add-lt-add_of_le_of_lt (one (lt? L x j) (lt? L x k)) (number-lt l j k i h)
+    where
+      one : (d : Dec (lt x j)) (e' : Dec (lt x k)) → one-if d ≤ one-if e'
+      one (yes p) (yes q) = le_refl 1
+      one (yes p) (no n) = absurd (n (L.trans x j k p h))
+      one (no n) e' = zero-le
+
+  number-back : (l : List Λ) (j k : Λ) → number l j < number l k → lt j k
+  number-back l j k h = elim (L.tri j k) [
+    | inl p ↦ p
+    | inr (inl p) ↦ absurd (lt_irrefl (number l k) (subst (λ y. number l y < number l k) p h))
+    | inr (inr p) ↦ absurd (lt_irrefl (number l j) (le_trans h (number-le l k j p)))
+  ]
+
+  mod _ (φ ψ : Spf Λ) where
+    -- φ, ψ の様相を番号に直す
+    abbrev pub num : Λ → ℕ
+    num = number (mods φ ++ mods ψ)
+
+    abbrev pub levels : ℕ
+    levels = suc (length (mods φ ++ mods ψ))
+
+    -- 段の数は |φ| + |ψ| 以下
+    pub levels-size : levels ≤ size φ + size ψ
+    levels-size =
+        le_trans
+          (le_of_eq (
+            ap suc (length-append (mods φ) (mods ψ))
+            ∙ sym (suc-add (length (mods φ)) (length (mods ψ)))))
+          (add-le-add (mods-size φ) (le_of_suc-le (mods-size ψ)))
+
+    agree : (x y : Λ) → Occurs x φ ⊎ Occurs x ψ → Occurs y φ ⊎ Occurs y ψ → lt x y ↔ (num x < num y)
+    agree x y o o' =
+        (number-lt (mods φ ++ mods ψ) x y (listed o), number-back (mods φ ++ mods ψ) x y)
+      where
+        listed : Occurs x φ ⊎ Occurs x ψ → x ∈ (mods φ ++ mods ψ)
+        listed (inl o) = in-left x (mods φ) (mods ψ) (occurs-mods φ o)
+        listed (inr o) = in-right x (mods φ) (mods ψ) (occurs-mods ψ o)
+
+    numbered : Der lt φ ψ ↔ Der ◌<◌ (rename num φ) (rename num ψ)
+    numbered =
+        (λ d.
+            transport L nat-linear (λ k. k) num φ ψ agree
+              (subst₂ (Der lt) (sym (rename-id φ)) (sym (rename-id ψ)) d),
+          λ d. subst₂ (Der lt) (rename-id φ) (rename-id ψ) (
+            transport nat-linear L num (λ k. k) φ ψ
+              (λ x y o o'. ((agree x y o o').1, (agree x y o o').0)) d))
+
+    abbrev pub left-tree : Tree
+    left-tree = tree (rename num φ)
+
+    abbrev pub right-tree : Tree
+    right-tree = tree (rename num ψ)
+
+    -- 始めの姿と、j 歩進めた姿
+    abbrev pub begin : Mach left-tree right-tree
+    begin = start left-tree right-tree levels
+
+    abbrev pub run : ℕ → Mach left-tree right-tree
+    run j = after left-tree right-tree j begin
+
+    -- どの姿でも、二つの段の番号の和は levels のまま
+    pub level-run : (j : ℕ) → Level left-tree right-tree levels (run j)
+    level-run j = go j begin refl
+      where
+        go : (j : ℕ) (s : Mach left-tree right-tree)
+            → Level left-tree right-tree levels s
+            → Level left-tree right-tree levels (after left-tree right-tree j s)
+        go zero s e = e
+        go (suc j) s e =
+            go j (step left-tree right-tree s) (step-level left-tree right-tree levels s e)
+
+    -- Thm 3.9:機械は止まって φ ⊢ ψ を正しく判定し、途中の大きさは 52⌊log₂(|φ||ψ|)⌋ + 26 以下
+    pub logspace :
+        (a : Bool) × ((k : ℕ) × (run k ≡ halt a))
+        × ((j : ℕ) → mem left-tree right-tree (run j) ≤ 52 * lg (size φ * size ψ) + 26)
+        × ((a ≡ true) ↔ Der lt φ ψ)
+    logspace =
+        let small : (k : Λ) → num k < levels =
+          λ k. suc-le-suc (count-all (λ x. lt? L x k) (mods φ ++ mods ψ)) in
+        let r =
+          decide-nat (rename num φ) (rename num ψ) levels (label-renamed num levels small φ)
+            (label-renamed num levels small ψ) in
+        (r.0, r.1,
+          λ j.
+            subst₂ (λ s t. mem left-tree right-tree (run j) ≤ 52 * lg (s * t) + 26)
+              (rename-size num φ) (rename-size num ψ) (r.2 j),
+          (λ e. numbered.1 (r.3.0 e), λ d. r.3.1 (numbered.0 d)))

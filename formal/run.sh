@@ -38,6 +38,7 @@ for t in Rc.Kripke.sound Rc.Check.sound Rc.Model.unprovable Rc.Complete.decide R
   Ord.Final.notation-linear Ord.Final.notation-wf Ord.Final.worm-lt Ord.Final.worm-eq Ord.Final.bracket-lt Ord.Final.bracket-eq \
   Ord.Final.bracket-nf Ord.Final.bracket-onto Ord.Final.bracket-rc Ord.Final.bracket-wf Ord.Laws.hyp-add Ord.Laws.hyp-mono Ord.Laws.add-assoc \
   Battle.Final.fundamental-below Battle.Final.fundamental-increasing Battle.Final.fundamental-cofinal Battle.Final.standard-battle-ends Battle.Final.hardy Battle.Final.hardy-sum Battle.Final.fast-growing Battle.Final.battle-step-wc Battle.Final.battle-step-rc Battle.Final.worm-battle-ends Battle.Final.bracket-step Battle.Final.bracket-ends Battle.Final.same-battle Battle.Final.normal-value Battle.Final.closed-form Battle.Final.length Battle.Final.length-total Battle.Final.length-of-omegas Battle.Final.length-of-square Battle.Final.length-bound \
+  Space.Hom.split-down Space.Hom.split-step Space.Hom.join Space.Hom.raise Space.Value.greedy Space.Walk.traverse Space.Input.derivable Space.Correct.call-right Space.Correct.machine-right Space.Final.logspace Space.Final.level-run Space.Final.levels-size Space.Nc1.reduction Space.Nc1.reduction-size Space.Nc1.formula \
   Battle.Check.ends-correct Battle.Check.falls-correct Battle.Check.hardy-correct; do
   r=$("$ANTT/target/release/antt-core" --show wormlab.$t "$ANTT_CACHE_DIR" | grep -- '-- it rests') || { echo "$t が見つからない"; exit 1; }
   echo "$t $r"

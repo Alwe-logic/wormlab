@@ -11,3 +11,4 @@ pub mod Bc
 pub mod Bi
 pub mod Ord
 pub mod Battle
+pub mod Space

@@ -1,0 +1,337 @@
+-- 論文「判定の計算量」の Def 3.16・Lemma 3.17・Def 3.18:F_i^f(𝒟, 𝒬) を 0/1 の値として定め、貪欲な漸化式を等式で書く。
+--   状態 Z = (d, q, f)、V i Z = M i f d q の真偽。u(Z) = V (i + 1) Z が 1 なら子は (d, q', below)、0 で f ≠ at なら (d', q, all)
+--   V i Z は、u(Z) = 1 なら子の値の最小値、0 なら最大値(greedy)
+from std.Bool use Bool, false, false≢true, true
+from std.HLevel use Discrete
+from std.List use List, [], map
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Nat use
+    add-le-add, add-lt-add_of_le_of_lt, add-lt-add_of_lt_of_le, dec_le, le-add_left, le_refl,
+    le_trans, lt_irrefl, suc, suc-add, zero, ℕ, ℕ_discrete, ◌+◌, ◌<◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Rc.Finite use all-dec, any-dec, dec-imp, dec-pair, in-dec, in-map, ◌∈◌
+from wormlab.Space.Hom use
+    Aim, Free, Hit, M, Props, Rel, Sat, all, at, below, in-nexts, join, kids-of, make, nexts,
+    nexts-once, props-of, raise, split-down, split-step
+from wormlab.Space.Lists use
+    bit, bit-true, bit-yes, bool-ext, every-bit, every-in, every-out, find, find-only, in-map-out,
+    once-map, some-bit, some-in, some-out
+from wormlab.Space.Tree use
+    Above, Anc, Nx, Once, Tree, above-anc, above-dep, anc-dep, anc-trans, anc?, deep, dep-deep,
+    here, nx-above, nx-apart, nx-same, nx-top, top
+
+abbrev IsAt : Aim → Type 0
+IsAt at = Unit {0}
+IsAt all = ⊥
+IsAt below = ⊥
+
+abbrev IsAll : Aim → Type 0
+IsAll at = ⊥
+IsAll all = Unit {0}
+IsAll below = ⊥
+
+abbrev pub aim? : Discrete Aim
+aim? at at = yes refl
+aim? at all = no λ e. elim (subst IsAt e tt) [ ]
+aim? at below = no λ e. elim (subst IsAt e tt) [ ]
+aim? all at = no λ e. elim (subst IsAt (sym e) tt) [ ]
+aim? all all = yes refl
+aim? all below = no λ e. elim (subst IsAll e tt) [ ]
+aim? below at = no λ e. elim (subst IsAt (sym e) tt) [ ]
+aim? below all = no λ e. elim (subst IsAll (sym e) tt) [ ]
+aim? below below = yes refl
+
+pub record State (A B : Tree) : Type 0 where
+  pub d : A.Node
+  pub q : B.Node
+  pub f : Aim
+
+-- 子の値のまとめ方:最小値か最大値
+abbrev pub fold : {X : Type 0} → Bool → (X → Bool) → List X → Bool
+fold true = every-bit
+fold false = some-bit
+
+mod _ (A B : Tree) where
+  unfoldable pub state? : Discrete (State A B)
+  state? Y Z = go (A.same? Y.d Z.d) (B.same? Y.q Z.q) (aim? Y.f Z.f)
+    where
+      go : Dec (Y.d ≡ Z.d) → Dec (Y.q ≡ Z.q) → Dec (Y.f ≡ Z.f) → Dec (Y ≡ Z)
+      go (yes a) (yes b) (yes c) = yes λ i. record { d = a i; q = b i; f = c i }
+      go (no n) b c = no λ e. n (ap (λ Z. Z.d) e)
+      go (yes a) (no n) c = no λ e. n (ap (λ Z. Z.q) e)
+      go (yes a) (yes b) (no n) = no λ e. n (ap (λ Z. Z.f) e)
+
+  above? : (a x : A.Node) → Dec (Above A a x)
+  above? a x = dec-pair (dec-imp (A.same? x A.root) (no λ b. b)) (anc? A a (A.par x))
+
+  rel? : (β : ℕ) (x y : A.Node) → Dec (Rel A B β x y)
+  rel? β x y = dec-pair (A.same? (top A β x) (top A β y)) (above? (top A (suc β) x) y)
+
+  props? : (v : B.Node) (x : A.Node) → Dec (Props A B v x)
+  props? v x = all-dec (λ p. p ∈ A.at x) (λ p. in-dec ℕ_discrete p (A.at x)) (B.at v)
+
+  sat? : (i h : ℕ) (v : B.Node) (x : A.Node) → deep B < B.dep v + h → Dec (Sat A B i v x)
+  sat? i zero v x b = absurd (lt_irrefl (deep B) (le_trans b (dep-deep B v)))
+  sat? i (suc h) v x b = whole (props? v x) (all-dec Kid (kid? λ w y b. sat? i h w y b) B.all)
+    where
+      Kid : B.Node → Type 0
+      Kid w =
+          w ≢ B.root
+          → B.par w ≡ v
+          → i ≤ B.lab w
+          → (y : A.Node) × y ∈ A.all × (Rel A B (B.lab w) x y × Sat A B i w y)
+
+      bound : (w : B.Node) → w ≢ B.root → B.par w ≡ v → deep B < B.dep w + h
+      bound w n e =
+          subst (λ k. deep B < k)
+            (sym
+              (ap (λ k. k + h) (B.dep-par w n ∙ ap (λ u. suc (B.dep u)) e) ∙ suc-add (B.dep v) h))
+            b
+
+      kid? :
+          ((w : B.Node) (y : A.Node) → deep B < B.dep w + h → Dec (Sat A B i w y))
+          → (w : B.Node) → Dec (Kid w)
+      kid? rec w = go (B.same? w B.root) (B.same? (B.par w) v) (dec_le i (B.lab w))
+        where
+          go : Dec (w ≡ B.root) → Dec (B.par w ≡ v) → Dec (i ≤ B.lab w) → Dec (Kid w)
+          go (yes r) d e = yes λ n. absurd (n r)
+          go (no n) (no m) e = yes λ _ p. absurd (m p)
+          go (no n) (yes p) (no m) = yes λ _ _ l. absurd (m l)
+          go (no n) (yes p) (yes l) =
+              elim (any-dec (λ y. Rel A B (B.lab w) x y × Sat A B i w y)
+                (λ y. dec-pair (rel? (B.lab w) x y) (rec w y (bound w n p))) A.all) [
+                  | yes s ↦ yes λ _ _ _. s
+                  | no m ↦ no λ f. m (f n p l)
+                ]
+
+      whole : Dec (Props A B v x) → Dec ((w : B.Node) → w ∈ B.all → Kid w) → Dec (Sat A B i v x)
+      whole (no n) e = no λ s. n (props-of A B s)
+      whole (yes p) (no n) =
+          no λ s. n λ w _ m e l. let k = kids-of A B s w m e l in (k.0, A.every k.0, (k.1, k.2))
+      whole (yes p) (yes c) =
+          yes (make A B p λ w n e l. let k = c w (B.every w) n e l in (k.0, k.2.0, k.2.1))
+
+  hit? : (i : ℕ) (f : Aim) (d x : A.Node) → Dec (Hit A B i f d x)
+  hit? i at d x = A.same? x d
+  hit? i all d x = dec-pair (A.same? (top A i x) (top A i d)) (anc? A d x)
+  hit? i below d x = dec-pair (A.same? (top A i x) (top A i d)) (above? d x)
+
+  m? : (i : ℕ) (f : Aim) (d : A.Node) (q : B.Node) → Dec (M A B i f d q)
+  m? i f d q =
+      elim (any-dec (λ x. Hit A B i f d x × Sat A B i q x)
+        (λ x.
+          dec-pair (hit? i f d x)
+            (sat? i (suc (deep B)) q x (le-add_left (suc (deep B)) (B.dep q))))
+        A.all) [ yes s ↦ yes (s.0, s.2.0, s.2.1) | no n ↦ no λ m. n (m.0, A.every m.0, (m.1, m.2)) ]
+
+  -- ノートの F_i^f(d, q)・M^f(d, q)
+  pub V : ℕ → State A B → Bool
+  V i Z = bit (m? i Z.f Z.d Z.q)
+
+  pub V-in : (i : ℕ) (Z : State A B) → M A B i Z.f Z.d Z.q → V i Z ≡ true
+  unfolding V
+  V-in i Z m = bit-yes (m? i Z.f Z.d Z.q) m
+
+  pub V-out : (i : ℕ) (Z : State A B) → V i Z ≡ true → M A B i Z.f Z.d Z.q
+  unfolding V
+  V-out i Z e = bit-true (m? i Z.f Z.d Z.q) e
+
+  -- Def 3.18 の子
+  abbrev kids-of-aim : ℕ → State A B → Aim → List (State A B)
+  kids-of-aim i Z at = []
+  kids-of-aim i Z all = map (λ d'. record { d = d'; q = Z.q; f = all }) (nexts A i Z.d)
+  kids-of-aim i Z below = map (λ d'. record { d = d'; q = Z.q; f = all }) (nexts A i Z.d)
+
+  pub kids : ℕ → State A B → Bool → List (State A B)
+  kids i Z true = map (λ q'. record { d = Z.d; q = q'; f = below }) (nexts B i Z.q)
+  kids i Z false = kids-of-aim i Z Z.f
+
+  -- Z' は Z の子
+  pub data Kid (i : ℕ) (Z : State A B) : Bool → State A B → Type 0 where
+    by-q : {q' : B.Node} → Nx B i Z.q q' → Kid i Z true (record { d = Z.d; q = q'; f = below })
+    by-d : {d' : A.Node}
+        → Free Z.f
+        → Nx A i Z.d d'
+        → Kid i Z false (record { d = d'; q = Z.q; f = all })
+
+  pub kids-in : (i : ℕ) (Z : State A B) (u : Bool) (Z' : State A B) → Z' ∈ kids i Z u → Kid i Z u Z'
+  unfolding kids
+  kids-in i Z true Z' h =
+      let s = in-map-out (λ q'. record { d = Z.d; q = q'; f = below }) (nexts B i Z.q) Z' h in
+      subst (Kid i Z true) (sym s.2) (by-q ((in-nexts B i Z.q s.0).0 s.1))
+  kids-in i Z false Z' h = go Z.f refl h
+    where
+      step : (f : Aim)
+          → Z.f ≡ f
+          → Free f
+          → Z' ∈ map (λ d'. record { d = d'; q = Z.q; f = all }) (nexts A i Z.d)
+          → Kid i Z false Z'
+      step f e r h =
+          let s = in-map-out (λ d'. record { d = d'; q = Z.q; f = all }) (nexts A i Z.d) Z' h in
+          subst (Kid i Z false) (sym s.2)
+            (by-d (subst Free (sym e) r) ((in-nexts A i Z.d s.0).0 s.1))
+
+      go : (f : Aim) → Z.f ≡ f → Z' ∈ kids-of-aim i Z f → Kid i Z false Z'
+      go at e h = absurd h
+      go all e h = step all e tt h
+      go below e h = step below e tt h
+
+  pub in-kids : (i : ℕ) (Z : State A B) (u : Bool) (Z' : State A B) → Kid i Z u Z' → Z' ∈ kids i Z u
+  unfolding kids
+  in-kids i Z _ _ (by-q {q'} n) =
+      in-map (λ q'. record { d = Z.d; q = q'; f = below }) q' (nexts B i Z.q)
+        ((in-nexts B i Z.q q').1 n)
+  in-kids i Z _ _ (by-d {d'} r n) = go Z.f r
+    where
+      go : (f : Aim) → Free f → record { d = d'; q = Z.q; f = all } ∈ kids-of-aim i Z f
+      go at r = absurd r
+      go all r =
+          in-map (λ d'. record { d = d'; q = Z.q; f = all }) d' (nexts A i Z.d)
+            ((in-nexts A i Z.d d').1 n)
+      go below r =
+          in-map (λ d'. record { d = d'; q = Z.q; f = all }) d' (nexts A i Z.d)
+            ((in-nexts A i Z.d d').1 n)
+
+  pub kids-once : (i : ℕ) (Z : State A B) (u : Bool) → Once (kids i Z u)
+  unfolding kids
+  kids-once i Z true =
+      once-map (λ q'. record { d = Z.d; q = q'; f = below }) (λ a b e. ap (λ Z. Z.q) e)
+        (nexts B i Z.q) (nexts-once B i Z.q)
+  kids-once i Z false = go Z.f
+    where
+      go : (f : Aim) → Once (kids-of-aim i Z f)
+      go at = tt
+      go all =
+          once-map (λ d'. record { d = d'; q = Z.q; f = all }) (λ a b e. ap (λ Z. Z.d) e)
+            (nexts A i Z.d) (nexts-once A i Z.d)
+      go below =
+          once-map (λ d'. record { d = d'; q = Z.q; f = all }) (λ a b e. ap (λ Z. Z.d) e)
+            (nexts A i Z.d) (nexts-once A i Z.d)
+
+  -- 段 i の類 𝒟, 𝒬(いちばん上の点 D, Q)の中の状態
+  pub record In (i : ℕ) (D : A.Node) (Q : B.Node) (Z : State A B) : Type 0 where
+    pub d-top : top A (suc i) Z.d ≡ Z.d
+    pub q-top : top B (suc i) Z.q ≡ Z.q
+    pub d-in : top A i Z.d ≡ D
+    pub q-in : top B i Z.q ≡ Q
+
+  pub kid-in : {i : ℕ} {D : A.Node} {Q : B.Node} {Z Z' : State A B} {u : Bool}
+      → In i D Q Z
+      → Kid i Z u Z'
+      → In i D Q Z'
+  kid-in r (by-q n) = record {
+    d-top = r.d-top;
+    q-top = nx-top B n;
+    d-in = r.d-in;
+    q-in = nx-same B n ∙ r.q-in;
+  }
+  kid-in r (by-d _ n) = record {
+    d-top = nx-top A n;
+    q-top = r.q-top;
+    d-in = nx-same A n ∙ r.d-in;
+    q-in = r.q-in;
+  }
+
+  -- Lemma 3.17
+  pub greedy : (i : ℕ) (Z : State A B)
+      → top A (suc i) Z.d ≡ Z.d
+      → top B (suc i) Z.q ≡ Z.q
+      → V i Z ≡ fold (V (suc i) Z) (V i) (kids i Z (V (suc i) Z))
+  greedy i Z td tq = go (V (suc i) Z) refl
+    where
+      go : (u : Bool) → V (suc i) Z ≡ u → V i Z ≡ fold u (V i) (kids i Z u)
+      go true e =
+          bool-ext
+            (λ v. every-in (V i) (kids i Z true) λ Z' h. down (V-out i Z v) (kids-in i Z true Z' h))
+            λ v. V-in i Z (
+              join A B i Z.f td tq (V-out (suc i) Z e) λ q' n.
+                V-out i (record { d = Z.d; q = q'; f = below })
+                  (every-out (V i) (kids i Z true) v _ (in-kids i Z true _ (by-q n))))
+        where
+          down : {Z' : State A B} → M A B i Z.f Z.d Z.q → Kid i Z true Z' → V i Z' ≡ true
+          down m (by-q n) = V-in i _ (split-down A B i Z.f td tq m n)
+      go false e =
+          bool-ext (λ v. up' (split-step A B i Z.f td (V-out i Z v)))
+            λ v. let s = some-out (V i) (kids i Z false) v in down (kids-in i Z false s.0 s.1) s.2
+        where
+          up' :
+              M A B (suc i) Z.f Z.d Z.q
+                ⊎ (Free Z.f × ((d' : A.Node) × Nx A i Z.d d' × M A B i all d' Z.q))
+              → some-bit (V i) (kids i Z false) ≡ true
+          up' (inl m) = absurd (false≢true (sym e ∙ V-in (suc i) Z m))
+          up' (inr (r, (d', n, m))) =
+              some-in (V i) (kids i Z false) (record { d = d'; q = Z.q; f = all })
+                (in-kids i Z false _ (by-d r n)) (V-in i _ m)
+
+          down : {Z' : State A B} → Kid i Z false Z' → V i Z' ≡ true → V i Z ≡ true
+          down (by-d {d'} r n) v =
+              V-in i Z (raise A B i Z.f r n (V-out i (record { d = d'; q = Z.q; f = all }) v))
+
+  -- Z は Y の下にある
+  abbrev pub Under : State A B → State A B → Type 0
+  Under Y Z = Anc A Y.d Z.d × Anc B Y.q Z.q
+
+  pub under? : (Y Z : State A B) → Dec (Under Y Z)
+  under? Y Z = dec-pair (anc? A Y.d Z.d) (anc? B Y.q Z.q)
+
+  pub under-trans : {X Y Z : State A B} → Under X Y → Under Y Z → Under X Z
+  under-trans p q = (anc-trans A p.0 q.0, anc-trans B p.1 q.1)
+
+  pub kid-under : {i : ℕ} {Z Z' : State A B} {u : Bool} → Kid i Z u Z' → Under Z Z'
+  kid-under (by-q n) = (here, above-anc B (nx-above B n))
+  kid-under (by-d _ n) = (above-anc A (nx-above A n), here)
+
+  -- 深さ。子のほうが深い
+  abbrev pub ht : State A B → ℕ
+  ht Z = A.dep Z.d + B.dep Z.q
+
+  pub kid-deeper : {i : ℕ} {Z Z' : State A B} {u : Bool} → Kid i Z u Z' → ht Z < ht Z'
+  kid-deeper {i} {Z} (by-q {q'} n) =
+      add-lt-add_of_le_of_lt (le_refl (A.dep Z.d)) (above-dep B (nx-above B n))
+  kid-deeper {i} {Z} (by-d {d'} _ n) =
+      add-lt-add_of_lt_of_le (above-dep A (nx-above A n)) (le_refl (B.dep Z.q))
+
+  pub under-ht : {Y Z : State A B} → Under Y Z → ht Y ≤ ht Z
+  under-ht p = add-le-add (anc-dep A p.0) (anc-dep B p.1)
+
+  pub ht-bound : (Z : State A B) → ht Z ≤ deep A + deep B
+  ht-bound Z = add-le-add (dep-deep A Z.d) (dep-deep B Z.q)
+
+  -- Lemma 3.19 (iii):Y の子で Z の上にあるものは 1 つだけ
+  unique-q : {i : ℕ} {Y Z : State A B} {q' : B.Node}
+      → Nx B i Y.q q'
+      → Anc B q' Z.q
+      → {C' : State A B} → Kid i Y true C'
+      → Under C' Z
+      → record { d = Y.d; q = q'; f = below } ≡ C'
+  unique-q {Y} n p (by-q m) p' =
+      ap (λ q. record { d = Y.d; q = q; f = below }) (nx-apart B n m p p'.1)
+
+  unique-d : {i : ℕ} {Y Z : State A B} {d' : A.Node}
+      → Nx A i Y.d d'
+      → Anc A d' Z.d
+      → {C' : State A B} → Kid i Y false C'
+      → Under C' Z
+      → record { d = d'; q = Y.q; f = all } ≡ C'
+  unique-d {Y} n p (by-d _ m) p' =
+      ap (λ d. record { d = d; q = Y.q; f = all }) (nx-apart A n m p p'.0)
+
+  pub kid-unique : {i : ℕ} {Y Z C C' : State A B} {u : Bool}
+      → Kid i Y u C
+      → Kid i Y u C'
+      → Under C Z
+      → Under C' Z
+      → C ≡ C'
+  kid-unique {Z} (by-q n) k p p' = unique-q {Z = Z} n p.1 k p'
+  kid-unique {Z} (by-d _ n) k p p' = unique-d {Z = Z} n p.0 k p'
+
+  -- Y から Z へ向かう子
+  pub toward : ℕ → State A B → Bool → State A B → State A B
+  toward i Y u Z = find (λ C. under? C Z) Y (kids i Y u)
+
+  pub toward-right :
+      {i : ℕ} {Y Z C : State A B} {u : Bool} → Kid i Y u C → Under C Z → toward i Y u Z ≡ C
+  unfolding toward
+  toward-right {i} {Y} {Z} {C} {u} k p =
+      find-only (λ C. under? C Z) Y (kids i Y u) C (in-kids i Y u C k) p
+        λ C' h p'. kid-unique {Z = Z} (kids-in i Y u C' h) k p' p
