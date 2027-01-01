@@ -1,4 +1,4 @@
--- 計算量のノートの Theorem 6.8 と Theorem D (i)(ii)(時間を除く):括弧語の有限集合 U に、◁ の順の番号を付ける手続き。
+-- 計算量のノートの Theorem 6.9・6.10(Theorem D (i)(ii))(時間を除く):括弧語の有限集合 U に、◁ の順の番号を付ける手続き。
 -- 入れ子の深さごとに進む。深さ d + 1 の語は、文字の番号の worm(自然数の worm)に直して、worm の族として順位を付け(Wc.Rank)、
 -- 深さ d 以下の種類の数だけずらす。深さの単調性(論文 Prop 4.3)から、これが全体の順位になる。
 -- 番号に直せば、BC のシーケントは自然数の RC のシーケントとして判定できる(sequent-by-ranks)。
@@ -367,7 +367,7 @@ mod _ (U : List 𝔅) (top : 𝔅.⊤ ∈ U) (closed : (x : 𝔅) → x ∈ U �
   deep-enough (_ ∷ V) x here = max-left (nest x) (deepest V)
   deep-enough (y ∷ V) x (there m) = le_trans (deep-enough V x m) (max-right (nest y) (deepest V))
 
-  -- Theorem 6.8:番号の大小は ◁
+  -- Theorem 6.9:番号の大小は ◁
   rank-ans : (x y : 𝔅) → x ∈ U → y ∈ U → Ans x y (cmp-nat (rank U x) (rank U y))
   rank-ans x y mx my = (good (deepest U)).ans x y (mx, deep-enough U x mx) (my, deep-enough U y my)
 

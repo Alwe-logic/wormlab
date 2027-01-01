@@ -1,4 +1,4 @@
--- BC の導出(共有を許す)。副条件も前の行として引く。計算量のノートの Def 2.4・Def 6.2・Prop 7.1(BC)。
+-- BC の導出(共有を許す)。副条件も前の行として引く。計算量のノートの Def 2.4・Def 6.3・Prop 7.1(BC)。
 -- 主部(emit)も木の導出 BC(from-tree)も、同じ歩数・大きさの列に書き並べられる。
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌∷◌
