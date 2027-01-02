@@ -1,4 +1,4 @@
--- RC の木の導出の O(|φ| + |ψ| log n) の上界。論文「導出の長さ」の Thm 5.11(Theorem A(i))。
+-- RC の木の導出の O(|φ| + |ψ| log|ψ|) の上界。論文「導出の長さ」の Thm 5.10(Theorem A(i))。
 -- φ ⊢ ψ が RC で成り立てば、Rc.Climb の式 R を通る:φ ⊢ R(Rc.Descent)、R ⊢ ψ(Rc.Plan)。
 from std.List use [], ◌∷◌
 from std.Logic use ◌⊎◌
@@ -42,33 +42,31 @@ height n h p = le_of_suc-le-suc (pow-cancel (
 mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
   bounded : (φ ψ : Spf Λ)
       → Der lt φ ψ
-      → (π : Der lt φ ψ) × (steps π
-          ≤ 5 * size φ + 535 * ((178 * (lg (size φ + size ψ) + 5)) * size ψ))
-        × Fit (16 * suc (15 * (size φ + size ψ))) π
+      → (π : Der lt φ ψ) × (steps π ≤ 5 * size φ + 535 * ((178 * (lg (size ψ) + 5)) * size ψ))
+        × Fit (size φ + 16 * suc (15 * size ψ)) π
   bounded φ ψ d =
-      let n : ℕ = size φ + size ψ in
+      let n : ℕ = size ψ in
       let B : ℕ = 15 * n in
-      let M : ℕ = 16 * suc B in
+      let M : ℕ = size φ + 16 * suc B in
       let l : ℕ = lg n + 4 in
       let T : ℕ = 178 * suc l in
-      let room : 16 * suc B ≤ M = le_refl M in
-      let nz : 1 ≤ B =
-        given (pos φ) (lin (size φ ∷ [ size ψ ]) (cn 1 ⊕ v 0) (15 ⊛ (v 0 ⊕ v 1) ⊕ cn 1) refl) in
+      let room : 16 * suc B ≤ M = std.Nat.le-add_left (16 * suc B) (size φ) in
+      let nz : 1 ≤ B = given (pos ψ) (lin [ size ψ ] (cn 1 ⊕ v 0) (15 ⊛ v 0 ⊕ cn 1) refl) in
       let s = sound (frame φ L) (frame-rc φ L) d (val φ L) [] (forces-at φ L φ [] tt λ θ f. f) in
       let r = ready L φ ψ s in
       let R = script r.plan in
-      let uφ = small {B = B} φ (lin (size φ ∷ [ size ψ ]) (v 0) (15 ⊛ (v 0 ⊕ v 1)) refl) in
+      let uφ : size φ ≤ M = std.Nat.le-add_right (size φ) (16 * suc B) in
       let bR : 3 * size R ≤ B = given (times-right 3 r.small) (
-        given (times-right 3 (pos φ)) (
-          lin (size φ ∷ size ψ ∷ [ size R ]) ((3 ⊛ v 2 ⊕ 3 ⊛ (4 ⊛ v 1 ⊕ cn 1)) ⊕ 3 ⊛ v 0)
-            ((15 ⊛ (v 0 ⊕ v 1) ⊕ 3 ⊛ v 2) ⊕ 3 ⊛ cn 1) refl)) in
+        given (times-right 3 (pos ψ)) (
+          lin (size ψ ∷ [ size R ]) ((3 ⊛ v 1 ⊕ 3 ⊛ (4 ⊛ v 0 ⊕ cn 1)) ⊕ 3 ⊛ v 0)
+            ((15 ⊛ v 0 ⊕ 3 ⊛ v 1) ⊕ 3 ⊛ cn 1) refl)) in
       let uR = small {B = B} R (le_trans (lin [ size R ] (v 0) (3 ⊛ v 0) refl) bR) in
       let one =
         descent L room nz {K = 178} (wormlab.Lin.leb-le 90 178 refl) l (height n) φ R uφ uR bR
           r.see in
       let two =
         follow L room nz {K = 178} (le_refl 178) l (height n) r.plan ⊤ (bag empty) uR
-          (lin (size φ ∷ [ size ψ ]) (3 ⊛ v 1) (15 ⊛ (v 0 ⊕ v 1)) refl) in
+          (lin [ size ψ ] (3 ⊛ v 0) (15 ⊛ v 0) refl) in
       let sR = fits room uR refl in
       let u⊤ = small {Λ = Λ} {B = B} ⊤ nz in
       let t = cut! one (
@@ -101,25 +99,25 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
         t.fits)
 
 mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
-  -- 論文の Thm 5.11。番号は φ, ψ に現れるものだけを使う。Der は木なので、歩数は木の節の数
+  -- 論文の Thm 5.10。番号は φ, ψ に現れるものだけを使う。Der は木なので、歩数は木の節の数
   pub loglinear : (φ ψ : Spf Λ)
       → Der lt φ ψ
       → Short lt
-          (5 * size φ + 535 * ((178 * (lg (size φ + size ψ) + 5)) * size ψ))
-          (16 * suc (15 * (size φ + size ψ)))
+          (5 * size φ + 535 * ((178 * (lg (size ψ) + 5)) * size ψ))
+          (size φ + 16 * suc (15 * size ψ))
           (λ x. Occurs x φ ⊎ Occurs x ψ)
           φ ψ
   loglinear φ ψ d =
-      confine L (λ i j. 5 * i + 535 * ((178 * (lg (i + j) + 5)) * j))
-        (λ i j. 16 * suc (15 * (i + j))) (λ E a b e. bounded (in-linear L E) a b e) φ ψ d
+      confine L (λ i j. 5 * i + 535 * ((178 * (lg j + 5)) * j)) (λ i j. i + 16 * suc (15 * j))
+        (λ E a b e. bounded (in-linear L E) a b e) φ ψ d
 
   -- 記号の数は、歩数と式の大きさの上界の積の 2 倍以下
   pub loglinear-symbols : (φ ψ : Spf Λ) (d : Der lt φ ψ)
       → symbols (loglinear φ ψ d).der
-        ≤ (5 * size φ + 535 * ((178 * (lg (size φ + size ψ) + 5)) * size ψ))
-          * (16 * suc (15 * (size φ + size ψ)) + 16 * suc (15 * (size φ + size ψ)))
+        ≤ (5 * size φ + 535 * ((178 * (lg (size ψ) + 5)) * size ψ))
+          * ((size φ + 16 * suc (15 * size ψ)) + (size φ + 16 * suc (15 * size ψ)))
   loglinear-symbols φ ψ d =
       let s = loglinear φ ψ d in
       le_trans (symbols-bound s.der s.fits) (
-        times-left (steps s.der) (5 * size φ + 535 * ((178 * (lg (size φ + size ψ) + 5)) * size ψ))
-          (16 * suc (15 * (size φ + size ψ)) + 16 * suc (15 * (size φ + size ψ))) s.count)
+        times-left (steps s.der) (5 * size φ + 535 * ((178 * (lg (size ψ) + 5)) * size ψ))
+          ((size φ + 16 * suc (15 * size ψ)) + (size φ + 16 * suc (15 * size ψ))) s.count)
