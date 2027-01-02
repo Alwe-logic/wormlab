@@ -1,7 +1,7 @@
--- 下向きの含意の短い導出。論文「導出の長さ」§5 の Prop 5.5。
+-- 下向きの含意の短い導出。論文「導出の長さ」の Prop 5.6。
 --   Loc φ ξ  :ξ(変数か ⟨b⟩χ)が φ の中にある証拠。⟨b⟩χ は、番号が b 以上の辺だけを通って 1 つ以上下りた点で χ を見る
 --   Locs φ Δ :列 Δ の式がどれも φ の中にある証拠
---   descent  :Locs φ (items χ) なら、φ ⊢ χ の木の導出で O(|φ| + |χ| log n) 歩のものがある
+--   descent  :Locs φ (items χ) なら、φ ⊢ χ の木の導出で O(|φ| + |χ| log|χ|) 歩のものがある
 -- 証明は φ についての帰納法で、いまの部分式の中で見る式の全体 Δ を、2-3 木の形の連言(Rc.Bag)で一度に運ぶ。
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Nat use
@@ -14,7 +14,7 @@ from wormlab.Rc.Bag use
     bulk-right, close, dia, empty, lower, some
 from wormlab.Rc.Bound use conj, here, left, right
 from wormlab.Rc.Price use
-    Pr, Small, arrange, fits, ix, small-fst, small-snd, small-under, small◇, wt, ◌#◌, ◌&◌
+    Pr, Small, arrange, fits, ix, small, small-fst, small-snd, small-under, small◇, wt, ◌#◌, ◌&◌
 from wormlab.Rc.Size use Sz, cut!, down, fst!, id!, more, nec!, pair!, size, snd!, top!
 from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
 from wormlab.Wc.Basic use Le, each
@@ -627,19 +627,21 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) {B M : ℕ} (r
 
   -- 変数
   copies : {p : ℕ} (Δ : List (Spf Λ))
-      → Small {Λ = Λ} B 1 (atom p)
       → Locs lt (atom p) Δ
       → 3 * load Δ ≤ B
       → Piled (1 + 3 * cost Δ) (atom p) Δ
-  copies {p} [] u none b = record {
+  copies {p} [] none b = record {
     g = ⊤;
     Γ = [];
     it = bag empty;
     sh = done;
-    der = top! (fits room u refl) (fits room (small1 (bag empty) zero-le) refl);
+    der =
+        top! (fits {Λ = Λ} room (small (atom p) nz) refl)
+          (fits room (small1 (bag empty) zero-le) refl);
   }
-  copies {p} (_ ∷ Δ) u (also var ps) b =
-      let r = copies Δ u ps (le_trans (lin [ load Δ ] (3 ⊛ v 0) (3 ⊛ (cn 1 ⊕ v 0)) refl) b) in
+  copies {p} (_ ∷ Δ) (also var ps) b =
+      let u = small {Λ = Λ} {B = B} (atom p) nz in
+      let r = copies Δ ps (le_trans (lin [ load Δ ] (3 ⊛ v 0) (3 ⊛ (cn 1 ⊕ v 0)) refl) b) in
       let b' = le_trans (sh-bulk (next {a = atom p} now r.sh)) (within (atom p ∷ Δ) b) in
       let j = join (bag-one L room nz {w = zero} big l deep (atom p)) r.it b' in
       let ur = small1 r.it (le_trans (bulk-right [ atom p ] r.Γ) b') in
@@ -656,12 +658,9 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) {B M : ℕ} (r
               (cut! (pair! (fits room (u & ur) refl) (id! (fits room u refl)) r.der) j.der);
       }
 
-  collect-and : {a b : Spf Λ} → Small B 1 (a ⋏ b) → Claim a → Claim b → Claim (a ⋏ b)
-  collect-and {a} {b} u iha ihb z Δ ps le = let r = part ps in go r.X r.Y r.at-a r.at-b r.mix
+  collect-and : {a b : Spf Λ} → size (a ⋏ b) ≤ M → Claim a → Claim b → Claim (a ⋏ b)
+  collect-and {a} {b} uw iha ihb z Δ ps le = let r = part ps in go r.X r.Y r.at-a r.at-b r.mix
     where
-      uw : size (a ⋏ b) ≤ M
-      uw = fits room u refl
-
       loads : {X Y : List (Spf Λ)} → Mix X Y (z ∷ Δ) → 3 * (load X + load Y) ≤ B
       loads m = subst (λ t. 3 * t ≤ B) (mix-load m) le
 
@@ -773,7 +772,7 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) {B M : ℕ} (r
     tight : (z : Spf Λ) (Z' : List (Spf Λ)) → Z ≡ z ∷ Z' → n + 10 * T ≤ 5 * size a + 50 * cost Z
 
   ran : {a : Spf Λ}
-      → Small B 1 a
+      → size a ≤ M
       → Claim a
       → (Z : List (Spf Λ)) → Locs lt a Z
       → 3 * load Z ≤ B
@@ -785,7 +784,7 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) {B M : ℕ} (r
       Γ = [];
       it = bag empty;
       sh = done;
-      der = top! (fits room u refl) (fits room (small1 (bag empty) zero-le) refl);
+      der = top! u (fits room (small1 (bag empty) zero-le) refl);
     };
     loose =
         given (wormlab.Rc.Bound.pos a)
@@ -801,11 +800,11 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) {B M : ℕ} (r
         tight = λ z Z' e. r.pays;
       }
 
-  collect-dia : {m : Λ} {a : Spf Λ} → Small B 1 (⟨ m ⟩ a) → Claim a → Claim (⟨ m ⟩ a)
+  collect-dia : {m : Λ} {a : Spf Λ} → size (⟨ m ⟩ a) ≤ M → Claim a → Claim (⟨ m ⟩ a)
   collect-dia {m} {a} u ih z Δ ps le = go (sort ps)
     where
-      ua : Small B 1 a
-      ua = small-under u
+      ua : size a ≤ M
+      ua = le_trans (le_step (le_refl (size a))) u
 
       go : Sorted m a (z ∷ Δ) → Coll (⟨ m ⟩ a) (z ∷ Δ)
       go s = record {
@@ -817,7 +816,7 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) {B M : ℕ} (r
           sh = sh-unmix s.mix q.Γ q.sh;
           der =
               cut!
-                (nec! (fits room u refl)
+                (nec! u
                   (fits room
                     (small◇ m (
                       small1 r.piled.it
@@ -883,10 +882,10 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) {B M : ℕ} (r
                       ⊕ ((v 6 ⊕ 50 ⊛ v 4) ⊕ 20 ⊛ (v 7 ⊕ v 1)))
                     refl))
 
-  collect-var : (p : ℕ) → Small {Λ = Λ} B 1 (atom p) → Claim (atom p)
-  collect-var p u x Δ ps b = record {
+  collect-var : (p : ℕ) → Claim (atom p)
+  collect-var p x Δ ps b = record {
     n = 1 + 3 * cost (x ∷ Δ);
-    piled = copies (x ∷ Δ) u ps b;
+    piled = copies (x ∷ Δ) ps b;
     pays = given (times-right 10 (cost-pos x Δ)) (
         lin (T ∷ [ cost (x ∷ Δ) ]) (((cn 1 ⊕ 3 ⊛ v 1) ⊕ 10 ⊛ v 0) ⊕ 10 ⊛ v 1)
           ((5 ⊛ cn 1 ⊕ 50 ⊛ v 1) ⊕ 10 ⊛ v 0) refl);
@@ -895,15 +894,18 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) {B M : ℕ} (r
   collect-top : Claim ⊤
   collect-top x Δ (also p ps) b = elim p [ ]
 
-  collect : (e : Spf Λ) → Small B 1 e → Claim e
+  collect : (e : Spf Λ) → size e ≤ M → Claim e
   collect ⊤ u = collect-top
-  collect (atom p) u = collect-var p u
-  collect (a ⋏ b) u = collect-and u (collect a (small-fst u)) (collect b (small-snd u))
-  collect (⟨ m ⟩ a) u = collect-dia u (collect a (small-under u))
+  collect (atom p) u = collect-var p
+  collect (a ⋏ b) u =
+      collect-and u
+        (collect a (le_trans (lin (size a ∷ [ size b ]) (v 0) ((v 0 ⊕ v 1) ⊕ cn 1) refl) u))
+        (collect b (le_trans (lin (size a ∷ [ size b ]) (v 1) ((v 0 ⊕ v 1) ⊕ cn 1) refl) u))
+  collect (⟨ m ⟩ a) u = collect-dia u (collect a (le_trans (le_step (le_refl (size a))) u))
 
-  -- 論文の Prop 5.5:下向きの含意なら 5 |φ| + 76 K (l + 1) |χ| 歩以下
+  -- 論文の Prop 5.6:下向きの含意なら 5 |φ| + 76 K (l + 1) |χ| 歩以下。l は χ だけで決まる
   pub descent : (e a : Spf Λ)
-      → Small B 1 e
+      → size e ≤ M
       → Small B 1 a
       → 3 * size a ≤ B
       → Locs lt e (items a)

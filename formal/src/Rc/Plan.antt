@@ -1,11 +1,11 @@
--- 上がってから下りる含意を、下向きの式 R に直す計画。論文「導出の長さ」§5 の R と Prop 5.10。
+-- 上がってから下りる含意を、下向きの式 R に直す計画。論文「導出の長さ」の Def 5.7 と Prop 5.8(R は論文の χ)。
 --   Plan Γ τ :列 Γ の式(どれも ⟨b⟩χ)を 1 度ずつ使って τ を作る計画
 --     leaf   :τ の因子の ⟨b⟩χ をそのまま使う
 --     make   :Γ の中の並び S から、先に u を作っておく
 --     drop   :辺 m を下りて a に着き、⟨l⟩a を言う(l ≤ m、Γ の番号は m より小さい)
 --     ride   :辺 m を下りた点で ⟨l⟩a を言う
 --   script p :計画 p に沿った、下向きの式 R
---   follow   :R ∧ G ⊢ τ(G は Γ の 2-3 木の形の連言)の木の導出で、O(|R| log n) 歩のもの
+--   follow   :R ∧ G ⊢ τ(G は Γ の 2-3 木の形の連言)の木の導出で、O(|R| log|ψ|) 歩のもの
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl
 from std.Nat use
@@ -347,7 +347,7 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) {B M : ℕ} (r
             ((30 ⊛ (v 3 ⊕ v 2) ⊕ (v 0 ⊕ v 1)) ⊕ cn 178) refl));
   }
 
-  -- 論文の Prop 5.10
+  -- 論文の Prop 5.8
   pub follow : {Γ : List (Spf Λ)} {t : Spf Λ} (p : Plan lt Γ t) (G : Spf Λ)
       → Pile G Γ
       → Small B 1 (script p)
