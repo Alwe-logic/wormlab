@@ -1,0 +1,630 @@
+-- 共有を許す WC の導出の線形の上界。論文「導出の長さ」§6.3 の Lemma 6.8 と Thm 6.9。
+--   Red A N  :A から正規形 N への書き換え。x P λ B C を x P C に変える(B ≺ x P)
+--   forward  :A ⊢ N を 8 |A| + 1 − 7 |N| 行以下で足せる
+--   backward :N ⊢ A を 36 |A| + 1 − 35 |N| 行以下で足せる
+--   linear   :A ⊢ B が導出できれば、8 |A| + 36 |B| + 5 行以下の導出がある
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use le_refl, le_step, le_trans, suc, suc-le-suc, zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Dag use none
+from wormlab.Lin use cn, given, lin, v, ◌⊕◌, ◌⊛◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Irrefl use irreflexive
+from wormlab.Wc.Basic use
+    Above, Le, Over, each, in-left, in-right, in-split, le-lt, lt-le, lt-or-le, refl⊢
+from wormlab.Wc.Compare use least
+from wormlab.Wc.Dag use Dag, dag-sound
+from wormlab.Wc.Decide use refute
+from wormlab.Wc.Derivation use WDer
+from wormlab.Wc.Normal use
+    Fail, Lex, LexEq, Normal, Stop, cond?, end, ends-with, lex-tri, low, normal-at, normal-left,
+    normal-right, over-app, over-stop
+from wormlab.Wc.Request use ask
+from wormlab.Wc.Share use
+    A1, A3, Add, Base, Based, Cut, From, Good, Nec, R3, Rows, Short, base, base-keep, fit, prefix,
+    put, row, suffix, then, wider
+from wormlab.Wc.Size use down, len, len-app, len-left, len-right
+from wormlab.Wc.Syntax use Worm, here, there, ◌∈◌
+from wormlab.Wc.ToRc use to-rc
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  -- ---------------------------------------------------------- 正規形への書き換え
+  pub data Red : Worm Λ → Worm Λ → Type 0 where
+    empty : Red [] []
+    grow : {x : Λ} {a n : Worm Λ} → Red a n → Red (x ∷ a) (x ∷ n)
+    skip : {a : Worm Λ} {x l : Λ} {p b c : Worm Λ}
+        → Red a (x ∷ (p ++ (l ∷ (b ++ c))))
+        → Over lt l (x ∷ p)
+        → Over lt l b
+        → Stop lt l c
+        → Normal L b
+        → Lex L b (x ∷ p)
+        → len p ≤ len b
+        → Red a (x ∷ (p ++ c))
+
+  pub record Form (a : Worm Λ) : Type 0 where
+    pub n : Worm Λ
+    pub red : Red a n
+    pub normal : Normal L n
+
+  stop-up : {l m : Λ} (c : Worm Λ) → lt l m → Stop lt l c → Stop lt m c
+  stop-up _ q end = end
+  stop-up _ q (low r) = low (inl (le-lt L r q))
+
+  -- 論文の Lemma 6.5(iv):b は p を右端にもつので、p c は p l b c の右端にある
+  record Inside (p b c : Worm Λ) : Type 0 where
+    short : len p ≤ len b
+    normal-b : Normal L b
+    normal-c : Normal L (p ++ c)
+
+  inside : (x : Λ) (p : Worm Λ) (l : Λ) (b c : Worm Λ)
+      → Normal L (p ++ (l ∷ (b ++ c)))
+      → Over lt l p
+      → Over lt l b
+      → Stop lt l c
+      → Lex L b (x ∷ p)
+      → Inside p b c
+  inside x p l b c n op ob s q = go (
+      ends-with L x p b
+        (subst (LexEq L p)
+          (over-app L l b c ob ∙ (ap (λ z. b ++ z) (over-stop L l c s) ∙ append-nil b))
+          (normal-at L p n op))
+        q)
+    where
+      nb : Normal L (b ++ c)
+      nb = (normal-right L p (l ∷ (b ++ c)) n).1
+
+      go : (u : Worm Λ) × (b ≡ u ++ p) → Inside p b c
+      go u = record {
+        short = subst (λ z. len p ≤ len z) (sym u.1) (len-right u.0 p);
+        normal-b = normal-left L b c (λ m i. stop-up c (ob m i) s) nb;
+        normal-c =
+            normal-right L u.0 (p ++ c)
+              (subst (Normal L) (append_assoc u.0 p c) (subst (λ z. Normal L (z ++ c)) u.1 nb));
+      }
+
+  len-mid :
+      (p : Worm Λ) (l : Λ) (b c : Worm Λ) → len (p ++ (l ∷ (b ++ c))) ≡ len p + suc (len b + len c)
+  len-mid p l b c = len-app p (l ∷ (b ++ c)) ∙ ap (λ t. len p + suc t) (len-app b c)
+
+  Shrink : Worm Λ → Λ → ℕ → Type 0
+  Shrink a x k = (n : Worm Λ) → suc (len n) ≤ k → Red a (x ∷ n) → Normal L n → Form a
+
+  shrink-more : {a : Worm Λ} {x : Λ} {k : ℕ} → Shrink a x k → Shrink a x (suc k)
+  unfolding Shrink
+  shrink-more {a} {x} {k} f n e r h = go (cond? L [ x ] n)
+    where
+      go : wormlab.Wc.Normal.Cond L [ x ] n ⊎ Fail L [ x ] n → Form a
+      go (inl c) = record { n = x ∷ n; red = r; normal = (c, h) }
+      go (inr q) =
+          let i =
+            inside x q.p q.l q.b q.c (subst (Normal L) q.whole h) (λ z m. q.high z (there m))
+              q.high-b q.stop q.small in
+          f (q.p ++ q.c)
+            (le_trans shorter (subst (λ z. len z ≤ k) q.whole (std.Nat.le_of_suc-le-suc e)))
+            (skip (subst (λ z. Red a (x ∷ z)) q.whole r) q.high q.high-b q.stop i.normal-b q.small
+              i.short)
+            i.normal-c
+        where
+          shorter : suc (len (q.p ++ q.c)) ≤ len (q.p ++ (q.l ∷ (q.b ++ q.c)))
+          shorter =
+              std.Path.subst₂ (λ s t. suc s ≤ t) (sym (len-app q.p q.c))
+                (sym (len-mid q.p q.l q.b q.c))
+                (lin (len q.p ∷ len q.b ∷ [ len q.c ]) ((v 0 ⊕ v 2) ⊕ cn 1)
+                  (v 0 ⊕ ((v 1 ⊕ v 2) ⊕ cn 1)) refl)
+
+  -- x n を、条件が成り立つまで縮める
+  shrink : {a : Worm Λ} {x : Λ} (k : ℕ) → Shrink a x k
+  unfolding Shrink
+  shrink zero = λ n e r h. elim e [ ]
+  shrink (suc k) = shrink-more (shrink k)
+
+  pub form : (a : Worm Λ) → Form a
+  unfolding Shrink
+  form [] = record { n = []; red = empty; normal = tt }
+  form (x ∷ a) =
+      let f = form a in shrink (suc (len f.n)) f.n (le_refl (suc (len f.n))) (grow f.red) f.normal
+
+  red-len : {a n : Worm Λ} → Red a n → len n ≤ len a
+  red-len empty = zero-le
+  red-len (grow r) = suc-le-suc (red-len r)
+  red-len (skip {l = l} {p} {b} {c} r _ _ _ _ _ _) =
+      le_trans
+        (suc-le-suc (
+          std.Path.subst₂ (λ s t. s ≤ t) (sym (len-app p c)) (sym (len-mid p l b c))
+            (lin (len p ∷ len b ∷ [ len c ]) (v 0 ⊕ v 2) (v 0 ⊕ ((v 1 ⊕ v 2) ⊕ cn 1)) refl)))
+        (red-len r)
+
+  -- ---------------------------------------------------------- 導出
+  -- 足す行の数は、q − e |n| 以下
+  pub record Paid (M : ℕ) (l : Rows Λ) (a b n : Worm Λ) (e q : ℕ) : Type 0 where
+    pub k : ℕ
+    pub add : Add lt M l k a b
+    pub paid : k + e * len n ≤ q
+
+  mod _ {M : ℕ} where
+    -- 前に h をつける
+    front : {l : Rows Λ} {k : ℕ} (h : Worm Λ) {a b : Worm Λ}
+        → From lt M l k a b
+        → len (h ++ a) ≤ M
+        → len (h ++ b) ≤ M
+        → From lt M l (k + len h) (h ++ a) (h ++ b)
+    front [] d p q = d
+    front (x ∷ h) d p q = Nec (front h d (down p) (down q)) p q
+
+    pub forward : {a n : Worm Λ}
+        → Red a n
+        → len a ≤ M
+        → (l : Rows Λ) → Good lt M l
+        → Paid M l a n n 7 (1 + 8 * len a)
+    forward empty w l g = record { k = 1; add = put (A1 w) g; paid = le_refl 1 }
+    forward (grow {x} {a} {n} r) w l g =
+        let f = forward r (down w) l g in
+        let z =
+          put (Nec {n = x} (row f.add.has) w (le_trans (suc-le-suc (red-len r)) w))
+            f.add.grow.good in
+        record {
+          k = f.k + 1;
+          add = record { grow = then f.add.grow z.grow; has = z.has };
+          paid = given f.paid (
+              lin (f.k ∷ len n ∷ [ len a ]) (((v 0 ⊕ cn 1) ⊕ 7 ⊛ (v 1 ⊕ cn 1)) ⊕ (cn 1 ⊕ 8 ⊛ v 2))
+                ((cn 1 ⊕ 8 ⊛ (v 2 ⊕ cn 1)) ⊕ (v 0 ⊕ 7 ⊛ v 1)) refl);
+        }
+    forward (skip {a} {x} {l = m} {p} {b} {c} r o ob s nb q h) w l g = go (forward r w l g)
+      where
+        long : len (x ∷ (p ++ (m ∷ (b ++ c)))) ≤ M
+        long = le_trans (red-len r) w
+
+        cut-len : len (x ∷ (p ++ c)) ≤ M
+        cut-len =
+            le_trans (red-len (skip {x = x} {l = m} {p = p} {b = b} {c = c} r o ob s nb q h)) w
+
+        go :
+            Paid M l a (x ∷ (p ++ (m ∷ (b ++ c)))) (x ∷ (p ++ (m ∷ (b ++ c)))) 7 (1 + 8 * len a)
+            → Paid M l a (x ∷ (p ++ c)) (x ∷ (p ++ c)) 7 (1 + 8 * len a)
+        go f =
+            let z =
+              put
+                (Cut (row f.add.has) (
+                  front (x ∷ p)
+                    (suffix m b c (each (λ y. Stop lt y c) s λ y i. stop-up c (ob y i) s)
+                      (le_trans (len-right (x ∷ p) (m ∷ (b ++ c))) long))
+                    long cut-len))
+                f.add.grow.good in
+            record {
+              k = f.k + suc (zero + (5 * suc (len b) + suc (len p)));
+              add = record { grow = then f.add.grow z.grow; has = z.has };
+              paid =
+                  subst
+                    (λ t.
+                      (f.k + suc (zero + (5 * suc (len b) + suc (len p)))) + 7 * suc t
+                      ≤ 1 + 8 * len a)
+                    (sym (len-app p c))
+                    (given (subst (λ t. f.k + 7 * suc t ≤ 1 + 8 * len a) (len-mid p m b c) f.paid) (
+                      given h (
+                        lin (f.k ∷ len p ∷ len b ∷ len c ∷ [ len a ])
+                          ((((v 0 ⊕ ((cn 0 ⊕ (5 ⊛ (v 2 ⊕ cn 1) ⊕ (v 1 ⊕ cn 1))) ⊕ cn 1))
+                                ⊕ 7 ⊛ ((v 1 ⊕ v 3) ⊕ cn 1))
+                              ⊕ (cn 1 ⊕ 8 ⊛ v 4))
+                            ⊕ v 2)
+                          (((cn 1 ⊕ 8 ⊛ v 4) ⊕ (v 0 ⊕ 7 ⊛ ((v 1 ⊕ ((v 2 ⊕ v 3) ⊕ cn 1)) ⊕ cn 1)))
+                            ⊕ v 1)
+                          refl)));
+            }
+
+    -- 論文の Claim の後半:S = x P、B ≺ S のとき S C ⊢ S λ B C
+    ask-whole : (l : Rows Λ) (s y : Worm Λ) (b : Λ)
+        → Good lt M l
+        → Base L s l
+        → Above lt b s
+        → Above lt b y
+        → Normal L y
+        → Lex L y s
+        → len s ≤ M
+        → suc (suc (len y)) ≤ M
+        → Add lt M l (16 + 19 * len y) s (b ∷ y)
+    ask-whole l s y b g h o o' n q u w =
+        subst (λ z. Add lt M l (16 + 19 * len y) z (b ∷ y)) (append-nil s)
+          (ask L (suc (len y)) l s [] y b g (subst (λ z. Base L z l) (sym (append-nil s)) h) o o' n
+            q (le_refl (suc (len y))) (subst (λ z. len z ≤ M) (sym (append-nil s)) u) w)
+
+    close : {l : Rows Λ} (x : Λ) (p : Worm Λ) (m : Λ) (b c : Worm Λ) (d : Λ)
+        → Over lt m (x ∷ p)
+        → Over lt m b
+        → Stop lt m c
+        → lt m d
+        → len ((x ∷ p) ++ (m ∷ (b ++ c))) ≤ M
+        → ((x ∷ p) ++ c, x ∷ p) ∈ l
+        → (x ∷ p, d ∷ b) ∈ l
+        → From lt M l (5 * suc (len p) + 5) ((x ∷ p) ++ c) ((x ∷ p) ++ (m ∷ (b ++ c)))
+    close {l} x p m b [] d o ob s q w i j =
+        subst (λ z. From lt M l (5 * suc (len p) + 5) ((x ∷ p) ++ []) ((x ∷ p) ++ (m ∷ z)))
+          (sym (append-nil b))
+          (fit (R3 (row i) (Cut (Cut (row i) (row j)) (A3 q (len-end w'))) o w')
+            (lin [ len p ] (cn 4) (5 ⊛ (v 0 ⊕ cn 1) ⊕ cn 5) refl))
+      where
+        w' : len ((x ∷ p) ++ (m ∷ b)) ≤ M
+        w' = subst (λ z. len ((x ∷ p) ++ (m ∷ z)) ≤ M) (append-nil b) w
+
+        len-end : len ((x ∷ p) ++ (m ∷ b)) ≤ M → len (d ∷ b) ≤ M
+        len-end = le_trans (len-right (x ∷ p) (m ∷ b))
+    close {l} x p m b (z ∷ c) d o ob (low s) q w i j =
+        fit
+          (R3 (row i)
+            (Cut
+              (R3 (Cut (row i) (row j))
+                (suffix x p (z ∷ c) (λ y k. low (inl (le-lt L s (o y k)))) w1)
+                (each (lt z) (le-lt L s q) λ y k. le-lt L s (ob y k)) w2)
+              (A3 q w2))
+            o w)
+          (lin [ len p ] ((cn 0 ⊕ (((cn 1 ⊕ 5 ⊛ (v 0 ⊕ cn 1)) ⊕ cn 1) ⊕ cn 2)) ⊕ cn 1)
+            (5 ⊛ (v 0 ⊕ cn 1) ⊕ cn 5) refl)
+      where
+        w2 : len (d ∷ (b ++ (z ∷ c))) ≤ M
+        w2 = le_trans (len-right (x ∷ p) (m ∷ (b ++ (z ∷ c)))) w
+
+        w1 : len ((x ∷ p) ++ (z ∷ c)) ≤ M
+        w1 =
+            le_trans
+              (std.Path.subst₂ (λ s t. suc s ≤ suc t) (sym (len-app p (z ∷ c)))
+                (sym (len-mid p m b (z ∷ c)))
+                (lin (len p ∷ len b ∷ [ len c ]) ((v 0 ⊕ (v 2 ⊕ cn 1)) ⊕ cn 1)
+                  ((v 0 ⊕ ((v 1 ⊕ (v 2 ⊕ cn 1)) ⊕ cn 1)) ⊕ cn 1) refl))
+              w
+
+    expand : (l : Rows Λ) (x : Λ) (p : Worm Λ) (m : Λ) (b c : Worm Λ)
+        → Good lt M l
+        → Over lt m (x ∷ p)
+        → Over lt m b
+        → Stop lt m c
+        → Normal L b
+        → Lex L b (x ∷ p)
+        → len ((x ∷ p) ++ (m ∷ (b ++ c))) ≤ M
+        → len ((x ∷ p) ++ c) ≤ M
+        → Add lt M l
+            ((((6 * suc (len p)) + (16 + 19 * len b)) + suc (suc (len p))) + (5 * suc (len p) + 5))
+            ((x ∷ p) ++ c)
+            ((x ∷ p) ++ (m ∷ (b ++ c)))
+    expand l x p m b c g o ob s nb q w w' = go (least L x (p ++ b)) (base L (x ∷ p) ws g)
+      where
+        ws : len (x ∷ p) ≤ M
+        ws = le_trans (len-left (x ∷ p) c) w'
+
+        wb : suc (suc (len b)) ≤ M
+        wb =
+            le_trans
+              (subst (λ t. suc (suc (len b)) ≤ suc t) (sym (len-mid p m b c))
+                (lin (len p ∷ len b ∷ [ len c ]) (v 1 ⊕ cn 2) ((v 0 ⊕ ((v 1 ⊕ v 2) ⊕ cn 1)) ⊕ cn 1)
+                  refl))
+              w
+
+        go :
+            (d : Λ) × (d ∈ x ∷ (p ++ b)) × Above lt d (x ∷ (p ++ b))
+            → Based L {M = M} (x ∷ p) l (6 * suc (len p))
+            → Add lt M l
+                ((((6 * suc (len p)) + (16 + 19 * len b)) + suc (suc (len p)))
+                  + (5 * suc (len p) + 5))
+                ((x ∷ p) ++ c)
+                ((x ∷ p) ++ (m ∷ (b ++ c)))
+        go d f =
+            let r =
+              ask-whole f.grow.rows (x ∷ p) b d.0 f.grow.good f.all
+                (each (Le lt d.0) (d.2 x here) λ y i. d.2 y (there (in-left b i)))
+                (λ y i. d.2 y (there (in-right p i))) nb q ws wb in
+            let t = put (prefix (x ∷ p) c w') r.grow.good in
+            let z =
+              put
+                (close x p m b c d.0 o ob s
+                  (each (lt m) (o x here)
+                    (λ y i. elim (in-split p i) [ inl j ↦ o y (there j) | inr j ↦ ob y j ]) d.0 d.1)
+                  w t.has (t.grow.keep _ r.has))
+                t.grow.good in
+            record { grow = then (then (then f.grow r.grow) t.grow) z.grow; has = z.has }
+
+    pub backward : {a n : Worm Λ}
+        → Red a n
+        → len a ≤ M
+        → (l : Rows Λ) → Good lt M l
+        → Paid M l n a n 35 (1 + 36 * len a)
+    backward empty w l g = record { k = 1; add = put (A1 w) g; paid = le_refl 1 }
+    backward (grow {x} {a} {n} r) w l g =
+        let f = backward r (down w) l g in
+        let z =
+          put (Nec {n = x} (row f.add.has) (le_trans (suc-le-suc (red-len r)) w) w)
+            f.add.grow.good in
+        record {
+          k = f.k + 1;
+          add = record { grow = then f.add.grow z.grow; has = z.has };
+          paid = given f.paid (
+              lin (f.k ∷ len n ∷ [ len a ]) (((v 0 ⊕ cn 1) ⊕ 35 ⊛ (v 1 ⊕ cn 1)) ⊕ (cn 1 ⊕ 36 ⊛ v 2))
+                ((cn 1 ⊕ 36 ⊛ (v 2 ⊕ cn 1)) ⊕ (v 0 ⊕ 35 ⊛ v 1)) refl);
+        }
+    backward (skip {a} {x} {l = m} {p} {b} {c} r o ob s nb q h) w l g = go (backward r w l g)
+      where
+        long : len (x ∷ (p ++ (m ∷ (b ++ c)))) ≤ M
+        long = le_trans (red-len r) w
+
+        cut-len : len (x ∷ (p ++ c)) ≤ M
+        cut-len =
+            le_trans (red-len (skip {x = x} {l = m} {p = p} {b = b} {c = c} r o ob s nb q h)) w
+
+        go :
+            Paid M l (x ∷ (p ++ (m ∷ (b ++ c)))) a (x ∷ (p ++ (m ∷ (b ++ c)))) 35 (1 + 36 * len a)
+            → Paid M l (x ∷ (p ++ c)) a (x ∷ (p ++ c)) 35 (1 + 36 * len a)
+        go f =
+            let y = expand f.add.grow.rows x p m b c f.add.grow.good o ob s nb q long cut-len in
+            let z = put (Cut (row y.has) (row (y.grow.keep _ f.add.has))) y.grow.good in
+            record {
+              k =
+                  (f.k
+                    + ((((6 * suc (len p)) + (16 + 19 * len b)) + suc (suc (len p)))
+                        + (5 * suc (len p) + 5)))
+                  + 1;
+              add = record { grow = then (then f.add.grow y.grow) z.grow; has = z.has };
+              paid =
+                  subst
+                    (λ t.
+                      ((f.k
+                            + ((((6 * suc (len p)) + (16 + 19 * len b)) + suc (suc (len p)))
+                                + (5 * suc (len p) + 5)))
+                          + 1)
+                        + 35 * suc t
+                      ≤ 1 + 36 * len a)
+                    (sym (len-app p c))
+                    (given (subst (λ t. f.k + 35 * suc t ≤ 1 + 36 * len a) (len-mid p m b c) f.paid)
+                      (given (wormlab.Lin.times-right 12 h) (
+                        lin (f.k ∷ len p ∷ len b ∷ len c ∷ [ len a ])
+                          (((((v 0
+                                    ⊕ (((6 ⊛ (v 1 ⊕ cn 1) ⊕ (cn 16 ⊕ 19 ⊛ v 2)) ⊕ (v 1 ⊕ cn 2))
+                                        ⊕ (5 ⊛ (v 1 ⊕ cn 1) ⊕ cn 5)))
+                                  ⊕ cn 1)
+                                ⊕ 35 ⊛ ((v 1 ⊕ v 3) ⊕ cn 1))
+                              ⊕ (cn 1 ⊕ 36 ⊛ v 4))
+                            ⊕ 12 ⊛ v 2)
+                          (((cn 1 ⊕ 36 ⊛ v 4) ⊕ (v 0 ⊕ 35 ⊛ ((v 1 ⊕ ((v 2 ⊕ v 3) ⊕ cn 1)) ⊕ cn 1)))
+                            ⊕ 12 ⊛ v 1)
+                          refl)));
+            }
+
+  -- ---------------------------------------------------------- 正規形の間の導出
+  record Head (x : Λ) (a : Worm Λ) : Type 0 where
+    w : Worm Λ
+    r : Worm Λ
+    whole : a ≡ w ++ r
+    above : Above lt x w
+    rest : wormlab.Wc.Decide.Low lt x r
+
+  head-of : (x : Λ) (a : Worm Λ) → Head x a
+  head-of x [] = record {
+    w = [];
+    r = [];
+    whole = refl;
+    above = λ y m. elim m [ ];
+    rest = wormlab.Wc.Decide.end;
+  }
+  head-of x (z ∷ a) = elim (lt-or-le L z x) [
+    | inl p ↦ record {
+      w = [];
+      r = z ∷ a;
+      whole = refl;
+      above = λ y m. elim m [ ];
+      rest = wormlab.Wc.Decide.low z a p;
+    }
+    | inr p ↦
+        let h = head-of x a in
+        record {
+          w = z ∷ h.w;
+          r = h.r;
+          whole = ap (λ t. z ∷ t) h.whole;
+          above = each (Le lt x) p h.above;
+          rest = h.rest;
+        }
+  ]
+
+  none-good : {M : ℕ} → Good lt M []
+  none-good = record { dag = none; short = λ s m. elim m [ ] }
+
+  -- W ≺ Y なら Y ⊢ x W
+  lex-below : (x : Λ) (w y : Worm Λ)
+      → Above lt x w
+      → Above lt x y
+      → Normal L w
+      → Lex L w y
+      → WDer lt y (x ∷ w)
+  lex-below x w y ow oy n q =
+      let M = suc (suc (len w + len y)) in
+      let u : len y ≤ M = lin (len w ∷ [ len y ]) (v 1) ((v 0 ⊕ v 1) ⊕ cn 2) refl in
+      let s = base L {M = M} y u none-good in
+      let t =
+        ask-whole s.grow.rows y w x s.grow.good s.all oy ow n q u
+          (lin (len w ∷ [ len y ]) (v 0 ⊕ cn 2) ((v 0 ⊕ v 1) ⊕ cn 2) refl) in
+      dag-sound t.grow.good.dag y (x ∷ w) t.has
+
+  -- A ⊢ x Y なら、Y は h_x(A) より小さい
+  below : (a : Worm Λ) (x : Λ) (y : Worm Λ) (h : Head x a)
+      → Normal L a
+      → Above lt x y
+      → WDer lt a (x ∷ y)
+      → Lex L y h.w
+  below a x y h n oy d = elim (lex-tri L h.w y) [
+    | inr q ↦ q
+    | inl q ↦ absurd (
+        refute L (λ a b. to-rc) (irreflexive L) x h.w h.r y h.above h.rest (back q)
+          (to-rc (subst (λ z. WDer lt z (x ∷ y)) h.whole d)))
+  ]
+    where
+      ends : {r : Worm Λ} → wormlab.Wc.Decide.Low lt x r → (z : Λ) → z ∈ h.w → Stop lt z r
+      ends wormlab.Wc.Decide.end z i = end
+      ends (wormlab.Wc.Decide.low c r p) z i = low (inl (lt-le L p (h.above z i)))
+
+      back : LexEq L h.w y → WDer lt (x ∷ y) (x ∷ h.w)
+      back (inl e) = subst (λ z. WDer lt (x ∷ y) (x ∷ z)) (sym e) (refl⊢ (x ∷ y))
+      back (inr q) =
+          WDer.Cut
+            (WDer.Nec (
+              lex-below x h.w y h.above oy
+                (normal-left L h.w h.r (ends h.rest) (subst (Normal L) h.whole n)) q))
+            WDer.A2
+
+  mod _ {M : ℕ} (a : Worm Λ) (na : Normal L a) (wa : len a ≤ M) where
+    one : (x : Λ) (y : Worm Λ)
+        → Above lt x y
+        → Normal L y
+        → WDer lt a (x ∷ y)
+        → suc (suc (len y)) ≤ M
+        → (l : Rows Λ) → Good lt M l
+        → Base L a l
+        → Add lt M l (16 + 19 * len y) a (x ∷ y)
+    one x y oy n d w l g b =
+        let h = head-of x a in
+        subst (λ z. Add lt M l (16 + 19 * len y) z (x ∷ y)) (sym h.whole)
+          (ask L (suc (len y)) l h.w h.r y x g (subst (λ z. Base L z l) h.whole b) h.above oy n
+            (below a x y h na oy d) (le_refl (suc (len y))) (subst (λ z. len z ≤ M) h.whole wa) w)
+
+    -- 論文の Thm 6.9 の Claim:左から右への狭義の最小値で切って、右から (R3) でつなぐ
+    gather : (x : Λ) (y w : Worm Λ)
+        → Above lt x y
+        → Normal L (y ++ w)
+        → WDer lt a (x ∷ (y ++ w))
+        → suc (suc (len (y ++ w))) ≤ M
+        → (l : Rows Λ) → Good lt M l
+        → Base L a l
+        → Add lt M l (17 + 19 * (len y + len w)) a (x ∷ (y ++ w))
+    gather x y [] oy n d u l g b =
+        let e = append-nil y in
+        let t =
+          one x y oy (subst (Normal L) e n) (subst (λ z. WDer lt a (x ∷ z)) e d)
+            (subst (λ z. suc (suc (len z)) ≤ M) e u) l g b in
+        record {
+          grow = wider (lin [ len y ] (cn 16 ⊕ 19 ⊛ v 0) (cn 17 ⊕ 19 ⊛ (v 0 ⊕ cn 0)) refl) t.grow;
+          has = subst (λ z. (a, x ∷ z) ∈ t.grow.rows) (sym e) t.has;
+        }
+    gather x y (z ∷ w) oy n d u l g b =
+        go (lt-or-le L z x) (λ n' d' u' l g b. gather z [] w (λ m i. elim i [ ]) n' d' u' l g b)
+          λ o n' d' u'. gather x (y ++ [ z ]) w o n' d' u' l g b
+      where
+        G : ℕ → Worm Λ → Type 0
+        G k c = Add lt M l k a c
+
+        go :
+            lt z x ⊎ Le lt x z
+            → (Normal L w
+                → WDer lt a (z ∷ w)
+                → suc (suc (len w)) ≤ M
+                → (l : Rows Λ) → Good lt M l
+                → Base L a l
+                → Add lt M l (17 + 19 * (zero + len w)) a (z ∷ w))
+            → (Above lt x (y ++ [ z ])
+                → Normal L ((y ++ [ z ]) ++ w)
+                → WDer lt a (x ∷ ((y ++ [ z ]) ++ w))
+                → suc (suc (len ((y ++ [ z ]) ++ w))) ≤ M
+                → Add lt M l (17 + 19 * (len (y ++ [ z ]) + len w)) a (x ∷ ((y ++ [ z ]) ++ w)))
+            → Add lt M l (17 + 19 * (len y + suc (len w))) a (x ∷ (y ++ (z ∷ w)))
+        go (inr p) _ f =
+            let e = append_assoc y [ z ] w in
+            std.Path.subst₂ (λ k c. Add lt M l (17 + 19 * k) a (x ∷ c))
+              (ap (λ t. t + len w) (len-app y [ z ]) ∙ std.Nat.suc-add (len y) (len w)) e
+              (f
+                (λ m i. elim (in-split y i) [
+                  | inl j ↦ oy m j
+                  | inr j ↦ each (Le lt x) p (λ q k. elim k [ ]) m j
+                ])
+                (subst (Normal L) (sym e) n) (subst (λ c. WDer lt a (x ∷ c)) (sym e) d)
+                (subst (λ c. suc (suc (len c)) ≤ M) (sym e) u))
+        go (inl p) f _ =
+            let t =
+              one x y oy (normal-left L y (z ∷ w) (λ m i. low (inl (lt-le L p (oy m i)))) n)
+                (WDer.Cut d (wormlab.Wc.Basic.prefix (x ∷ y) (z ∷ w)))
+                (le_trans (suc-le-suc (suc-le-suc (len-left y (z ∷ w)))) u) l g b in
+            let r =
+              f (normal-right L y (z ∷ w) n).1
+                (WDer.Cut d (
+                  wormlab.Wc.Basic.suffix (x ∷ y) w
+                    (each (Le lt z) (inl p) λ m i. inl (lt-le L p (oy m i)))))
+                (le_trans (suc-le-suc (le_trans (len-right y (z ∷ w)) (le_step (le_refl _)))) u)
+                t.grow.rows t.grow.good (base-keep L t.grow.keep a b) in
+            let s =
+              put
+                (R3 (row (r.grow.keep _ t.has)) (row r.has)
+                  (each (lt z) p λ m i. lt-le L p (oy m i)) (down u))
+                r.grow.good in
+            record {
+              grow =
+                  wider
+                    (lin (len y ∷ [ len w ])
+                      (((cn 16 ⊕ 19 ⊛ v 0) ⊕ (cn 17 ⊕ 19 ⊛ (cn 0 ⊕ v 1))) ⊕ cn 1)
+                      (cn 17 ⊕ 19 ⊛ (v 0 ⊕ (v 1 ⊕ cn 1))) refl)
+                    (then (then t.grow r.grow) s.grow);
+              has = s.has;
+            }
+
+    -- 正規形の間の導出:6 |A| + 19 |B| + 1 行以下
+    between : (b : Worm Λ)
+        → Normal L b
+        → WDer lt a b
+        → suc (len b) ≤ M
+        → (l : Rows Λ) → Good lt M l
+        → Add lt M l (1 + 6 * len a + 19 * len b) a b
+    between [] nb d u l g =
+        let t = put (A1 wa) g in
+        record {
+          grow = wider (lin [ len a ] (cn 1) ((cn 1 ⊕ 6 ⊛ v 0) ⊕ cn 0) refl) t.grow;
+          has = t.has;
+        }
+    between (x ∷ b) nb d u l g =
+        let s = base L {M = M} a wa g in
+        let t = gather x [] b (λ m i. elim i [ ]) nb.1 d u s.grow.rows s.grow.good s.all in
+        record {
+          grow =
+              wider
+                (lin (len a ∷ [ len b ]) (6 ⊛ v 0 ⊕ (cn 17 ⊕ 19 ⊛ (cn 0 ⊕ v 1)))
+                  ((cn 1 ⊕ 6 ⊛ v 0) ⊕ 19 ⊛ (v 1 ⊕ cn 1)) refl)
+                (then s.grow t.grow);
+          has = t.has;
+        }
+
+  -- 論文の Thm 6.9(Theorem B(i))
+  pub record Linear (a b : Worm Λ) (M : ℕ) : Type 0 where
+    pub rows : Rows Λ
+    pub dag : Dag lt rows
+    pub has : (a, b) ∈ rows
+    pub size : len rows ≤ 8 * len a + 36 * len b + 5
+    pub short : (s : Worm Λ × Worm Λ) → s ∈ rows → Short M s
+
+  pub linear : (a b : Worm Λ) (M : ℕ) → WDer lt a b → len a ≤ M → suc (len b) ≤ M → Linear a b M
+  linear a b M d wa wb = go (form a) (form b)
+    where
+      go : Form a → Form b → Linear a b M
+      go f h =
+          let p = forward f.red wa [] none-good in
+          let p' = backward f.red wa [] none-good in
+          let q = forward h.red (down wb) [] none-good in
+          let e =
+            WDer.Cut (dag-sound p'.add.grow.good.dag f.n a p'.add.has)
+              (WDer.Cut d (dag-sound q.add.grow.good.dag b h.n q.add.has)) in
+          let m =
+            between f.n f.normal (le_trans (red-len f.red) wa) h.n h.normal e
+              (le_trans (suc-le-suc (red-len h.red)) wb) p.add.grow.rows p.add.grow.good in
+          let r = backward h.red (down wb) m.grow.rows m.grow.good in
+          let z =
+            put
+              (Cut (row (r.add.grow.keep _ (m.grow.keep _ p.add.has)))
+                (Cut (row (r.add.grow.keep _ m.has)) (row r.add.has)))
+              r.add.grow.good in
+          let t = then (then (then p.add.grow m.grow) r.add.grow) z.grow in
+          record {
+            rows = t.rows;
+            dag = t.good.dag;
+            has = z.has;
+            size = le_trans t.size (
+                given p.paid (
+                  given r.paid (
+                    lin (p.k ∷ r.k ∷ len f.n ∷ len h.n ∷ len a ∷ [ len b ])
+                      ((((((v 0 ⊕ ((cn 1 ⊕ 6 ⊛ v 2) ⊕ 19 ⊛ v 3)) ⊕ v 1) ⊕ cn 2) ⊕ cn 0)
+                          ⊕ (cn 1 ⊕ 8 ⊛ v 4))
+                        ⊕ (cn 1 ⊕ 36 ⊛ v 5))
+                      ((((8 ⊛ v 4 ⊕ 36 ⊛ v 5) ⊕ cn 5) ⊕ (v 0 ⊕ 7 ⊛ v 2)) ⊕ (v 1 ⊕ 35 ⊛ v 3))
+                      refl)));
+            short = t.good.short;
+          }

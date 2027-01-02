@@ -1,0 +1,490 @@
+-- 上がってから下りる含意を、下向きの式 R に直す計画。論文「導出の長さ」§5 の R と Prop 5.10。
+--   Plan Γ τ :列 Γ の式(どれも ⟨b⟩χ)を 1 度ずつ使って τ を作る計画
+--     leaf   :τ の因子の ⟨b⟩χ をそのまま使う
+--     make   :Γ の中の並び S から、先に u を作っておく
+--     drop   :辺 m を下りて a に着き、⟨l⟩a を言う(l ≤ m、Γ の番号は m より小さい)
+--     ride   :辺 m を下りた点で ⟨l⟩a を言う
+--   script p :計画 p に沿った、下向きの式 R
+--   follow   :R ∧ G ⊢ τ(G は Γ の 2-3 木の形の連言)の木の導出で、O(|R| log n) 歩のもの
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl
+from std.Nat use
+    add-le-add, le_refl, le_step, le_trans, suc, suc-le-suc, zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌^◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from wormlab.Lin use cn, given, lin, times-right, v, ◌⊕◌, ◌⊛◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Bag use
+    All, Bag, Below, Kids, Layer, Tree, bag, bag-join, bag-one, bag-only, bag-small, bag-split, box,
+    bulk, bulk-left, bulk-right, close, dia, empty, fall, has-lt, leaf, lower, plain, some, three,
+    two
+from wormlab.Rc.Bound use conj, here, left, push, right
+from wormlab.Rc.Descent use bulk-load, load, load-app
+from wormlab.Rc.Price use
+    Pr, Small, fits, free, ix, of, onleft, onright, side, small, small-fst, small-snd, small-under,
+    small◇, wt, ◌#◌, ◌&◌, ◌▸◌
+from wormlab.Rc.Size use Sz, cut!, down, fst!, id!, j!, nec!, pair!, size, snd!, top!
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Rc.Tree use Low
+from wormlab.Wc.Basic use Le, in-left, in-right
+from wormlab.Wc.Syntax use ◌∈◌
+
+-- 変数の因子だけを残す
+abbrev pub strip : {Λ : Type 0} → Spf Λ → Spf Λ
+strip ⊤ = ⊤
+strip (atom p) = atom p
+strip (a ⋏ b) = strip a ⋏ strip b
+strip (⟨ l ⟩ a) = ⊤
+
+-- ⟨b⟩χ の因子の列
+abbrev pub modals : {Λ : Type 0} → Spf Λ → List (Spf Λ)
+modals ⊤ = []
+modals (atom p) = []
+modals (a ⋏ b) = modals a ++ modals b
+modals (⟨ l ⟩ a) = [ ⟨ l ⟩ a ]
+
+pub data Plan {Λ : Type 0} (lt : Λ → Λ → Type 0) : List (Spf Λ) → Spf Λ → Type 0 where
+  leaf : (a : Spf Λ) → Plan lt (modals a) a
+  make : (X : List (Spf Λ)) {S Y : List (Spf Λ)} {u t : Spf Λ}
+      → Plan lt S u
+      → Plan lt (X ++ (u ∷ Y)) t
+      → Plan lt (X ++ (S ++ Y)) t
+  drop : {m l : Λ} {a : Spf Λ} {Γ : List (Spf Λ)}
+      → Le lt l m
+      → All (Below lt m) Γ
+      → Plan lt Γ a
+      → Plan lt Γ (⟨ l ⟩ a)
+  ride : {m l : Λ} {a : Spf Λ} {Γ : List (Spf Λ)}
+      → Le lt l m
+      → All (Below lt m) Γ
+      → Plan lt Γ (⟨ l ⟩ a)
+      → Plan lt Γ (⟨ l ⟩ a)
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} where
+  abbrev pub script : {Γ : List (Spf Λ)} {t : Spf Λ} → Plan lt Γ t → Spf Λ
+  script (leaf a) = strip a
+  script (make X p q) = script p ⋏ script q
+  script (drop {m} h b p) = ⟨ m ⟩ script p
+  script (ride {m} h b p) = ⟨ m ⟩ script p
+
+  modals-load : (a : Spf Λ) → load (modals a) ≤ size a
+  modals-load ⊤ = zero-le
+  modals-load (atom p) = zero-le
+  modals-load (a ⋏ b) =
+      subst (λ t. t ≤ size (a ⋏ b)) (sym (load-app (modals a) (modals b)))
+        (le_step (add-le-add (modals-load a) (modals-load b)))
+  modals-load (⟨ l ⟩ a) = le_refl (suc (size a))
+
+  -- 使う式の大きさの和は、作る式の大きさ以下
+  pub plan-load : {Γ : List (Spf Λ)} {t : Spf Λ} → Plan lt Γ t → load Γ ≤ size t
+  plan-load (leaf a) = modals-load a
+  plan-load {t} (make X {S} {Y} {u} p q) =
+      subst (λ n. n ≤ size t) (sym (load-app X (S ++ Y) ∙ ap (λ n. load X + n) (load-app S Y)))
+        (le_trans (add-le-add (le_refl (load X)) (add-le-add (plan-load p) (le_refl (load Y))))
+          (subst (λ n. n ≤ size t) (load-app X (u ∷ Y)) (plan-load q)))
+  plan-load (drop h b p) = le_step (plan-load p)
+  plan-load (ride h b p) = plan-load p
+
+  -- 木の番号がどれも m より小さければ、J で ⟨m⟩ の中に入る
+  low-kids : {T : Spf Λ → List (Spf Λ) → Type 0} {m : Λ}
+      → ((a : Spf Λ) (Γ : List (Spf Λ)) → T a Γ → All (Below lt m) Γ → Low lt m a)
+      → {a : Spf Λ} {Γ : List (Spf Λ)} → Kids T a Γ
+      → All (Below lt m) Γ
+      → Low lt m a
+  low-kids f (two {Γ} {Δ} s t) b =
+      (f _ _ s λ x i. b x (in-left Δ i), f _ _ t λ x i. b x (in-right Γ i))
+  low-kids f (three {Γ} {Δ} {Θ} s t r) b = (f _ _ s λ x i. b x (in-left (Δ ++ Θ) i),
+      (f _ _ t λ x i. b x (in-right Γ (in-left Θ i)),
+      f _ _ r λ x i. b x (in-right Γ (in-right Δ i))))
+
+  low-layer : {T : Spf Λ → List (Spf Λ) → Type 0} {m : Λ}
+      → ((a : Spf Λ) (Γ : List (Spf Λ)) → T a Γ → All (Below lt m) Γ → Low lt m a)
+      → {a : Spf Λ} {Γ : List (Spf Λ)} → Layer lt T a Γ
+      → (IsLinear lt)
+      → All (Below lt m) Γ
+      → Low lt m a
+  low-layer f (plain k) L b = low-kids f k b
+  low-layer f (box o n k) L b = has-lt L n b
+
+  low-tree :
+      IsLinear lt
+      → (h : ℕ) {m : Λ} {a : Spf Λ} {Γ : List (Spf Λ)} → Tree lt h a Γ
+      → All (Below lt m) Γ
+      → Low lt m a
+  low-tree L zero {m} (wormlab.Rc.Bag.Leaf.leaf {a}) b = one (b a wormlab.Wc.Syntax.◌∈◌.here)
+    where
+      one : {a : Spf Λ} → Below lt m a → Low lt m a
+      one (dia q) = q
+  low-tree L (suc h) t b = low-layer (λ a Γ u q. low-tree L h u q) t L b
+
+mod _ {Λ : Type 0} where
+  wt-conj : (w : ℕ) (a : Spf Λ) → wt w a ≡ w * conj a
+  wt-conj w ⊤ = sym (std.Nat.mul-one w)
+  wt-conj w (atom p) = sym (std.Nat.mul-one w)
+  wt-conj w (a ⋏ b) =
+      std.Nat.add_comm w (wt w a + wt w b)
+      ∙ (ap (λ t. t + w)
+          (std.Path.ap₂ (λ s t. s + t) (wt-conj w a) (wt-conj w b)
+            ∙ sym (std.Nat.mul-add w (conj a) (conj b))))
+  wt-conj w (⟨ l ⟩ a) = sym (std.Nat.mul-one w)
+
+  wt-strip : (w : ℕ) (a : Spf Λ) → wt w (strip a) ≡ wt w a
+  wt-strip w ⊤ = refl
+  wt-strip w (atom p) = refl
+  wt-strip w (a ⋏ b) = std.Path.ap₂ (λ s t. w + (s + t)) (wt-strip w a) (wt-strip w b)
+  wt-strip w (⟨ l ⟩ a) = refl
+
+  strip-size : (a : Spf Λ) → size (strip a) ≤ size a
+  strip-size ⊤ = le_refl 1
+  strip-size (atom p) = le_refl 1
+  strip-size (a ⋏ b) = suc-le-suc (add-le-add (strip-size a) (strip-size b))
+  strip-size (⟨ l ⟩ a) = suc-le-suc zero-le
+
+-- ------------------------------------------------------------ 導出
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) {B M : ℕ} (room : 16 * suc B ≤ M)
+    (nz : 1 ≤ B) {K : ℕ} (big : 178 ≤ K) (l : ℕ) (deep : (h : ℕ) → 2 ^ h ≤ B → h ≤ l) where
+  abbrev pub T : ℕ
+  T = K * suc l
+
+  T-big : 178 ≤ T
+  T-big = le_trans big (std.Nat.le-add_left K (K * l))
+
+  abbrev pub Pile : Spf Λ → List (Spf Λ) → Type 0
+  Pile = Bag L room nz {w = 22} big l deep
+
+  small1 : {e : Spf Λ} {Γ : List (Spf Λ)} → Pile e Γ → bulk Γ ≤ B → Small B 1 e
+  small1 p b = bag-small L room nz {w = 22} big l deep p b
+
+  -- ⟨m⟩Q ∧ G ⊢ ⟨m⟩(Q ∧ g)。g は G を 1 つの因子にまとめたもの
+  record Crossed (m : Λ) (Q G : Spf Λ) (Γ : List (Spf Λ)) : Type 0 where
+    g : Spf Λ
+    it : Pile g Γ
+    light : wt 22 g ≤ 22
+    der : Pr lt 22 M 11 (⟨ m ⟩ Q ⋏ G) (⟨ m ⟩ (Q ⋏ g))
+
+  cross : {m : Λ} {Q G : Spf Λ} {Γ : List (Spf Λ)}
+      → Pile G Γ
+      → All (Below lt m) Γ
+      → bulk Γ ≤ B
+      → Small B 1 (⟨ m ⟩ Q)
+      → Crossed m Q G Γ
+  cross {m} {Q} (bag empty) b q u =
+      let u0 = small1 (bag empty) zero-le in
+      let u1 = fits room (small◇ m (small-under u & u0)) refl in
+      record {
+        g = ⊤;
+        it = bag empty;
+        light = le_refl 22;
+        der =
+            of {k = 6}
+              (cut! (fst! (fits room (u & u0) refl)) (
+                nec! (fits room u refl) u1 (
+                  pair! (down u1) (id! (fits room (small-under u) refl))
+                    (top! (fits room (small-under u) refl) (fits room u0 refl)))))
+              (lin [] (cn 28) (cn 77) refl);
+      }
+  cross {m} {Q} {G} {Γ} (bag (some {h} t)) b q u =
+      let uG = small1 (bag (some t)) q in
+      let c = close L {M = M} h t (λ x i. weak (b x i)) (fits room (small◇ m uG) refl) in
+      let uc = small1 (bag (some c.tree)) q in
+      let uQ = small-under u in
+      let s1 = fits room (u & uG) refl in
+      let s2 = fits room (small◇ m (uQ & uG)) refl in
+      record {
+        g = ⟨ c.l ⟩ c.a;
+        it = bag (some c.tree);
+        light = le_refl 22;
+        der =
+            of
+              (cut!
+                (pair! (fits room (u & uc) refl) (fst! s1) (
+                  cut! (push ⊤ M m Q G (low-tree L h t b) s2)
+                    (cut! (nec! s2 (fits room (small◇ m uG) refl) (snd! (down s2))) c.der)))
+                (j! (has-lt L c.has b) (fits room (u & uc) refl)))
+              (subst
+                (λ n.
+                  suc (suc (1 + suc (22 * conj G + suc (2 + 3))) + 1) + 22 ≤ 11 + (22 + (22 + n)))
+                (sym (wt-conj 22 G))
+                (lin [ conj G ]
+                  (((((cn 1 ⊕ ((22 ⊛ v 0 ⊕ cn 6) ⊕ cn 1)) ⊕ cn 1) ⊕ cn 1) ⊕ cn 1) ⊕ cn 22)
+                  (cn 11 ⊕ (cn 22 ⊕ (cn 22 ⊕ 22 ⊛ v 0))) refl));
+      }
+    where
+      weak : {a : Spf Λ} → Below lt m a → wormlab.Rc.Bag.Under lt m a
+      weak (dia p) = dia (inl p)
+
+  pub record Followed (r G t : Spf Λ) : Type 0 where
+    pub n : ℕ
+    pub der : Pr lt 22 M n (r ⋏ G) t
+    pub pays : n + wt 22 r ≤ 30 * (T * size r)
+
+  -- 歩数が定数の場合
+  quick : {r G t : Spf Λ} {k : ℕ}
+      → Sz lt M k (r ⋏ G) t
+      → k ≤ 10
+      → wt 22 r ≤ 22
+      → wt 22 t ≤ 44
+      → 1 ≤ size r
+      → Followed r G t
+  quick {r} {G} {t} {k} d h i j o = record {
+    n = k + 22;
+    der = of d (
+        given j (
+          lin (k ∷ wt 22 t ∷ wt 22 r ∷ [ wt 22 G ]) ((v 0 ⊕ v 1) ⊕ cn 44)
+            (((v 0 ⊕ cn 22) ⊕ (cn 22 ⊕ (v 2 ⊕ v 3))) ⊕ v 1) refl));
+    pays = given h (
+        given i (
+          given T-big (
+            given (times-right 30 (times-right T o)) (
+              lin (k ∷ wt 22 r ∷ T ∷ [ T * size r ])
+                (((((v 0 ⊕ cn 22) ⊕ v 1) ⊕ cn 10) ⊕ cn 22) ⊕ v 2 ⊕ 30 ⊛ v 3)
+                ((((30 ⊛ v 3 ⊕ v 0) ⊕ v 1) ⊕ cn 178) ⊕ 30 ⊛ (cn 0 ⊕ v 2)) refl))));
+  }
+
+  small-strip : {a : Spf Λ} → Small B 1 a → Small B 1 (strip a)
+  small-strip {a} u = record { le = le_trans (suc-le-suc (strip-size a)) u.le }
+
+  -- 因子をそのまま使う
+  follow-leaf :
+      (a G : Spf Λ) → Pile G (modals a) → Small B 1 a → bulk (modals a) ≤ B → Followed (strip a) G a
+  follow-leaf ⊤ G g u b =
+      quick {t = ⊤} (top! (fits room (u & small1 g b) refl) (fits room u refl))
+        (lin [] (cn 1) (cn 10) refl) (le_refl 22) (lin [] (cn 22) (cn 44) refl) (le_refl 1)
+  follow-leaf (atom p) G g u b =
+      quick {t = atom p} (fst! (fits room (u & small1 g b) refl)) (lin [] (cn 1) (cn 10) refl)
+        (le_refl 22) (lin [] (cn 22) (cn 44) refl) (le_refl 1)
+  follow-leaf (⟨ m ⟩ a) G g u b =
+      subst (λ z. Followed ⊤ z (⟨ m ⟩ a)) (sym (bag-only L room nz {w = 22} big l deep g))
+        (quick {t = ⟨ m ⟩ a} (snd! (fits room (small1 (bag empty) zero-le & u) refl))
+          (lin [] (cn 1) (cn 10) refl) (le_refl 22) (lin [] (cn 22) (cn 44) refl) (le_refl 1))
+  follow-leaf (a ⋏ c) G g u b =
+      let s = bag-split L room nz {w = 22} big l deep (modals a) (modals c) g b in
+      let ba = le_trans (bulk-left (modals a) (modals c)) b in
+      let bc = le_trans (bulk-right (modals a) (modals c)) b in
+      let f = follow-leaf a s.l' s.left (small-fst u) ba in
+      let h = follow-leaf c s.r' s.right (small-snd u) bc in
+      let uG = small1 g b in
+      let ua = small-strip (small-fst u) in
+      let uc = small-strip (small-snd u) in
+      let ul = small1 s.left ba in
+      let ur = small1 s.right bc in
+      record {
+        n = suc ((6 + 10 * T) + suc (23 + (5 + (f.n + h.n))));
+        der =
+            onright (fits room ((ua & uc) & uG) refl) (fits room ((ua & uc) & (ul & ur)) refl) s.der
+            ▸ free
+                ((ix (left (left here)) # ix (right (left here)))
+                  # (ix (left (right here)) # ix (right (right here))))
+                (fits room ((ua & uc) & (ul & ur)) refl) (fits room ((ua & ul) & (uc & ur)) refl)
+                (lin (wt 22 (strip a) ∷ wt 22 (strip c) ∷ wt 22 s.l' ∷ [ wt 22 s.r' ])
+                  (cn 23 ⊕ (cn 22 ⊕ ((cn 22 ⊕ (v 0 ⊕ v 2)) ⊕ (cn 22 ⊕ (v 1 ⊕ v 3)))))
+                  (cn 23 ⊕ (cn 22 ⊕ ((cn 22 ⊕ (v 0 ⊕ v 1)) ⊕ (cn 22 ⊕ (v 2 ⊕ v 3))))) refl)
+            ▸ side (fits room ((ua & ul) & (uc & ur)) refl) (fits room u refl) f.der h.der;
+        pays =
+            subst
+              (λ t.
+                suc ((6 + 10 * T) + suc (23 + (5 + (f.n + h.n))))
+                  + (22 + (wt 22 (strip a) + wt 22 (strip c)))
+                ≤ 30 * (t + T))
+              (sym (std.Nat.mul-add T (size (strip a)) (size (strip c))))
+              (given f.pays (
+                given h.pays (
+                  given T-big (
+                    lin
+                      (T
+                        ∷ f.n
+                        ∷ h.n
+                        ∷ wt 22 (strip a)
+                        ∷ wt 22 (strip c)
+                        ∷ T * size (strip a)
+                        ∷ [ T * size (strip c) ])
+                      ((((((cn 6 ⊕ 10 ⊛ v 0) ⊕ ((cn 23 ⊕ (cn 5 ⊕ (v 1 ⊕ v 2))) ⊕ cn 1)) ⊕ cn 1)
+                            ⊕ (cn 22 ⊕ (v 3 ⊕ v 4)))
+                          ⊕ 30 ⊛ v 5)
+                        ⊕ 30 ⊛ v 6
+                        ⊕ v 0)
+                      (((30 ⊛ ((v 5 ⊕ v 6) ⊕ v 0) ⊕ (v 1 ⊕ v 3)) ⊕ (v 2 ⊕ v 4)) ⊕ cn 178) refl))));
+      }
+
+  fits-load : {Γ : List (Spf Λ)} {t : Spf Λ} → Plan lt Γ t → 3 * size t ≤ B → bulk Γ ≤ B
+  fits-load {Γ} p b = le_trans (bulk-load Γ) (le_trans (times-right 3 (plan-load p)) b)
+
+  small2 : {Γ : List (Spf Λ)} {m : Λ} {a : Spf Λ}
+      → Plan lt Γ (⟨ m ⟩ a)
+      → 3 * size (⟨ m ⟩ a) ≤ B
+      → suc (size a) ≤ M
+  small2 {m} {a} p b =
+      fits room (small (⟨ m ⟩ a) (le_trans (lin [ size a ] (v 0 ⊕ cn 1) (3 ⊛ (v 0 ⊕ cn 1)) refl) b))
+        refl
+
+  inside : {m : Λ} {r G : Spf Λ} {Γ : List (Spf Λ)}
+      → Small B 1 (⟨ m ⟩ r)
+      → (x : Crossed m r G Γ) → bulk Γ ≤ B
+      → suc (size (r ⋏ x.g)) ≤ M
+  inside {m} u x b = fits room (small◇ m (small-under u & small1 x.it b)) refl
+
+  -- 辺を越えたあとの歩数
+  over :
+      {m c : Λ} {r G a t : Spf Λ} {Γ : List (Spf Λ)} (x : Crossed m r G Γ) (f : Followed r x.g t)
+      (k : ℕ)
+      → k ≤ f.der.j + 5
+      → Sz lt M k (⟨ m ⟩ (r ⋏ x.g)) (⟨ c ⟩ a)
+      → Followed (⟨ m ⟩ r) G (⟨ c ⟩ a)
+  over {r} {t} x f k h d = record {
+    n = suc (11 + (f.n + wt 22 r + 49));
+    der =
+        x.der
+        ▸ of d (
+            given h (
+              given f.der.paid (
+                given x.light (
+                  lin (k ∷ f.der.j ∷ f.n ∷ wt 22 r ∷ wt 22 x.g ∷ [ wt 22 t ])
+                    ((((v 0 ⊕ cn 22) ⊕ (v 1 ⊕ cn 5)) ⊕ (v 2 ⊕ (cn 22 ⊕ (v 3 ⊕ v 4)))) ⊕ cn 22)
+                    ((((((v 2 ⊕ v 3) ⊕ cn 49) ⊕ cn 22) ⊕ v 0) ⊕ (v 1 ⊕ v 5)) ⊕ v 4) refl))));
+    pays = given f.pays (
+        given T-big (
+          lin (f.n ∷ wt 22 r ∷ T ∷ [ T * size r ])
+            ((((cn 11 ⊕ ((v 0 ⊕ v 1) ⊕ cn 49)) ⊕ cn 1) ⊕ cn 22) ⊕ 30 ⊛ v 3 ⊕ v 2)
+            ((30 ⊛ (v 3 ⊕ v 2) ⊕ (v 0 ⊕ v 1)) ⊕ cn 178) refl));
+  }
+
+  -- 論文の Prop 5.10
+  pub follow : {Γ : List (Spf Λ)} {t : Spf Λ} (p : Plan lt Γ t) (G : Spf Λ)
+      → Pile G Γ
+      → Small B 1 (script p)
+      → 3 * size t ≤ B
+      → Followed (script p) G t
+  follow (leaf a) G g u b =
+      follow-leaf a G g (small a (le_trans (lin [ size a ] (v 0) (3 ⊛ v 0) refl) b))
+        (fits-load (leaf a) b)
+  follow {t} (make X {S} {Y} {u = x} p q) G g u b =
+      let eu : 3 * size x ≤ B =
+        le_trans
+          (times-right 3 (
+            le_trans
+              (subst (λ n. size x ≤ n) (sym (load-app X (x ∷ Y)))
+                (lin (load X ∷ size x ∷ [ load Y ]) (v 1) (v 0 ⊕ (v 1 ⊕ v 2)) refl))
+              (plan-load q)))
+          b in
+      let b0 = fits-load (make X p q) b in
+      let b1 = fits-load q b in
+      let bX = le_trans (bulk-left X (S ++ Y)) b0 in
+      let bSY = le_trans (bulk-right X (S ++ Y)) b0 in
+      let bS = le_trans (bulk-left S Y) bSY in
+      let bY = le_trans (bulk-right S Y) bSY in
+      let bxY = le_trans (bulk-right X (x ∷ Y)) b1 in
+      let s = bag-split L room nz {w = 22} big l deep X (S ++ Y) g b0 in
+      let r = bag-split L room nz {w = 22} big l deep S Y s.right bSY in
+      let f = follow p r.l' r.left (small-fst u) eu in
+      let j =
+        bag-join L room nz {w = 22} big l deep (bag-one L room nz {w = 22} big l deep x) r.right
+          bxY in
+      let k = bag-join L room nz {w = 22} big l deep s.left j.it b1 in
+      let h = follow q k.g k.it (small-snd u) b in
+      let up = small-fst u in
+      let uq = small-snd u in
+      let ux = small x (le_trans (lin [ size x ] (v 0) (3 ⊛ v 0) refl) eu) in
+      let uG = small1 g b0 in
+      let uX = small1 s.left bX in
+      let uSY = small1 s.right bSY in
+      let uS = small1 r.left bS in
+      let uY = small1 r.right bY in
+      let uj = small1 j.it bxY in
+      let uk = small1 k.it b1 in
+      record {
+        n = suc (
+            (6 + suc (10 * T + (6 + 10 * T)))
+            + suc (
+                33
+                + suc (
+                    (6 + (6 + (6 + f.n)))
+                    + suc ((6 + (6 + 2 * T)) + suc ((6 + 2 * T) + suc (7 + h.n))))));
+        der =
+            onright (fits room ((up & uq) & uG) refl)
+              (fits room ((up & uq) & (uX & (uS & uY))) refl)
+              (s.der ▸ onright (fits room (uX & uSY) refl) (fits room (uX & (uS & uY)) refl) r.der)
+            ▸ free
+                ((ix (right (left here))
+                    # ((ix (left (left here)) # ix (right (right (left here))))
+                        # ix (right (right (right here)))))
+                  # ix (left (right here)))
+                (fits room ((up & uq) & (uX & (uS & uY))) refl)
+                (fits room ((uX & ((up & uS) & uY)) & uq) refl)
+                (lin
+                  (wt 22 (script p) ∷ wt 22 (script q) ∷ wt 22 s.l' ∷ wt 22 r.l' ∷ [ wt 22 r.r' ])
+                  (cn 33
+                    ⊕ (cn 22 ⊕ ((cn 22 ⊕ (v 2 ⊕ (cn 22 ⊕ ((cn 22 ⊕ (v 0 ⊕ v 3)) ⊕ v 4)))) ⊕ v 1)))
+                  (cn 33
+                    ⊕ (cn 22 ⊕ ((cn 22 ⊕ (v 0 ⊕ v 1)) ⊕ (cn 22 ⊕ (v 2 ⊕ (cn 22 ⊕ (v 3 ⊕ v 4)))))))
+                  refl)
+            ▸ onleft (fits room ((uX & ((up & uS) & uY)) & uq) refl)
+                (fits room ((uX & (ux & uY)) & uq) refl)
+                (onright (fits room (uX & ((up & uS) & uY)) refl) (fits room (uX & (ux & uY)) refl)
+                  (onleft (fits room ((up & uS) & uY) refl) (fits room (ux & uY) refl) f.der))
+            ▸ onleft (fits room ((uX & (ux & uY)) & uq) refl) (fits room ((uX & uj) & uq) refl)
+                (onright (fits room (uX & (ux & uY)) refl) (fits room (uX & uj) refl) j.der)
+            ▸ onleft (fits room ((uX & uj) & uq) refl) (fits room (uk & uq) refl) k.der
+            ▸ free (ix (right here) # ix (left here)) (fits room (uk & uq) refl)
+                (fits room (uq & uk) refl)
+                (lin (wt 22 (script q) ∷ [ wt 22 k.g ]) (cn 7 ⊕ (cn 22 ⊕ (v 0 ⊕ v 1)))
+                  (cn 7 ⊕ (cn 22 ⊕ (v 1 ⊕ v 0))) refl)
+            ▸ h.der;
+        pays =
+            subst
+              (λ z.
+                suc (
+                    (6 + suc (10 * T + (6 + 10 * T)))
+                    + suc (
+                        33
+                        + suc (
+                            (6 + (6 + (6 + f.n)))
+                            + suc ((6 + (6 + 2 * T)) + suc ((6 + 2 * T) + suc (7 + h.n))))))
+                  + (22 + (wt 22 (script p) + wt 22 (script q)))
+                ≤ 30 * (z + T))
+              (sym (std.Nat.mul-add T (size (script p)) (size (script q))))
+              (given f.pays (
+                given h.pays (
+                  given T-big (
+                    lin
+                      (T
+                        ∷ f.n
+                        ∷ h.n
+                        ∷ wt 22 (script p)
+                        ∷ wt 22 (script q)
+                        ∷ T * size (script p)
+                        ∷ [ T * size (script q) ])
+                      (((((((cn 6 ⊕ ((10 ⊛ v 0 ⊕ (cn 6 ⊕ 10 ⊛ v 0)) ⊕ cn 1))
+                                  ⊕ ((cn 33
+                                        ⊕ (((cn 6 ⊕ (cn 6 ⊕ (cn 6 ⊕ v 1)))
+                                              ⊕ (((cn 6 ⊕ (cn 6 ⊕ 2 ⊛ v 0))
+                                                    ⊕ (((cn 6 ⊕ 2 ⊛ v 0) ⊕ ((cn 7 ⊕ v 2) ⊕ cn 1))
+                                                        ⊕ cn 1))
+                                                  ⊕ cn 1))
+                                            ⊕ cn 1))
+                                      ⊕ cn 1))
+                                ⊕ cn 1)
+                              ⊕ (cn 22 ⊕ (v 3 ⊕ v 4)))
+                            ⊕ 30 ⊛ v 5)
+                          ⊕ 30 ⊛ v 6)
+                        ⊕ v 0)
+                      (((30 ⊛ ((v 5 ⊕ v 6) ⊕ v 0) ⊕ (v 1 ⊕ v 3)) ⊕ (v 2 ⊕ v 4)) ⊕ cn 178) refl))));
+      }
+  follow (drop {m} {l = c} {a} h o p) G g u b =
+      let bΓ = fits-load (drop h o p) b in
+      let x = cross g o bΓ u in
+      let f =
+        follow p x.g x.it (small-under u)
+          (le_trans (times-right 3 (le_step (le_refl (size a)))) b) in
+      over x f (suc (suc f.der.j + 1)) (le_step (le_step (le_refl (suc (suc f.der.j + 1))))) (
+        cut! (nec! (inside u x bΓ) (small2 (drop h o p) b) f.der.der)
+          (lower L h (small2 (drop h o p) b)))
+  follow (ride {m} {l = c} {a} h o p) G g u b =
+      let bΓ = fits-load (ride h o p) b in
+      let x = cross g o bΓ u in
+      let f = follow p x.g x.it (small-under u) b in
+      let w =
+        fits room
+          (small◇ m
+            (small (⟨ c ⟩ a) (le_trans (lin [ size a ] (v 0 ⊕ cn 1) (3 ⊛ (v 0 ⊕ cn 1)) refl) b)))
+          refl in
+      over x f (suc (suc f.der.j + 3)) (le_refl (suc (suc f.der.j + 3)))
+        (cut! (nec! (inside u x bΓ) w f.der.der) (fall L h w))

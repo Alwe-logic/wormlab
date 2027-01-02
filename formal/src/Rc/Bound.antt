@@ -35,7 +35,7 @@ pos (a ⋏ b) = suc-le-suc zero-le
 pos (⟨ k ⟩ a) = suc-le-suc zero-le
 
 -- 連言の因子の数
-abbrev conj : {Λ : Type 0} → Spf Λ → ℕ
+abbrev pub conj : {Λ : Type 0} → Spf Λ → ℕ
 conj ⊤ = 1
 conj (atom p) = 1
 conj (a ⋏ b) = suc (conj a + conj b)
@@ -190,7 +190,7 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (φ : Spf Λ) where
   -- ---------------------------------------------------------------- 導出の列
 
   mod _ (M : ℕ) where
-    proj : {θ a : Spf Λ} (f : Fac θ a) → size a ≤ M → Sz lt M (2 * gap f + 1) a θ
+    pub proj : {θ a : Spf Λ} (f : Fac θ a) → size a ≤ M → Sz lt M (2 * gap f + 1) a θ
     proj here p = id! p
     proj (left {a} {b} f) p =
         more (lin [ gap f ] (cn 1 ⊕ (2 ⊛ v 0 ⊕ cn 1) ⊕ cn 1) (2 ⊛ (v 0 ⊕ cn 1) ⊕ cn 1) refl)
@@ -200,7 +200,7 @@ mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (φ : Spf Λ) where
           (cut! (snd! p) (proj f (le_trans (le_step (le-add_left (size b) (size a))) p)))
 
     -- J のくり返し
-    push : (k : Λ) (c γ : Spf Λ)
+    pub push : (k : Λ) (c γ : Spf Λ)
         → Low lt k γ
         → size c + size γ + 2 ≤ M
         → Sz lt M (22 * conj γ) (⟨ k ⟩ c ⋏ γ) (⟨ k ⟩ (c ⋏ γ))

@@ -1,0 +1,1397 @@
+-- 式の列を、2-3 木の形の連言で表す。論文「導出の長さ」§5 の O(n log n) の証明の道具。
+--   Tree h E Γ :E は列 Γ の式を葉にもつ高さ h の 2-3 木。節は、連言か、⟨l⟩ のついた連言
+--                (⟨l⟩ がつくのは、Γ の式がどれも ⟨b⟩θ で、l がその b の最大のとき)
+--   Pack h E Γ :Γ が空(E = ⊤)の場合も含めたもの
+-- つなぐ(join)・切る(cut-at)は、高さの差に比例する歩数でできる。
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use
+    add-le-add, le_refl, le_step, le_trans, suc, suc-le-suc, two-pow-succ, zero, zero-le, ℕ, ◌*◌,
+    ◌+◌, ◌^◌, ◌≤◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from wormlab.Lin use cn, given, lin, times-right, v, ◌⊕◌, ◌⊛◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Bound use here, left, right
+from wormlab.Rc.Price use
+    Pr, Small, cheap, fits, free, ix, looser, nil, of, onleft, onright, side, small, small◇, wt,
+    ◌#◌, ◌&◌, ◌▸◌
+from wormlab.Rc.Size use Sz, cut!, down, four!, fst!, id!, mono!, more, nec!, pair!, rhs, size, snd!
+from wormlab.Rc.Syntax use Spf, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Wc.Basic use Le, each, in-left, in-right, in-split, le-le, lt-or-le
+from wormlab.Wc.Syntax use here, ◌∈◌
+
+-- ------------------------------------------------------------ 列
+-- ⟨b⟩θ で b ≤ l / b < l
+pub data Under {Λ : Type 0} (lt : Λ → Λ → Type 0) (l : Λ) : Spf Λ → Type 0 where
+  dia : {b : Λ} {a : Spf Λ} → Le lt b l → Under lt l (⟨ b ⟩ a)
+
+pub data Below {Λ : Type 0} (lt : Λ → Λ → Type 0) (l : Λ) : Spf Λ → Type 0 where
+  dia : {b : Λ} {a : Spf Λ} → lt b l → Below lt l (⟨ b ⟩ a)
+
+abbrev pub All : {X : Type 0} → (X → Type 0) → List X → Type 0
+All {X} P Γ = (x : X) → x ∈ Γ → P x
+
+-- l は Γ のある式の番号
+pub record Has {Λ : Type 0} (l : Λ) (Γ : List (Spf Λ)) : Type 0 where
+  pub a : Spf Λ
+  pub at : (⟨ l ⟩ a) ∈ Γ
+
+-- 列の式の大きさの和。木のつなぎ目の分として 1 つにつき 2 を足す
+abbrev pub bulk : {Λ : Type 0} → List (Spf Λ) → ℕ
+bulk [] = zero
+bulk (a ∷ Γ) = (size a + 2) + bulk Γ
+
+pub bulk-app : {Λ : Type 0} (Γ Δ : List (Spf Λ)) → bulk (Γ ++ Δ) ≡ bulk Γ + bulk Δ
+bulk-app [] Δ = sym (std.Nat.zero-add (bulk Δ))
+bulk-app (a ∷ Γ) Δ =
+    ap (λ t. (size a + 2) + t) (bulk-app Γ Δ)
+    ∙ sym (std.Nat.add_assoc (size a + 2) (bulk Γ) (bulk Δ))
+
+-- ------------------------------------------------------------ 木
+pub data Kids {Λ : Type 0} (T : Spf Λ → List (Spf Λ) → Type 0) : Spf Λ → List (Spf Λ) → Type 0 where
+  two : {a b : Spf Λ} {Γ Δ : List (Spf Λ)} → T a Γ → T b Δ → Kids T (a ⋏ b) (Γ ++ Δ)
+  three : {a b c : Spf Λ} {Γ Δ Θ : List (Spf Λ)}
+      → T a Γ
+      → T b Δ
+      → T c Θ
+      → Kids T (a ⋏ (b ⋏ c)) (Γ ++ (Δ ++ Θ))
+
+pub data Leaf {Λ : Type 0} : Spf Λ → List (Spf Λ) → Type 0 where
+  leaf : {a : Spf Λ} → Leaf a [ a ]
+
+pub data Layer {Λ : Type 0} (lt : Λ → Λ → Type 0) (T : Spf Λ → List (Spf Λ) → Type 0)
+    : Spf Λ → List (Spf Λ) → Type 0 where
+  plain : {a : Spf Λ} {Γ : List (Spf Λ)} → Kids T a Γ → Layer lt T a Γ
+  box : {l : Λ} {a : Spf Λ} {Γ : List (Spf Λ)}
+      → All (Under lt l) Γ
+      → Has l Γ
+      → Kids T a Γ
+      → Layer lt T (⟨ l ⟩ a) Γ
+
+abbrev pub Tree : {Λ : Type 0} → (Λ → Λ → Type 0) → ℕ → Spf Λ → List (Spf Λ) → Type 0
+Tree lt zero a Γ = Leaf a Γ
+Tree lt (suc h) a Γ = Layer lt (Tree lt h) a Γ
+
+pub data Pack {Λ : Type 0} (lt : Λ → Λ → Type 0) : ℕ → Spf Λ → List (Spf Λ) → Type 0 where
+  empty : Pack lt zero ⊤ []
+  some : {h : ℕ} {e : Spf Λ} {Γ : List (Spf Λ)} → Tree lt h e Γ → Pack lt h e Γ
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} where
+  kids-size : {T : Spf Λ → List (Spf Λ) → Type 0}
+      → ((a : Spf Λ) (Γ : List (Spf Λ)) → T a Γ → size a + 2 ≤ bulk Γ)
+      → {a : Spf Λ} {Γ : List (Spf Λ)} → Kids T a Γ
+      → size a + 3 ≤ bulk Γ
+  kids-size f (two {a} {b} {Γ} {Δ} s t) =
+      subst (λ n. size (a ⋏ b) + 3 ≤ n) (sym (bulk-app Γ Δ))
+        (le_trans
+          (lin (size a ∷ [ size b ]) ((v 0 ⊕ v 1) ⊕ cn 4) ((v 0 ⊕ cn 2) ⊕ (v 1 ⊕ cn 2)) refl)
+          (add-le-add (f _ _ s) (f _ _ t)))
+  kids-size f (three {a} {b} {c} {Γ} {Δ} {Θ} s t u) =
+      subst (λ n. size (a ⋏ (b ⋏ c)) + 3 ≤ n)
+        (sym (bulk-app Γ (Δ ++ Θ) ∙ ap (λ n. bulk Γ + n) (bulk-app Δ Θ)))
+        (le_trans
+          (lin (size a ∷ size b ∷ [ size c ]) ((v 0 ⊕ ((v 1 ⊕ v 2) ⊕ cn 1)) ⊕ cn 4)
+            ((v 0 ⊕ cn 2) ⊕ ((v 1 ⊕ cn 2) ⊕ (v 2 ⊕ cn 2))) refl)
+          (add-le-add (f _ _ s) (add-le-add (f _ _ t) (f _ _ u))))
+
+  layer-size : {T : Spf Λ → List (Spf Λ) → Type 0}
+      → ((a : Spf Λ) (Γ : List (Spf Λ)) → T a Γ → size a + 2 ≤ bulk Γ)
+      → {a : Spf Λ} {Γ : List (Spf Λ)} → Layer lt T a Γ
+      → size a + 2 ≤ bulk Γ
+  layer-size f (plain {a} k) = le_trans (le_step (le_refl (size a + 2))) (kids-size f k)
+  layer-size f (box _ _ k) = kids-size f k
+
+  -- |E| + 2 は列の大きさ以下
+  pub tree-size : (h : ℕ) {a : Spf Λ} {Γ : List (Spf Λ)} → Tree lt h a Γ → size a + 2 ≤ bulk Γ
+  tree-size zero (leaf {a}) = le_refl (size a + 2)
+  tree-size (suc h) t = layer-size (λ a Γ u. tree-size h u) t
+
+  kids-height : {T : Spf Λ → List (Spf Λ) → Type 0} (m : ℕ)
+      → ((a : Spf Λ) (Γ : List (Spf Λ)) → T a Γ → m ≤ bulk Γ)
+      → {a : Spf Λ} {Γ : List (Spf Λ)} → Kids T a Γ
+      → m + m ≤ bulk Γ
+  kids-height m f (two {Γ} {Δ} s t) =
+      subst (λ n. m + m ≤ n) (sym (bulk-app Γ Δ)) (add-le-add (f _ _ s) (f _ _ t))
+  kids-height m f (three {Γ} {Δ} {Θ} s t u) =
+      subst (λ n. m + m ≤ n) (sym (bulk-app Γ (Δ ++ Θ) ∙ ap (λ n. bulk Γ + n) (bulk-app Δ Θ)))
+        (add-le-add (f _ _ s) (le_trans (f _ _ t) (std.Nat.le-add_right (bulk Δ) (bulk Θ))))
+
+  layer-kids : {T : Spf Λ → List (Spf Λ) → Type 0} {a : Spf Λ} {Γ : List (Spf Λ)}
+      → Layer lt T a Γ
+      → (b : Spf Λ) × Kids T b Γ
+  layer-kids (plain {a} k) = (a, k)
+  layer-kids (box {a} _ _ k) = (a, k)
+
+  -- 高さは列の大きさの対数以下
+  pub tree-height : (h : ℕ) {a : Spf Λ} {Γ : List (Spf Λ)} → Tree lt h a Γ → 2 ^ h ≤ bulk Γ
+  tree-height zero (leaf {a}) = lin [ size a ] (cn 1) ((v 0 ⊕ cn 2) ⊕ cn 0) refl
+  tree-height (suc h) {Γ = Γ} t =
+      subst (λ n. n ≤ bulk Γ) (sym (two-pow-succ h))
+        (kids-height (2 ^ h) (λ a Γ u. tree-height h u) (layer-kids t).1)
+
+-- ------------------------------------------------------------ ⟨l⟩ をつける・はずす
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  raise-one : {l m : Λ} {a : Spf Λ} → Le lt l m → Under lt l a → Under lt m a
+  raise-one h (dia q) = dia (le-le L q h)
+
+  raise : {l m : Λ} {Γ : List (Spf Λ)} → Le lt l m → All (Under lt l) Γ → All (Under lt m) Γ
+  raise h p x i = raise-one h (p x i)
+
+  record Peak (Γ : List (Spf Λ)) : Type 0 where
+    l : Λ
+    top : All (Under lt l) Γ
+    has : Has l Γ
+
+  all-app : {P : Spf Λ → Type 0} {Γ Δ : List (Spf Λ)} → All P Γ → All P Δ → All P (Γ ++ Δ)
+  all-app {Γ = Γ} p q x i = elim (in-split Γ i) [ inl j ↦ p x j | inr j ↦ q x j ]
+
+  higher : {Γ Δ : List (Spf Λ)} → Peak Γ → Peak Δ → Peak (Γ ++ Δ)
+  higher {Γ} {Δ} p q = elim (lt-or-le L p.l q.l) [
+    | inl h ↦ record {
+      l = q.l;
+      top = all-app (raise (inl h) p.top) q.top;
+      has = record { a = q.has.a; at = in-right Γ q.has.at };
+    }
+    | inr h ↦ record {
+      l = p.l;
+      top = all-app p.top (raise h q.top);
+      has = record { a = p.has.a; at = in-left Δ p.has.at };
+    }
+  ]
+
+  -- 空でない列の最大の番号
+  kids-peak : {T : Spf Λ → List (Spf Λ) → Type 0} {m : Λ}
+      → ((a : Spf Λ) (Γ : List (Spf Λ)) → T a Γ → All (Under lt m) Γ → Peak Γ)
+      → {a : Spf Λ} {Γ : List (Spf Λ)} → Kids T a Γ
+      → All (Under lt m) Γ
+      → Peak Γ
+  kids-peak f (two {Γ} {Δ} s t) p =
+      higher (f _ _ s λ x i. p x (in-left Δ i)) (f _ _ t λ x i. p x (in-right Γ i))
+  kids-peak f (three {Γ} {Δ} {Θ} s t u) p = higher (f _ _ s λ x i. p x (in-left (Δ ++ Θ) i)) (
+      higher (f _ _ t λ x i. p x (in-right Γ (in-left Θ i)))
+        (f _ _ u λ x i. p x (in-right Γ (in-right Δ i))))
+
+  peak :
+      (h : ℕ) {m : Λ} {a : Spf Λ} {Γ : List (Spf Λ)} → Tree lt h a Γ → All (Under lt m) Γ → Peak Γ
+  peak zero (leaf {a}) p = one (p a here)
+    where
+      one : {m : Λ} {a : Spf Λ} → Under lt m a → Peak [ a ]
+      one (dia {b} {a} q) = record {
+        l = b;
+        top = each (Under lt b) (dia (inr refl)) λ x i. elim i [ ];
+        has = record { a = a; at = here };
+      }
+  peak (suc h) t p = kids-peak (λ a Γ u q. peak h u q) (layer-kids t).1 p
+
+  has-le : {l m : Λ} {Γ : List (Spf Λ)} → Has l Γ → All (Under lt m) Γ → Le lt l m
+  has-le h p = go (p _ h.at)
+    where
+      go : {l m : Λ} {a : Spf Λ} → Under lt m (⟨ l ⟩ a) → Le lt l m
+      go (dia q) = q
+
+  pub has-lt : {l m : Λ} {Γ : List (Spf Λ)} → Has l Γ → All (Below lt m) Γ → lt l m
+  has-lt h p = go (p _ h.at)
+    where
+      go : {l m : Λ} {a : Spf Λ} → Below lt m (⟨ l ⟩ a) → lt l m
+      go (dia q) = q
+
+  mod _ {M : ℕ} where
+    pub lower : {l m : Λ} {a : Spf Λ} → Le lt l m → suc (size a) ≤ M → Sz lt M 1 (⟨ m ⟩ a) (⟨ l ⟩ a)
+    lower (inl h) p = mono! h p
+    lower {m = m} {a = a} (inr e) p = subst (λ k. Sz lt M 1 (⟨ m ⟩ a) (⟨ k ⟩ a)) (sym e) (id! p)
+
+    -- ⟨m⟩⟨l⟩a ⊢ ⟨l⟩a
+    pub fall : {l m : Λ} {a : Spf Λ}
+        → Le lt l m
+        → suc (suc (size a)) ≤ M
+        → Sz lt M 3 (⟨ m ⟩ ⟨ l ⟩ a) (⟨ l ⟩ a)
+    fall h p = cut! (lower h p) (four! p)
+
+    pub record Closed (h : ℕ) (m : Λ) (e : Spf Λ) (Γ : List (Spf Λ)) : Type 0 where
+      pub l : Λ
+      pub a : Spf Λ
+      pub tree : Tree lt h (⟨ l ⟩ a) Γ
+      pub has : Has l Γ
+      pub der : Sz lt M 3 (⟨ m ⟩ e) (⟨ l ⟩ a)
+
+    -- m が Γ の番号以上なら、⟨m⟩E ⊢ ⟨l⟩E'
+    pub close : (h : ℕ) {m : Λ} {e : Spf Λ} {Γ : List (Spf Λ)}
+        → Tree lt h e Γ
+        → All (Under lt m) Γ
+        → suc (size e) ≤ M
+        → Closed h m e Γ
+    close zero (leaf {a}) p u = go (p a here) u
+      where
+        go : {m : Λ} {a : Spf Λ} → Under lt m a → suc (size a) ≤ M → Closed zero m a [ a ]
+        go (dia {b} {a} q) u = record {
+          l = b;
+          a = a;
+          tree = leaf;
+          has = record { a = a; at = here };
+          der = fall q u;
+        }
+    close (suc h) {m} {e} {Γ} t p u = go t p (peak (suc h) t p) u
+      where
+        go : {e : Spf Λ} {Γ : List (Spf Λ)}
+            → Layer lt (Tree lt h) e Γ
+            → All (Under lt m) Γ
+            → Peak Γ
+            → suc (size e) ≤ M
+            → Closed (suc h) m e Γ
+        go (plain {a} k) p q u = record {
+          l = q.l;
+          a = a;
+          tree = box q.top q.has k;
+          has = q.has;
+          der = more (suc-le-suc zero-le) (lower (has-le q.has p) u);
+        }
+        go (box {l} {a} o n k) p q u = record {
+          l = l;
+          a = a;
+          tree = box o n k;
+          has = n;
+          der = fall (has-le n p) u;
+        }
+
+-- ------------------------------------------------------------ 開く
+pub bulk-left : {Λ : Type 0} (Γ Δ : List (Spf Λ)) → bulk Γ ≤ bulk (Γ ++ Δ)
+bulk-left Γ Δ =
+    subst (λ n. bulk Γ ≤ n) (sym (bulk-app Γ Δ)) (std.Nat.le-add_right (bulk Γ) (bulk Δ))
+
+pub bulk-right : {Λ : Type 0} (Γ Δ : List (Spf Λ)) → bulk Δ ≤ bulk (Γ ++ Δ)
+bulk-right Γ Δ =
+    subst (λ n. bulk Δ ≤ n) (sym (bulk-app Γ Δ)) (std.Nat.le-add_left (bulk Δ) (bulk Γ))
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) {B M : ℕ} (room : 16 * suc B ≤ M) where
+  pub tree-small : (h : ℕ) {a : Spf Λ} {Γ : List (Spf Λ)} → Tree lt h a Γ → bulk Γ ≤ B → Small B 1 a
+  tree-small h {a} t b =
+      small a (le_trans (le_trans (std.Nat.le-add_right (size a) 2) (tree-size h t)) b)
+
+  mod _ {w : ℕ} where
+    record Opened (h : ℕ) (e : Spf Λ) (Γ : List (Spf Λ)) : Type 0 where
+      e' : Spf Λ
+      kids : Kids (Tree lt h) e' Γ
+      der : Pr lt w M (24 + 4 * w) e e'
+
+    unbox : (h : ℕ) (l : Λ) (e : Spf Λ) (Γ : List (Spf Λ))
+        → All (Under lt l) Γ
+        → Kids (Tree lt h) e Γ
+        → Small B 1 (⟨ l ⟩ e)
+        → bulk Γ ≤ B
+        → Opened h (⟨ l ⟩ e) Γ
+    unbox h l _ _ o (two {a} {b} {Γ} {Δ} s t) u q =
+        let sa = tree-small h s (le_trans (bulk-left Γ Δ) q) in
+        let sb = tree-small h t (le_trans (bulk-right Γ Δ) q) in
+        let fa = fits room (small◇ l sa) refl in
+        let fb = fits room (small◇ l sb) refl in
+        let c = close L {M = M} h s (λ x i. o x (in-left Δ i)) fa in
+        let d = close L {M = M} h t (λ x i. o x (in-right Γ i)) fb in
+        let su = fits room u refl in
+        let sc = tree-small h c.tree (le_trans (bulk-left Γ Δ) q) in
+        let sd = tree-small h d.tree (le_trans (bulk-right Γ Δ) q) in
+        record {
+          e' = ⟨ c.l ⟩ c.a ⋏ ⟨ d.l ⟩ d.a;
+          kids = two c.tree d.tree;
+          der =
+              of {k = 13}
+                (pair! (fits room (sc & sd) refl) (cut! (nec! su fa (fst! (down su))) c.der)
+                  (cut! (nec! su fb (snd! (down su))) d.der))
+                (lin [ w ] (cn 13 ⊕ (v 0 ⊕ (v 0 ⊕ v 0))) ((cn 24 ⊕ 4 ⊛ v 0) ⊕ v 0) refl);
+        }
+    unbox h l _ _ o (three {a} {b} {c} {Γ} {Δ} {Θ} s t r) u q =
+        let qr = le_trans (bulk-right Γ (Δ ++ Θ)) q in
+        let fa = fits room (small◇ l (tree-small h s (le_trans (bulk-left Γ (Δ ++ Θ)) q))) refl in
+        let fb = fits room (small◇ l (tree-small h t (le_trans (bulk-left Δ Θ) qr))) refl in
+        let fc = fits room (small◇ l (tree-small h r (le_trans (bulk-right Δ Θ) qr))) refl in
+        let x = close L {M = M} h s (λ x i. o x (in-left (Δ ++ Θ) i)) fa in
+        let y = close L {M = M} h t (λ x i. o x (in-right Γ (in-left Θ i))) fb in
+        let z = close L {M = M} h r (λ x i. o x (in-right Γ (in-right Δ i))) fc in
+        let su = fits room u refl in
+        let sx = tree-small h x.tree (le_trans (bulk-left Γ (Δ ++ Θ)) q) in
+        let sy = tree-small h y.tree (le_trans (bulk-left Δ Θ) qr) in
+        let sz = tree-small h z.tree (le_trans (bulk-right Δ Θ) qr) in
+        let sub = snd! {lt = lt} (down su) in
+        record {
+          e' = ⟨ x.l ⟩ x.a ⋏ (⟨ y.l ⟩ y.a ⋏ ⟨ z.l ⟩ z.a);
+          kids = three x.tree y.tree z.tree;
+          der =
+              of {k = 24}
+                (pair! (fits room (sx & (sy & sz)) refl) (cut! (nec! su fa (fst! (down su))) x.der)
+                  (pair! (fits room (sy & sz) refl)
+                    (cut! (nec! su fb (cut! sub (fst! (rhs sub)))) y.der)
+                    (cut! (nec! su fc (cut! sub (snd! (rhs sub)))) z.der)))
+                (lin [ w ] (cn 24 ⊕ (v 0 ⊕ (v 0 ⊕ (v 0 ⊕ (v 0 ⊕ v 0))))) ((cn 24 ⊕ 4 ⊛ v 0) ⊕ v 0)
+                  refl);
+        }
+
+    open-up :
+        (h : ℕ) {e : Spf Λ} {Γ : List (Spf Λ)} → Tree lt (suc h) e Γ → bulk Γ ≤ B → Opened h e Γ
+    open-up h t q = go t (tree-small (suc h) t q) q
+      where
+        go : {e : Spf Λ} {Γ : List (Spf Λ)}
+            → Layer lt (Tree lt h) e Γ
+            → Small B 1 e
+            → bulk Γ ≤ B
+            → Opened h e Γ
+        go (plain {a} k) u q = record {
+          e' = a;
+          kids = k;
+          der =
+              of {k = 1} (id! (fits room u refl))
+                (lin (w ∷ [ wt w a ]) (cn 1 ⊕ v 1) ((cn 24 ⊕ 4 ⊛ v 0) ⊕ v 1) refl);
+        }
+        go (box {l} {a} {Γ} o n k) u q = unbox h l a Γ o k u q
+
+  -- ---------------------------------------------------------- つなぐ
+  pub data Up (k : ℕ) : ℕ → Type 0 where
+    level : Up k k
+    above : {h : ℕ} → Up k h → Up k (suc h)
+
+  abbrev pub gap-up : {k h : ℕ} → Up k h → ℕ
+  gap-up level = zero
+  gap-up (above u) = suc (gap-up u)
+
+  -- 高さ h の木 1 本か 2 本
+  data Out (T : Spf Λ → List (Spf Λ) → Type 0) : Spf Λ → List (Spf Λ) → Type 0 where
+    solo : {a : Spf Λ} {Γ : List (Spf Λ)} → T a Γ → Out T a Γ
+    pair : {a b : Spf Λ} {Γ Δ : List (Spf Λ)} → T a Γ → T b Δ → Out T (a ⋏ b) (Γ ++ Δ)
+
+  out-small :
+      (h : ℕ) {a : Spf Λ} {Γ : List (Spf Λ)} → Out (Tree lt h) a Γ → bulk Γ ≤ B → Small B 2 a
+  out-small h (solo t) b = looser 2 (tree-small h t b) refl
+  out-small h (pair {Γ} {Δ} s t) b =
+      tree-small h s (le_trans (bulk-left Γ Δ) b) & tree-small h t (le_trans (bulk-right Γ Δ) b)
+
+  mod _ {w K : ℕ} (big : 90 + 4 * w ≤ K) where
+    record Pushed (h n : ℕ) (e : Spf Λ) (Γ : List (Spf Λ)) : Type 0 where
+      g : Spf Λ
+      out : Out (Tree lt h) g Γ
+      der : Pr lt w M n e g
+
+    right-two : (h : ℕ) {a b f : Spf Λ} {Γ Δ Θ : List (Spf Λ)} {n : ℕ}
+        → Tree lt h a Γ
+        → Tree lt h b Δ
+        → Small B 1 f
+        → Pushed h n (b ⋏ f) (Δ ++ Θ)
+        → bulk (Γ ++ (Δ ++ Θ)) ≤ B
+        → Pushed (suc h) (n + 22) ((a ⋏ b) ⋏ f) ((Γ ++ Δ) ++ Θ)
+    right-two h {a} {b} {f} {Γ} {Δ} {Θ} {n} s t uf p q =
+        subst (λ Ξ. Pushed (suc h) (n + 22) ((a ⋏ b) ⋏ f) Ξ) (sym (append_assoc Γ Δ Θ))
+          (record {
+            g = a ⋏ p.g;
+            out = go p.out;
+            der = cheap (lin [ n ] ((cn 15 ⊕ (cn 6 ⊕ v 0)) ⊕ cn 1) (v 0 ⊕ cn 22) refl) (
+                free (ix (left (left here)) # (ix (left (right here)) # ix (right here)))
+                  (fits room ((sa & sb) & uf) refl) (fits room (sa & (sb & uf)) refl)
+                  (lin (w ∷ wt w a ∷ wt w b ∷ [ wt w f ])
+                    (cn 15 ⊕ (v 0 ⊕ (v 1 ⊕ (v 0 ⊕ (v 2 ⊕ v 3)))))
+                    (cn 15 ⊕ (v 0 ⊕ ((v 0 ⊕ (v 1 ⊕ v 2)) ⊕ v 3))) refl)
+                ▸ onright (fits room (sa & (sb & uf)) refl) (fits room (sa & sp) refl) p.der);
+          })
+      where
+        q' : bulk (Δ ++ Θ) ≤ B
+        q' = le_trans (bulk-right Γ (Δ ++ Θ)) q
+
+        sa : Small B 1 a
+        sa = tree-small h s (le_trans (bulk-left Γ (Δ ++ Θ)) q)
+
+        sb : Small B 1 b
+        sb = tree-small h t (le_trans (bulk-left Δ Θ) q')
+
+        sp : Small B 2 p.g
+        sp = out-small h p.out q'
+
+        go : {g : Spf Λ} {Ξ : List (Spf Λ)}
+            → Out (Tree lt h) g Ξ
+            → Out (Tree lt (suc h)) (a ⋏ g) (Γ ++ Ξ)
+        go (solo x) = solo (plain (two s x))
+        go (pair x y) = solo (plain (three s x y))
+
+    right-three : (h : ℕ) {a b c f : Spf Λ} {Γ Δ Θ Ξ : List (Spf Λ)} {n : ℕ}
+        → Tree lt h a Γ
+        → Tree lt h b Δ
+        → Tree lt h c Θ
+        → Small B 1 f
+        → Pushed h n (c ⋏ f) (Θ ++ Ξ)
+        → bulk (Γ ++ (Δ ++ (Θ ++ Ξ))) ≤ B
+        → Pushed (suc h) (n + 54) ((a ⋏ (b ⋏ c)) ⋏ f) ((Γ ++ (Δ ++ Θ)) ++ Ξ)
+    right-three h {a} {b} {c} {f} {Γ} {Δ} {Θ} {Ξ} {n} s t r uf p q =
+        subst (λ Z. Pushed (suc h) (n + 54) ((a ⋏ (b ⋏ c)) ⋏ f) Z)
+          (sym (append_assoc Γ (Δ ++ Θ) Ξ ∙ ap (λ Z. Γ ++ Z) (append_assoc Δ Θ Ξ)))
+          (go p.out p.der sp)
+      where
+        q1 : bulk (Δ ++ (Θ ++ Ξ)) ≤ B
+        q1 = le_trans (bulk-right Γ (Δ ++ (Θ ++ Ξ))) q
+
+        q2 : bulk (Θ ++ Ξ) ≤ B
+        q2 = le_trans (bulk-right Δ (Θ ++ Ξ)) q1
+
+        sa : Small B 1 a
+        sa = tree-small h s (le_trans (bulk-left Γ (Δ ++ (Θ ++ Ξ))) q)
+
+        sb : Small B 1 b
+        sb = tree-small h t (le_trans (bulk-left Δ (Θ ++ Ξ)) q1)
+
+        sc : Small B 1 c
+        sc = tree-small h r (le_trans (bulk-left Θ Ξ) q2)
+
+        sp : Small B 2 p.g
+        sp = out-small h p.out q2
+
+        -- ((a ∧ (b ∧ c)) ∧ f ⊢ a ∧ (b ∧ g)
+        first : {g : Spf Λ}
+            → Small B 2 g
+            → Pr lt w M n (c ⋏ f) g
+            → Pr lt w M (n + 38) ((a ⋏ (b ⋏ c)) ⋏ f) (a ⋏ (b ⋏ g))
+        first sg d = cheap (lin [ n ] ((cn 25 ⊕ (cn 6 ⊕ (cn 6 ⊕ v 0))) ⊕ cn 1) (v 0 ⊕ cn 38) refl) (
+            free
+              (ix (left (left here))
+                # (ix (left (right (left here)))
+                    # (ix (left (right (right here))) # ix (right here))))
+              (fits room ((sa & (sb & sc)) & uf) refl) (fits room (sa & (sb & (sc & uf))) refl)
+              (lin (w ∷ wt w a ∷ wt w b ∷ wt w c ∷ [ wt w f ])
+                (cn 25 ⊕ (v 0 ⊕ (v 1 ⊕ (v 0 ⊕ (v 2 ⊕ (v 0 ⊕ (v 3 ⊕ v 4)))))))
+                (cn 25 ⊕ (v 0 ⊕ ((v 0 ⊕ (v 1 ⊕ (v 0 ⊕ (v 2 ⊕ v 3)))) ⊕ v 4))) refl)
+            ▸ onright (fits room (sa & (sb & (sc & uf))) refl) (fits room (sa & (sb & sg)) refl)
+                (onright (fits room (sb & (sc & uf)) refl) (fits room (sb & sg) refl) d))
+
+        go : {g : Spf Λ} {Z : List (Spf Λ)}
+            → Out (Tree lt h) g Z
+            → Pr lt w M n (c ⋏ f) g
+            → Small B 2 g
+            → Pushed (suc h) (n + 54) ((a ⋏ (b ⋏ c)) ⋏ f) (Γ ++ (Δ ++ Z))
+        go {g} (solo x) d sg = record {
+          g = a ⋏ (b ⋏ g);
+          out = solo (plain (three s t x));
+          der = cheap (lin [ n ] (v 0 ⊕ cn 38) (v 0 ⊕ cn 54) refl) (first sg d);
+        }
+        go {g} (pair {Γ = Z} {Δ = Z'} x y) d sg =
+            subst (λ Y. Pushed (suc h) (n + 54) ((a ⋏ (b ⋏ c)) ⋏ f) Y) (append_assoc Γ Δ (Z ++ Z'))
+              (record {
+                g = (a ⋏ b) ⋏ g;
+                out = pair (plain (two s t)) (plain (two x y));
+                der = cheap (lin [ n ] (((v 0 ⊕ cn 38) ⊕ cn 15) ⊕ cn 1) (v 0 ⊕ cn 54) refl) (
+                    first sg d
+                    ▸ free ((ix (left here) # ix (right (left here))) # ix (right (right here)))
+                        (fits room (sa & (sb & sg)) refl) (fits room ((sa & sb) & sg) refl)
+                        (lin (w ∷ wt w a ∷ wt w b ∷ [ wt w g ])
+                          (cn 15 ⊕ (v 0 ⊕ ((v 0 ⊕ (v 1 ⊕ v 2)) ⊕ v 3)))
+                          (cn 15 ⊕ (v 0 ⊕ (v 1 ⊕ (v 0 ⊕ (v 2 ⊕ v 3))))) refl));
+              })
+
+    -- 低い木 F を、高い木 E の右端につける
+    push-right : {k h : ℕ} (u : Up k h) {e f : Spf Λ} {Γ Δ : List (Spf Λ)}
+        → Tree lt h e Γ
+        → Tree lt k f Δ
+        → bulk (Γ ++ Δ) ≤ B
+        → Pushed h (K * suc (gap-up u)) (e ⋏ f) (Γ ++ Δ)
+    push-right {k} level {e} {f} {Γ} {Δ} s t b = record {
+      g = e ⋏ f;
+      out = pair s t;
+      der = of {k = 1} (id! (fits room (out-small k (pair s t) b) refl)) (
+          given big (
+            lin (w ∷ K ∷ wt w e ∷ [ wt w f ]) ((cn 1 ⊕ (v 0 ⊕ (v 2 ⊕ v 3))) ⊕ v 1)
+              (((cn 0 ⊕ v 1) ⊕ (v 0 ⊕ (v 2 ⊕ v 3))) ⊕ (cn 90 ⊕ 4 ⊛ v 0)) refl));
+    }
+    push-right {k} {h = suc h} (above u) {e} {f} {Γ} {Δ} s t b =
+        go (open-up h s (le_trans (bulk-left Γ Δ) b)).kids
+          (open-up h s (le_trans (bulk-left Γ Δ) b)).der b λ e Γ s b. push-right u s t b
+      where
+        n : ℕ
+        n = K * suc (gap-up u)
+
+        uf : Small B 1 f
+        uf = tree-small k t (le_trans (bulk-right Γ Δ) b)
+
+        ue : Small B 1 e
+        ue = tree-small (suc h) s (le_trans (bulk-left Γ Δ) b)
+
+        join : {e' : Spf Λ} {Z : List (Spf Λ)} {m : ℕ}
+            → m ≤ 54
+            → Small B 3 e'
+            → Pr lt w M (24 + 4 * w) e e'
+            → Pushed (suc h) (n + m) (e' ⋏ f) Z
+            → Pushed (suc h) (n + K) (e ⋏ f) Z
+        join {m} le ue' d p = record {
+          g = p.g;
+          out = p.out;
+          der =
+              cheap
+                (given big (
+                  given le (
+                    lin (n ∷ K ∷ w ∷ [ m ])
+                      ((((cn 6 ⊕ (cn 24 ⊕ 4 ⊛ v 2)) ⊕ (v 0 ⊕ v 3)) ⊕ cn 1) ⊕ v 1 ⊕ cn 54)
+                      (((v 0 ⊕ v 1) ⊕ (cn 90 ⊕ 4 ⊛ v 2)) ⊕ v 3) refl)))
+                (onleft (fits room (ue & uf) refl) (fits room (ue' & uf) refl) d ▸ p.der);
+        }
+
+        go : {e' : Spf Λ} {Γ : List (Spf Λ)}
+            → Kids (Tree lt h) e' Γ
+            → Pr lt w M (24 + 4 * w) e e'
+            → bulk (Γ ++ Δ) ≤ B
+            → ((c : Spf Λ) (Z : List (Spf Λ))
+                → Tree lt h c Z
+                → bulk (Z ++ Δ) ≤ B
+                → Pushed h n (c ⋏ f) (Z ++ Δ))
+            → Pushed (suc h) (n + K) (e ⋏ f) (Γ ++ Δ)
+        go (two {Γ = X} {Δ = Y} x y) d q ih =
+            let q' = subst (λ Z. bulk Z ≤ B) (append_assoc X Y Δ) q in
+            let r = le_trans (bulk-right X (Y ++ Δ)) q' in
+            join (lin [] (cn 22) (cn 54) refl)
+              (looser 3
+                (tree-small h x (le_trans (bulk-left X (Y ++ Δ)) q')
+                  & tree-small h y (le_trans (bulk-left Y Δ) r))
+                refl)
+              d (right-two h x y uf (ih _ Y y r) q')
+        go (three {Γ = X} {Δ = Y} {Θ = Z} x y z) d q ih =
+            let q' =
+              subst (λ W. bulk W ≤ B)
+                (append_assoc X (Y ++ Z) Δ ∙ ap (λ W. X ++ W) (append_assoc Y Z Δ)) q in
+            let r = le_trans (bulk-right X (Y ++ (Z ++ Δ))) q' in
+            let r' = le_trans (bulk-right Y (Z ++ Δ)) r in
+            join (le_refl 54)
+              (tree-small h x (le_trans (bulk-left X (Y ++ (Z ++ Δ))) q')
+                & (tree-small h y (le_trans (bulk-left Y (Z ++ Δ)) r)
+                    & tree-small h z (le_trans (bulk-left Z Δ) r')))
+              d (right-three h x y z uf (ih _ Z z r') q')
+
+    left-two : (h : ℕ) {a b f : Spf Λ} {Γ Δ Θ : List (Spf Λ)} {n : ℕ}
+        → Tree lt h a Γ
+        → Tree lt h b Δ
+        → Small B 1 f
+        → Pushed h n (f ⋏ a) (Θ ++ Γ)
+        → bulk ((Θ ++ Γ) ++ Δ) ≤ B
+        → Pushed (suc h) (n + 54) (f ⋏ (a ⋏ b)) ((Θ ++ Γ) ++ Δ)
+    left-two h {a} {b} {f} {Γ} {Δ} {Θ} {n} s t uf p q = go p.out p.der (out-small h p.out q1)
+      where
+        q1 : bulk (Θ ++ Γ) ≤ B
+        q1 = le_trans (bulk-left (Θ ++ Γ) Δ) q
+
+        sa : Small B 1 a
+        sa = tree-small h s (le_trans (bulk-right Θ Γ) q1)
+
+        sb : Small B 1 b
+        sb = tree-small h t (le_trans (bulk-right (Θ ++ Γ) Δ) q)
+
+        first : {g : Spf Λ}
+            → Small B 2 g
+            → Pr lt w M n (f ⋏ a) g
+            → Pr lt w M (n + 22) (f ⋏ (a ⋏ b)) (g ⋏ b)
+        first sg d = cheap (lin [ n ] ((cn 15 ⊕ (cn 6 ⊕ v 0)) ⊕ cn 1) (v 0 ⊕ cn 22) refl) (
+            free ((ix (left here) # ix (right (left here))) # ix (right (right here)))
+              (fits room (uf & (sa & sb)) refl) (fits room ((uf & sa) & sb) refl)
+              (lin (w ∷ wt w a ∷ wt w b ∷ [ wt w f ]) (cn 15 ⊕ (v 0 ⊕ ((v 0 ⊕ (v 3 ⊕ v 1)) ⊕ v 2)))
+                (cn 15 ⊕ (v 0 ⊕ (v 3 ⊕ (v 0 ⊕ (v 1 ⊕ v 2))))) refl)
+            ▸ onleft (fits room ((uf & sa) & sb) refl) (fits room (sg & sb) refl) d)
+
+        go : {g : Spf Λ} {Z : List (Spf Λ)}
+            → Out (Tree lt h) g Z
+            → Pr lt w M n (f ⋏ a) g
+            → Small B 2 g
+            → Pushed (suc h) (n + 54) (f ⋏ (a ⋏ b)) (Z ++ Δ)
+        go {g} (solo x) d sg = record {
+          g = g ⋏ b;
+          out = solo (plain (two x t));
+          der = cheap (lin [ n ] (v 0 ⊕ cn 22) (v 0 ⊕ cn 54) refl) (first sg d);
+        }
+        go (pair {a = x'} {b = y'} {Γ = Z} {Δ = Z'} x y) d sg =
+            subst (λ Y. Pushed (suc h) (n + 54) (f ⋏ (a ⋏ b)) Y) (sym (append_assoc Z Z' Δ))
+              (record {
+                g = x' ⋏ (y' ⋏ b);
+                out = solo (plain (three x y t));
+                der = cheap (lin [ n ] (((v 0 ⊕ cn 22) ⊕ cn 15) ⊕ cn 1) (v 0 ⊕ cn 54) refl) (
+                    first sg d
+                    ▸ free (ix (left (left here)) # (ix (left (right here)) # ix (right here)))
+                        (fits room (sg & sb) refl)
+                        (le_trans
+                          (lin (size x' ∷ size y' ∷ [ size b ])
+                            ((v 0 ⊕ ((v 1 ⊕ v 2) ⊕ cn 1)) ⊕ cn 1)
+                            ((((v 0 ⊕ v 1) ⊕ cn 1) ⊕ v 2) ⊕ cn 1) refl)
+                          (fits room (sg & sb) refl))
+                        (lin (w ∷ wt w x' ∷ wt w y' ∷ [ wt w b ])
+                          (cn 15 ⊕ (v 0 ⊕ (v 1 ⊕ (v 0 ⊕ (v 2 ⊕ v 3)))))
+                          (cn 15 ⊕ (v 0 ⊕ ((v 0 ⊕ (v 1 ⊕ v 2)) ⊕ v 3))) refl));
+              })
+
+    left-three : (h : ℕ) {a b c f : Spf Λ} {Γ Δ Θ Ξ : List (Spf Λ)} {n : ℕ}
+        → Tree lt h a Γ
+        → Tree lt h b Δ
+        → Tree lt h c Θ
+        → Small B 1 f
+        → Pushed h n (f ⋏ a) (Ξ ++ Γ)
+        → bulk ((Ξ ++ Γ) ++ (Δ ++ Θ)) ≤ B
+        → Pushed (suc h) (n + 32) (f ⋏ (a ⋏ (b ⋏ c))) ((Ξ ++ Γ) ++ (Δ ++ Θ))
+    left-three h {a} {b} {c} {f} {Γ} {Δ} {Θ} {Ξ} {n} s t r uf p q = record {
+      g = p.g ⋏ (b ⋏ c);
+      out = go p.out;
+      der = cheap (lin [ n ] ((cn 25 ⊕ (cn 6 ⊕ v 0)) ⊕ cn 1) (v 0 ⊕ cn 32) refl) (
+          free
+            ((ix (left here) # ix (right (left here)))
+              # (ix (right (right (left here))) # ix (right (right (right here)))))
+            (fits room (uf & (sa & (sb & sc))) refl) (fits room ((uf & sa) & (sb & sc)) refl)
+            (lin (w ∷ wt w a ∷ wt w b ∷ wt w c ∷ [ wt w f ])
+              (cn 25 ⊕ (v 0 ⊕ ((v 0 ⊕ (v 4 ⊕ v 1)) ⊕ (v 0 ⊕ (v 2 ⊕ v 3)))))
+              (cn 25 ⊕ (v 0 ⊕ (v 4 ⊕ (v 0 ⊕ (v 1 ⊕ (v 0 ⊕ (v 2 ⊕ v 3))))))) refl)
+          ▸ onleft (fits room ((uf & sa) & (sb & sc)) refl)
+              (fits room (out-small h p.out q1 & (sb & sc)) refl) p.der);
+    }
+      where
+        q1 : bulk (Ξ ++ Γ) ≤ B
+        q1 = le_trans (bulk-left (Ξ ++ Γ) (Δ ++ Θ)) q
+
+        q2 : bulk (Δ ++ Θ) ≤ B
+        q2 = le_trans (bulk-right (Ξ ++ Γ) (Δ ++ Θ)) q
+
+        sa : Small B 1 a
+        sa = tree-small h s (le_trans (bulk-right Ξ Γ) q1)
+
+        sb : Small B 1 b
+        sb = tree-small h t (le_trans (bulk-left Δ Θ) q2)
+
+        sc : Small B 1 c
+        sc = tree-small h r (le_trans (bulk-right Δ Θ) q2)
+
+        go : {g : Spf Λ} {Z : List (Spf Λ)}
+            → Out (Tree lt h) g Z
+            → Out (Tree lt (suc h)) (g ⋏ (b ⋏ c)) (Z ++ (Δ ++ Θ))
+        go (solo x) = solo (plain (three x t r))
+        go (pair x y) = pair (plain (two x y)) (plain (two t r))
+
+    -- 低い木 F を、高い木 E の左端につける
+    push-left : {k h : ℕ} (u : Up k h) {e f : Spf Λ} {Γ Δ : List (Spf Λ)}
+        → Tree lt h e Γ
+        → Tree lt k f Δ
+        → bulk (Δ ++ Γ) ≤ B
+        → Pushed h (K * suc (gap-up u)) (f ⋏ e) (Δ ++ Γ)
+    push-left {k} level {e} {f} {Γ} {Δ} s t b = record {
+      g = f ⋏ e;
+      out = pair t s;
+      der = of {k = 1} (id! (fits room (out-small k (pair t s) b) refl)) (
+          given big (
+            lin (w ∷ K ∷ wt w e ∷ [ wt w f ]) ((cn 1 ⊕ (v 0 ⊕ (v 3 ⊕ v 2))) ⊕ v 1)
+              (((cn 0 ⊕ v 1) ⊕ (v 0 ⊕ (v 3 ⊕ v 2))) ⊕ (cn 90 ⊕ 4 ⊛ v 0)) refl));
+    }
+    push-left {k} {h = suc h} (above u) {e} {f} {Γ} {Δ} s t b =
+        go (open-up h s (le_trans (bulk-right Δ Γ) b)).kids
+          (open-up h s (le_trans (bulk-right Δ Γ) b)).der b λ e Γ s b. push-left u s t b
+      where
+        n : ℕ
+        n = K * suc (gap-up u)
+
+        uf : Small B 1 f
+        uf = tree-small k t (le_trans (bulk-left Δ Γ) b)
+
+        ue : Small B 1 e
+        ue = tree-small (suc h) s (le_trans (bulk-right Δ Γ) b)
+
+        join : {e' : Spf Λ} {Z : List (Spf Λ)} {m : ℕ}
+            → m ≤ 54
+            → Small B 3 e'
+            → Pr lt w M (24 + 4 * w) e e'
+            → Pushed (suc h) (n + m) (f ⋏ e') Z
+            → Pushed (suc h) (n + K) (f ⋏ e) Z
+        join {m} le ue' d p = record {
+          g = p.g;
+          out = p.out;
+          der =
+              cheap
+                (given big (
+                  given le (
+                    lin (n ∷ K ∷ w ∷ [ m ])
+                      ((((cn 6 ⊕ (cn 24 ⊕ 4 ⊛ v 2)) ⊕ (v 0 ⊕ v 3)) ⊕ cn 1) ⊕ v 1 ⊕ cn 54)
+                      (((v 0 ⊕ v 1) ⊕ (cn 90 ⊕ 4 ⊛ v 2)) ⊕ v 3) refl)))
+                (onright (fits room (uf & ue) refl) (fits room (uf & ue') refl) d ▸ p.der);
+        }
+
+        go : {e' : Spf Λ} {Γ : List (Spf Λ)}
+            → Kids (Tree lt h) e' Γ
+            → Pr lt w M (24 + 4 * w) e e'
+            → bulk (Δ ++ Γ) ≤ B
+            → ((c : Spf Λ) (Z : List (Spf Λ))
+                → Tree lt h c Z
+                → bulk (Δ ++ Z) ≤ B
+                → Pushed h n (f ⋏ c) (Δ ++ Z))
+            → Pushed (suc h) (n + K) (f ⋏ e) (Δ ++ Γ)
+        go (two {Γ = X} {Δ = Y} x y) d q ih =
+            let eq = sym (append_assoc Δ X Y) in
+            let q' = subst (λ Z. bulk Z ≤ B) eq q in
+            let r = le_trans (bulk-left (Δ ++ X) Y) q' in
+            subst (λ Z. Pushed (suc h) (n + K) (f ⋏ e) Z) (sym eq)
+              (join (le_refl 54)
+                (looser 3
+                  (tree-small h x (le_trans (bulk-right Δ X) r)
+                    & tree-small h y (le_trans (bulk-right (Δ ++ X) Y) q'))
+                  refl)
+                d (left-two h x y uf (ih _ X x r) q'))
+        go (three {Γ = X} {Δ = Y} {Θ = Z} x y z) d q ih =
+            let eq = sym (append_assoc Δ X (Y ++ Z)) in
+            let q' = subst (λ W. bulk W ≤ B) eq q in
+            let r = le_trans (bulk-left (Δ ++ X) (Y ++ Z)) q' in
+            let r' = le_trans (bulk-right (Δ ++ X) (Y ++ Z)) q' in
+            subst (λ W. Pushed (suc h) (n + K) (f ⋏ e) W) (sym eq)
+              (join (lin [] (cn 32) (cn 54) refl)
+                (tree-small h x (le_trans (bulk-right Δ X) r)
+                  & (tree-small h y (le_trans (bulk-left Y Z) r')
+                      & tree-small h z (le_trans (bulk-right Y Z) r')))
+                d (left-three h x y z uf (ih _ X x r) q'))
+
+  -- ---------------------------------------------------------- 空も許す木
+  mod _ (nz : 1 ≤ B) {w K : ℕ} (big : 90 + 4 * w ≤ K) where
+    top-small : Small {Λ = Λ} B 1 ⊤
+    top-small = record { le = given nz (lin [ B ] (cn 2 ⊕ v 0) (1 ⊛ (v 0 ⊕ cn 1) ⊕ cn 1) refl) }
+
+    pub pack-small :
+        {h : ℕ} {e : Spf Λ} {Γ : List (Spf Λ)} → Pack lt h e Γ → bulk Γ ≤ B → Small B 1 e
+    pack-small empty b = top-small
+    pack-small (some {h} t) b = tree-small h t b
+
+    data Near (h : ℕ) (g : Spf Λ) (Γ : List (Spf Λ)) : Type 0 where
+      near : (c : ℕ) → h ≤ c → c ≤ suc h → Tree lt c g Γ → Near h g Γ
+
+    settle : {h : ℕ} {g : Spf Λ} {Γ : List (Spf Λ)} → Out (Tree lt h) g Γ → Near h g Γ
+    settle {h} (solo t) = near h (le_refl h) (le_step (le_refl h)) t
+    settle {h} (pair s t) = near (suc h) (le_step (le_refl h)) (le_refl (suc h)) (plain (two s t))
+
+    gap-eq : {k h : ℕ} (u : Up k h) → K * gap-up u + K * k ≤ K * h
+    gap-eq {k} level = lin [ K * k ] (cn 0 ⊕ v 0) (v 0) refl
+    gap-eq {k} {h = suc h} (above u) = given (gap-eq u) (
+        lin (K * gap-up u ∷ K * k ∷ K * h ∷ [ K ]) (((v 0 ⊕ v 3) ⊕ v 1) ⊕ v 2)
+          ((v 2 ⊕ v 3) ⊕ (v 0 ⊕ v 1)) refl)
+
+    up-zero : (h : ℕ) → Up zero h
+    up-zero zero = level
+    up-zero (suc h) = above (up-zero h)
+
+    up-suc : {a b : ℕ} → Up a b → Up (suc a) (suc b)
+    up-suc level = level
+    up-suc (above u) = above (up-suc u)
+
+    heights : (a b : ℕ) → Up a b ⊎ Up b a
+    heights zero b = inl (up-zero b)
+    heights (suc a) zero = inr (up-zero (suc a))
+    heights (suc a) (suc b) = elim (heights a b) [ inl u ↦ inl (up-suc u) | inr u ↦ inr (up-suc u) ]
+
+    up-le : {a b : ℕ} → Up a b → a ≤ b
+    up-le {a} level = le_refl a
+    up-le (above u) = le_step (up-le u)
+
+    -- 高さ a, b の木をつなぐ。歩数は |a − b| + 1 に比例する(2 max(a, b) = a + b + |a − b|)
+    record Joined (a b : ℕ) (e : Spf Λ) (Γ : List (Spf Λ)) : Type 0 where
+      c : ℕ
+      g : Spf Λ
+      tree : Tree lt c g Γ
+      n : ℕ
+      der : Pr lt w M n e g
+      pay : n + (K * a + K * b) ≤ (K * c + K * c) + K
+      tall : (m : ℕ) → a ≤ m → b ≤ m → c ≤ suc m
+
+    join : (a b : ℕ) {e f : Spf Λ} {Γ Δ : List (Spf Λ)}
+        → Tree lt a e Γ
+        → Tree lt b f Δ
+        → bulk (Γ ++ Δ) ≤ B
+        → Joined a b (e ⋏ f) (Γ ++ Δ)
+    join a b {e} {f} {Γ} {Δ} s t q = elim (heights a b) [
+      | inl u ↦ low u (push-left big u t s q)
+      | inr u ↦ high u (push-right big u s t q)
+    ]
+      where
+        low : (u : Up a b)
+            → Pushed big b (K * suc (gap-up u)) (e ⋏ f) (Γ ++ Δ)
+            → Joined a b (e ⋏ f) (Γ ++ Δ)
+        low u p = go (settle p.out)
+          where
+            go : Near b p.g (Γ ++ Δ) → Joined a b (e ⋏ f) (Γ ++ Δ)
+            go (near c x y r) = record {
+              c = c;
+              g = p.g;
+              tree = r;
+              n = K * suc (gap-up u);
+              der = p.der;
+              pay = given (gap-eq u) (
+                  given (times-right K x) (
+                    given (times-right K x) (
+                      lin (K * gap-up u ∷ K * a ∷ K * b ∷ K * c ∷ [ K ])
+                        (((((v 0 ⊕ v 4) ⊕ (v 1 ⊕ v 2)) ⊕ v 2) ⊕ v 3) ⊕ v 3)
+                        (((((v 3 ⊕ v 3) ⊕ v 4) ⊕ (v 0 ⊕ v 1)) ⊕ v 2) ⊕ v 2) refl)));
+              tall = λ m i j. le_trans y (suc-le-suc j);
+            }
+
+        high : (u : Up b a)
+            → Pushed big a (K * suc (gap-up u)) (e ⋏ f) (Γ ++ Δ)
+            → Joined a b (e ⋏ f) (Γ ++ Δ)
+        high u p = go (settle p.out)
+          where
+            go : Near a p.g (Γ ++ Δ) → Joined a b (e ⋏ f) (Γ ++ Δ)
+            go (near c x y r) = record {
+              c = c;
+              g = p.g;
+              tree = r;
+              n = K * suc (gap-up u);
+              der = p.der;
+              pay = given (gap-eq u) (
+                  given (times-right K x) (
+                    given (times-right K x) (
+                      lin (K * gap-up u ∷ K * b ∷ K * a ∷ K * c ∷ [ K ])
+                        (((((v 0 ⊕ v 4) ⊕ (v 2 ⊕ v 1)) ⊕ v 2) ⊕ v 3) ⊕ v 3)
+                        (((((v 3 ⊕ v 3) ⊕ v 4) ⊕ (v 0 ⊕ v 1)) ⊕ v 2) ⊕ v 2) refl)));
+              tall = λ m i j. le_trans y (suc-le-suc i);
+            }
+
+    -- 節の、切る子より左(右)にある子をまとめたもの
+    data Side (h : ℕ) : Spf Λ → List (Spf Λ) → Type 0 where
+      blank : Side h ⊤ []
+      beside :
+          {c : ℕ} {e : Spf Λ} {Γ : List (Spf Λ)} → h ≤ c → c ≤ suc h → Tree lt c e Γ → Side h e Γ
+
+    side-small : {h : ℕ} {e : Spf Λ} {Γ : List (Spf Λ)} → Side h e Γ → bulk Γ ≤ B → Small B 1 e
+    side-small blank b = top-small
+    side-small (beside {c} x y t) b = tree-small c t b
+
+    record Fused (h a : ℕ) (e : Spf Λ) (Γ : List (Spf Λ)) : Type 0 where
+      c : ℕ
+      g : Spf Λ
+      pack : Pack lt c g Γ
+      n : ℕ
+      der : Pr lt w M n e g
+      pay : n + (K * a + K * a) ≤ (K * c + K * c) + (K + K)
+      tall : c ≤ suc (suc h)
+
+    fuse-left : (h a : ℕ) {p l : Spf Λ} {Γ Δ : List (Spf Λ)}
+        → Side h p Γ
+        → Pack lt a l Δ
+        → a ≤ suc h
+        → bulk (Γ ++ Δ) ≤ B
+        → Fused h a (p ⋏ l) (Γ ++ Δ)
+    fuse-left h a {p} {l} blank t x q = record {
+      c = a;
+      g = l;
+      pack = t;
+      n = K;
+      der = of {k = 1} (snd! (fits room (top-small & pack-small t q) refl)) (
+          given big (
+            lin (w ∷ K ∷ [ wt w l ]) ((cn 1 ⊕ v 2) ⊕ v 1)
+              ((v 1 ⊕ (v 0 ⊕ (v 0 ⊕ v 2))) ⊕ (cn 90 ⊕ 4 ⊛ v 0)) refl));
+      pay = lin (K ∷ [ K * a ]) (v 0 ⊕ (v 1 ⊕ v 1)) ((v 1 ⊕ v 1) ⊕ (v 0 ⊕ v 0)) refl;
+      tall = le_step x;
+    }
+    fuse-left h _ {p} {Γ} (beside {c} x y t) empty z q = record {
+      c = c;
+      g = p;
+      pack = subst (λ Z. Pack lt c p Z) (sym (append-nil Γ)) (some t);
+      n = K;
+      der =
+          of {k = 1}
+            (fst! (
+              fits room (tree-small c t (subst (λ Z. bulk Z ≤ B) (append-nil Γ) q) & top-small)
+                refl))
+            (given big (
+              lin (w ∷ K ∷ [ wt w p ]) ((cn 1 ⊕ v 2) ⊕ v 1)
+                ((v 1 ⊕ (v 0 ⊕ (v 2 ⊕ v 0))) ⊕ (cn 90 ⊕ 4 ⊛ v 0)) refl));
+      pay = lin (K ∷ [ K * c ]) (v 0 ⊕ (cn 0 ⊕ cn 0)) ((v 1 ⊕ v 1) ⊕ (v 0 ⊕ v 0)) refl;
+      tall = le_step y;
+    }
+    fuse-left h a (beside {c} x y t) (some s) z q =
+        let j = join c a t s q in
+        record {
+          c = j.c;
+          g = j.g;
+          pack = some j.tree;
+          n = j.n;
+          der = j.der;
+          pay = given j.pay (
+              given (times-right K (le_trans z (suc-le-suc x))) (
+                lin (j.n ∷ K * a ∷ K * c ∷ K * j.c ∷ [ K ])
+                  (((v 0 ⊕ (v 1 ⊕ v 1)) ⊕ ((v 3 ⊕ v 3) ⊕ v 4)) ⊕ (v 2 ⊕ v 4))
+                  ((((v 3 ⊕ v 3) ⊕ (v 4 ⊕ v 4)) ⊕ (v 0 ⊕ (v 2 ⊕ v 1))) ⊕ v 1) refl));
+          tall = j.tall (suc h) y z;
+        }
+
+    fuse-right : (h a : ℕ) {p l : Spf Λ} {Γ Δ : List (Spf Λ)}
+        → Pack lt a l Δ
+        → Side h p Γ
+        → a ≤ suc h
+        → bulk (Δ ++ Γ) ≤ B
+        → Fused h a (l ⋏ p) (Δ ++ Γ)
+    fuse-right h a {p} {l} {Δ} t blank x q = record {
+      c = a;
+      g = l;
+      pack = subst (λ Z. Pack lt a l Z) (sym (append-nil Δ)) t;
+      n = K;
+      der =
+          of {k = 1}
+            (fst! (
+              fits room (pack-small t (subst (λ Z. bulk Z ≤ B) (append-nil Δ) q) & top-small) refl))
+            (given big (
+              lin (w ∷ K ∷ [ wt w l ]) ((cn 1 ⊕ v 2) ⊕ v 1)
+                ((v 1 ⊕ (v 0 ⊕ (v 2 ⊕ v 0))) ⊕ (cn 90 ⊕ 4 ⊛ v 0)) refl));
+      pay = lin (K ∷ [ K * a ]) (v 0 ⊕ (v 1 ⊕ v 1)) ((v 1 ⊕ v 1) ⊕ (v 0 ⊕ v 0)) refl;
+      tall = le_step x;
+    }
+    fuse-right h _ {p} empty (beside {c} x y t) z q = record {
+      c = c;
+      g = p;
+      pack = some t;
+      n = K;
+      der = of {k = 1} (snd! (fits room (top-small & tree-small c t q) refl)) (
+          given big (
+            lin (w ∷ K ∷ [ wt w p ]) ((cn 1 ⊕ v 2) ⊕ v 1)
+              ((v 1 ⊕ (v 0 ⊕ (v 0 ⊕ v 2))) ⊕ (cn 90 ⊕ 4 ⊛ v 0)) refl));
+      pay = lin (K ∷ [ K * c ]) (v 0 ⊕ (cn 0 ⊕ cn 0)) ((v 1 ⊕ v 1) ⊕ (v 0 ⊕ v 0)) refl;
+      tall = le_step y;
+    }
+    fuse-right h a (some s) (beside {c} x y t) z q =
+        let j = join a c s t q in
+        record {
+          c = j.c;
+          g = j.g;
+          pack = some j.tree;
+          n = j.n;
+          der = j.der;
+          pay = given j.pay (
+              given (times-right K (le_trans z (suc-le-suc x))) (
+                lin (j.n ∷ K * a ∷ K * c ∷ K * j.c ∷ [ K ])
+                  (((v 0 ⊕ (v 1 ⊕ v 1)) ⊕ ((v 3 ⊕ v 3) ⊕ v 4)) ⊕ (v 2 ⊕ v 4))
+                  ((((v 3 ⊕ v 3) ⊕ (v 4 ⊕ v 4)) ⊕ (v 0 ⊕ (v 1 ⊕ v 2))) ⊕ v 1) refl));
+          tall = j.tall (suc h) z y;
+        }
+
+    -- ---------------------------------------------------------- 切る
+    record Sliced (h : ℕ) (e : Spf Λ) (X Y : List (Spf Λ)) : Type 0 where
+      a : ℕ
+      b : ℕ
+      l : Spf Λ
+      r : Spf Λ
+      left : Pack lt a l X
+      right : Pack lt b r Y
+      n : ℕ
+      der : Pr lt w M n e (l ⋏ r)
+      pay : n ≤ ((K * a + K * a) + (K * b + K * b)) + (6 * (K * h) + K)
+      tall-a : a ≤ suc h
+      tall-b : b ≤ suc h
+
+    -- 1 つの子 c が X' | Y' で切れれば、節 (P ∧ c) ∧ Q も P X' | Y' Q で切れる
+    glue : (h : ℕ) {e p c q : Spf Λ} {Γ X' Y' Δ : List (Spf Λ)}
+        → Side h p Γ
+        → Side h q Δ
+        → Sliced h c X' Y'
+        → Small B 1 e
+        → Small B 1 c
+        → Pr lt w M (60 + 6 * w) e ((p ⋏ c) ⋏ q)
+        → bulk (Γ ++ X') ≤ B
+        → bulk (Y' ++ Δ) ≤ B
+        → Sliced (suc h) e (Γ ++ X') (Y' ++ Δ)
+    glue h {e} {p} {c} {q} {Γ} {X'} {Y'} {Δ} sp sq s ue uc d bl br =
+        let f = fuse-left h s.a sp s.left s.tall-a bl in
+        let g = fuse-right h s.b s.right sq s.tall-b br in
+        let up = side-small sp (le_trans (bulk-left Γ X') bl) in
+        let uq = side-small sq (le_trans (bulk-right Y' Δ) br) in
+        let ul = pack-small s.left (le_trans (bulk-right Γ X') bl) in
+        let ur = pack-small s.right (le_trans (bulk-left Y' Δ) br) in
+        record {
+          a = f.c;
+          b = g.c;
+          l = f.g;
+          r = g.g;
+          left = f.pack;
+          right = g.pack;
+          n = suc ((60 + 6 * w) + suc ((6 + (6 + s.n)) + suc (25 + (5 + (f.n + g.n)))));
+          der =
+              d
+              ▸ onleft (fits room ((up & uc) & uq) refl) (fits room ((up & (ul & ur)) & uq) refl)
+                  (onright (fits room (up & uc) refl) (fits room (up & (ul & ur)) refl) s.der)
+              ▸ free
+                  ((ix (left (left here)) # ix (left (right (left here))))
+                    # (ix (left (right (right here))) # ix (right here)))
+                  (fits room ((up & (ul & ur)) & uq) refl) (fits room ((up & ul) & (ur & uq)) refl)
+                  (lin (w ∷ wt w p ∷ wt w s.l ∷ wt w s.r ∷ [ wt w q ])
+                    (cn 25 ⊕ (v 0 ⊕ ((v 0 ⊕ (v 1 ⊕ v 2)) ⊕ (v 0 ⊕ (v 3 ⊕ v 4)))))
+                    (cn 25 ⊕ (v 0 ⊕ ((v 0 ⊕ (v 1 ⊕ (v 0 ⊕ (v 2 ⊕ v 3)))) ⊕ v 4))) refl)
+              ▸ side (fits room ((up & ul) & (ur & uq)) refl)
+                  (fits room (pack-small f.pack bl & pack-small g.pack br) refl) f.der g.der;
+          pay = given s.pay (
+              given f.pay (
+                given g.pay (
+                  given big (
+                    given big (
+                      lin
+                        (w
+                          ∷ K
+                          ∷ K * s.a
+                          ∷ K * s.b
+                          ∷ K * h
+                          ∷ K * f.c
+                          ∷ K * g.c
+                          ∷ s.n
+                          ∷ f.n
+                          ∷ [ g.n ])
+                        ((((((((cn 60 ⊕ 6 ⊛ v 0)
+                                      ⊕ (((cn 6 ⊕ (cn 6 ⊕ v 7))
+                                            ⊕ ((cn 25 ⊕ (cn 5 ⊕ (v 8 ⊕ v 9))) ⊕ cn 1))
+                                          ⊕ cn 1))
+                                    ⊕ cn 1)
+                                  ⊕ (((v 2 ⊕ v 2) ⊕ (v 3 ⊕ v 3)) ⊕ (6 ⊛ v 4 ⊕ v 1)))
+                                ⊕ ((v 5 ⊕ v 5) ⊕ (v 1 ⊕ v 1)))
+                              ⊕ ((v 6 ⊕ v 6) ⊕ (v 1 ⊕ v 1)))
+                            ⊕ v 1)
+                          ⊕ v 1)
+                        ((((((((v 5 ⊕ v 5) ⊕ (v 6 ⊕ v 6)) ⊕ (6 ⊛ (v 4 ⊕ v 1) ⊕ v 1)) ⊕ v 7)
+                                ⊕ (v 8 ⊕ (v 2 ⊕ v 2)))
+                              ⊕ (v 9 ⊕ (v 3 ⊕ v 3)))
+                            ⊕ (cn 90 ⊕ 4 ⊛ v 0))
+                          ⊕ (cn 90 ⊕ 4 ⊛ v 0))
+                        refl)))));
+          tall-a = f.tall;
+          tall-b = g.tall;
+        }
+
+    -- Γ₁ Γ₂ = X Y の切れ目は Γ₁ か Γ₂ の中にある
+    pub data Where (Γ Δ X Y : List (Spf Λ)) : Type 0 where
+      in-first : (Z : List (Spf Λ)) → Γ ≡ X ++ Z → Y ≡ Z ++ Δ → Where Γ Δ X Y
+      in-second : (Z : List (Spf Λ)) → X ≡ Γ ++ Z → Δ ≡ Z ++ Y → Where Γ Δ X Y
+
+    find : (Γ Δ X Y : List (Spf Λ)) → Γ ++ Δ ≡ X ++ Y → Where Γ Δ X Y
+    find [] Δ X Y e = in-second X refl e
+    find (a ∷ Γ) Δ [] Y e = in-first (a ∷ Γ) refl (sym e)
+    find (a ∷ Γ) Δ (x ∷ X) Y e = elim (find Γ Δ X Y (std.List.tail-eq_of_cons-eq e)) [
+      | in-first Z p q ↦ in-first Z (ap₂ (λ u v. u ∷ v) (std.List.head-eq_of_cons-eq e) p) q
+      | in-second Z p q ↦ in-second Z (ap₂ (λ u v. u ∷ v) (sym (std.List.head-eq_of_cons-eq e)) p) q
+    ]
+
+    no-parts : (X Y : List (Spf Λ)) → [] ≡ X ++ Y → (X ≡ []) × (Y ≡ [])
+    no-parts [] Y e = (refl, sym e)
+    no-parts (x ∷ X) Y e = absurd (std.List.cons≢nil (sym e))
+
+    ready : {e e' e'' : Spf Λ}
+        → Pr lt w M (24 + 4 * w) e e'
+        → Pr lt w M (30 + 2 * w) e' e''
+        → Pr lt w M (60 + 6 * w) e e''
+    ready d f =
+        cheap (lin [ w ] (((cn 24 ⊕ 4 ⊛ v 0) ⊕ (cn 30 ⊕ 2 ⊛ v 0)) ⊕ cn 1) (cn 60 ⊕ 6 ⊛ v 0) refl)
+          (d ▸ f)
+
+    Cuttable : ℕ → Spf Λ → List (Spf Λ) → Type 0
+    Cuttable h e Γ = (X Y : List (Spf Λ)) → Γ ≡ X ++ Y → bulk Γ ≤ B → Sliced h e X Y
+
+    slice-leaf : {a : Spf Λ} → Cuttable zero a [ a ]
+    unfolding Cuttable
+    slice-leaf {a} [] Y e b =
+        subst (λ Z. Sliced zero a [] Z) e
+          (record {
+            a = zero;
+            b = zero;
+            l = ⊤;
+            r = a;
+            left = empty;
+            right = some leaf;
+            n = K;
+            der = free (nil # ix here) (fits room ua refl) (fits room (top-small & ua) refl) (
+                given big (
+                  lin (w ∷ K ∷ [ wt w a ]) ((cn 3 ⊕ (v 0 ⊕ (v 0 ⊕ v 2))) ⊕ v 1)
+                    ((v 1 ⊕ v 2) ⊕ (cn 90 ⊕ 4 ⊛ v 0)) refl));
+            pay = lin [ K ] (v 0) (((cn 0 ⊕ cn 0) ⊕ (cn 0 ⊕ cn 0)) ⊕ (6 ⊛ cn 0 ⊕ v 0)) refl;
+            tall-a = zero-le;
+            tall-b = zero-le;
+          })
+      where
+        ua : Small B 1 a
+        ua = tree-small zero (leaf {a = a}) b
+    slice-leaf {a} (x ∷ X) Y e b =
+        subst₂ (λ U V. Sliced zero a U V)
+          (ap₂ (λ u v. u ∷ v) (std.List.head-eq_of_cons-eq e) (sym (no-parts X Y tl).0))
+          (sym (no-parts X Y tl).1)
+          (record {
+            a = zero;
+            b = zero;
+            l = a;
+            r = ⊤;
+            left = some leaf;
+            right = empty;
+            n = K;
+            der = free (ix here # nil) (fits room ua refl) (fits room (ua & top-small) refl) (
+                given big (
+                  lin (w ∷ K ∷ [ wt w a ]) ((cn 3 ⊕ (v 0 ⊕ (v 2 ⊕ v 0))) ⊕ v 1)
+                    ((v 1 ⊕ v 2) ⊕ (cn 90 ⊕ 4 ⊛ v 0)) refl));
+            pay = lin [ K ] (v 0) (((cn 0 ⊕ cn 0) ⊕ (cn 0 ⊕ cn 0)) ⊕ (6 ⊛ cn 0 ⊕ v 0)) refl;
+            tall-a = zero-le;
+            tall-b = zero-le;
+          })
+      where
+        tl : [] ≡ X ++ Y
+        tl = std.List.tail-eq_of_cons-eq e
+
+        ua : Small B 1 a
+        ua = tree-small zero (leaf {a = a}) b
+
+    slice-kids : (h : ℕ) {e e' : Spf Λ} {Γ : List (Spf Λ)}
+        → ((c : Spf Λ) (Δ : List (Spf Λ)) → Tree lt h c Δ → Cuttable h c Δ)
+        → Kids (Tree lt h) e' Γ
+        → Small B 1 e
+        → Pr lt w M (24 + 4 * w) e e'
+        → Cuttable (suc h) e Γ
+    unfolding Cuttable
+    slice-kids h {e} ih (two {a} {b} {Γ} {Δ} s t) ue d X Y eq q = go (find Γ Δ X Y eq)
+      where
+        q' : bulk (X ++ Y) ≤ B
+        q' = subst (λ Z. bulk Z ≤ B) eq q
+
+        bΓ : bulk Γ ≤ B
+        bΓ = le_trans (bulk-left Γ Δ) q
+
+        bΔ : bulk Δ ≤ B
+        bΔ = le_trans (bulk-right Γ Δ) q
+
+        ua : Small B 1 a
+        ua = tree-small h s bΓ
+
+        ub : Small B 1 b
+        ub = tree-small h t bΔ
+
+        go : Where Γ Δ X Y → Sliced (suc h) e X Y
+        go (in-first Z i j) =
+            subst (λ V. Sliced (suc h) e X V) (sym j)
+              (glue h blank (beside (le_refl h) (le_step (le_refl h)) t) (ih a Γ s X Z i bΓ) ue ua
+                (ready d (
+                  free ((nil # ix (left here)) # ix (right here)) (fits room (ua & ub) refl)
+                    (fits room ((top-small & ua) & ub) refl)
+                    (lin (w ∷ wt w a ∷ [ wt w b ]) (cn 9 ⊕ (v 0 ⊕ ((v 0 ⊕ (v 0 ⊕ v 1)) ⊕ v 2)))
+                      ((cn 30 ⊕ 2 ⊛ v 0) ⊕ (v 0 ⊕ (v 1 ⊕ v 2))) refl)))
+                (le_trans (bulk-left X Y) q')
+                (subst (λ V. bulk V ≤ B) j (le_trans (bulk-right X Y) q')))
+        go (in-second Z i j) =
+            subst₂ (λ U V. Sliced (suc h) e U V) (sym i) (append-nil Y)
+              (glue h (beside (le_refl h) (le_step (le_refl h)) s) blank (ih b Δ t Z Y j bΔ) ue ub
+                (ready d (
+                  free ((ix (left here) # ix (right here)) # nil) (fits room (ua & ub) refl)
+                    (fits room ((ua & ub) & top-small) refl)
+                    (lin (w ∷ wt w a ∷ [ wt w b ]) (cn 9 ⊕ (v 0 ⊕ ((v 0 ⊕ (v 1 ⊕ v 2)) ⊕ v 0)))
+                      ((cn 30 ⊕ 2 ⊛ v 0) ⊕ (v 0 ⊕ (v 1 ⊕ v 2))) refl)))
+                (subst (λ V. bulk V ≤ B) i (le_trans (bulk-left X Y) q'))
+                (subst (λ V. bulk V ≤ B) (sym (append-nil Y)) (le_trans (bulk-right X Y) q')))
+    slice-kids h {e} ih (three {a} {b} {c} {Γ} {Δ} {Θ} s t r) ue d X Y eq q =
+        go (find Γ (Δ ++ Θ) X Y eq)
+      where
+        q' : bulk (X ++ Y) ≤ B
+        q' = subst (λ Z. bulk Z ≤ B) eq q
+
+        bX : bulk X ≤ B
+        bX = le_trans (bulk-left X Y) q'
+
+        bY : bulk Y ≤ B
+        bY = le_trans (bulk-right X Y) q'
+
+        bΓ : bulk Γ ≤ B
+        bΓ = le_trans (bulk-left Γ (Δ ++ Θ)) q
+
+        bΔΘ : bulk (Δ ++ Θ) ≤ B
+        bΔΘ = le_trans (bulk-right Γ (Δ ++ Θ)) q
+
+        ua : Small B 1 a
+        ua = tree-small h s bΓ
+
+        ub : Small B 1 b
+        ub = tree-small h t (le_trans (bulk-left Δ Θ) bΔΘ)
+
+        uc : Small B 1 c
+        uc = tree-small h r (le_trans (bulk-right Δ Θ) bΔΘ)
+
+        uall : size (a ⋏ (b ⋏ c)) ≤ M
+        uall = fits room (ua & (ub & uc)) refl
+
+        late : (Z : List (Spf Λ)) → X ≡ Γ ++ Z → Where Δ Θ Z Y → Sliced (suc h) e X Y
+        late Z i (in-first Z' i' j') =
+            subst₂ (λ U V. Sliced (suc h) e U V) (sym i) (sym j')
+              (glue h (beside (le_refl h) (le_step (le_refl h)) s)
+                (beside (le_refl h) (le_step (le_refl h)) r)
+                (ih b Δ t Z Z' i' (le_trans (bulk-left Δ Θ) bΔΘ)) ue ub
+                (ready d (
+                  free ((ix (left here) # ix (right (left here))) # ix (right (right here))) uall
+                    (fits room ((ua & ub) & uc) refl)
+                    (lin (w ∷ wt w a ∷ wt w b ∷ [ wt w c ])
+                      (cn 15 ⊕ (v 0 ⊕ ((v 0 ⊕ (v 1 ⊕ v 2)) ⊕ v 3)))
+                      ((cn 30 ⊕ 2 ⊛ v 0) ⊕ (v 0 ⊕ (v 1 ⊕ (v 0 ⊕ (v 2 ⊕ v 3))))) refl)))
+                (subst (λ V. bulk V ≤ B) i bX) (subst (λ V. bulk V ≤ B) j' bY))
+        late Z i (in-second Z' i' j') =
+            let eqX = i ∙ (ap (λ W. Γ ++ W) i' ∙ sym (append_assoc Γ Δ Z')) in
+            subst₂ (λ U V. Sliced (suc h) e U V) (sym eqX) (append-nil Y)
+              (glue h (beside (le_step (le_refl h)) (le_refl (suc h)) (plain (two s t))) blank
+                (ih c Θ r Z' Y j' (le_trans (bulk-right Δ Θ) bΔΘ)) ue uc
+                (ready d (
+                  free (((ix (left here) # ix (right (left here))) # ix (right (right here))) # nil)
+                    uall (fits room (((ua & ub) & uc) & top-small) refl)
+                    (lin (w ∷ wt w a ∷ wt w b ∷ [ wt w c ])
+                      (cn 17 ⊕ (v 0 ⊕ ((v 0 ⊕ ((v 0 ⊕ (v 1 ⊕ v 2)) ⊕ v 3)) ⊕ v 0)))
+                      ((cn 30 ⊕ 2 ⊛ v 0) ⊕ (v 0 ⊕ (v 1 ⊕ (v 0 ⊕ (v 2 ⊕ v 3))))) refl)))
+                (subst (λ V. bulk V ≤ B) eqX bX) (subst (λ V. bulk V ≤ B) (sym (append-nil Y)) bY))
+
+        go : Where Γ (Δ ++ Θ) X Y → Sliced (suc h) e X Y
+        go (in-first Z i j) =
+            subst (λ V. Sliced (suc h) e X V) (sym j)
+              (glue h blank (beside (le_step (le_refl h)) (le_refl (suc h)) (plain (two t r)))
+                (ih a Γ s X Z i bΓ) ue ua
+                (ready d (
+                  free ((nil # ix (left here)) # (ix (right (left here)) # ix (right (right here))))
+                    uall (fits room ((top-small & ua) & (ub & uc)) refl)
+                    (lin (w ∷ wt w a ∷ wt w b ∷ [ wt w c ])
+                      (cn 17 ⊕ (v 0 ⊕ ((v 0 ⊕ (v 0 ⊕ v 1)) ⊕ (v 0 ⊕ (v 2 ⊕ v 3)))))
+                      ((cn 30 ⊕ 2 ⊛ v 0) ⊕ (v 0 ⊕ (v 1 ⊕ (v 0 ⊕ (v 2 ⊕ v 3))))) refl)))
+                bX (subst (λ V. bulk V ≤ B) j bY))
+        go (in-second Z i j) = late Z i (find Δ Θ Z Y j)
+
+    slice : (h : ℕ) (e : Spf Λ) (Γ : List (Spf Λ)) → Tree lt h e Γ → Cuttable h e Γ
+    unfolding Cuttable
+    slice zero _ _ leaf = slice-leaf
+    slice (suc h) e Γ t = λ X Y eq q.
+        let o = open-up h t q in
+        slice-kids h (slice h) o.kids (tree-small (suc h) t q) o.der X Y eq q
+
+    -- ---------------------------------------------------------- 高さを l で押さえた形
+    -- T = K (l + 1) を単位にする。l は大きさ B 以下の木の高さの上界
+    mod _ (l : ℕ) (deep : (h : ℕ) → 2 ^ h ≤ B → h ≤ l) where
+      pub data Bag (e : Spf Λ) (Γ : List (Spf Λ)) : Type 0 where
+        bag : {h : ℕ} → Pack lt h e Γ → Bag e Γ
+
+      pack-height :
+          {h : ℕ} {e : Spf Λ} {Γ : List (Spf Λ)} → Pack lt h e Γ → bulk Γ ≤ B → K * h ≤ K * l
+      pack-height empty b = zero-le
+      pack-height (some {h} t) b = times-right K (deep h (le_trans (tree-height h t) b))
+
+      pub bag-small : {e : Spf Λ} {Γ : List (Spf Λ)} → Bag e Γ → bulk Γ ≤ B → Small B 1 e
+      bag-small (bag p) b = pack-small p b
+
+      pub record Got (n : ℕ) (e : Spf Λ) (Γ : List (Spf Λ)) : Type 0 where
+        pub g : Spf Λ
+        pub it : Bag g Γ
+        pub der : Pr lt w M n e g
+
+      -- E ∧ F ⊢ G
+      pub bag-join : {e f : Spf Λ} {Γ Δ : List (Spf Λ)}
+          → Bag e Γ
+          → Bag f Δ
+          → bulk (Γ ++ Δ) ≤ B
+          → Got (2 * (K * suc l)) (e ⋏ f) (Γ ++ Δ)
+      bag-join {f} {Δ} (bag empty) q b = record {
+        g = f;
+        it = q;
+        der = of {k = 1} (snd! (fits room (top-small & bag-small q b) refl)) (
+            given big (
+              lin (w ∷ K ∷ wt w f ∷ [ K * l ]) ((cn 1 ⊕ v 2) ⊕ v 1)
+                ((2 ⊛ (v 3 ⊕ v 1) ⊕ (v 0 ⊕ (v 0 ⊕ v 2))) ⊕ (cn 90 ⊕ 4 ⊛ v 0)) refl));
+      }
+      bag-join {e} {Γ} (bag (some s)) (bag empty) b = record {
+        g = e;
+        it = subst (λ Z. Bag e Z) (sym (append-nil Γ)) (bag (some s));
+        der =
+            of {k = 1}
+              (fst! (
+                fits room
+                  (pack-small (some s) (subst (λ Z. bulk Z ≤ B) (append-nil Γ) b) & top-small)
+                  refl))
+              (given big (
+                lin (w ∷ K ∷ wt w e ∷ [ K * l ]) ((cn 1 ⊕ v 2) ⊕ v 1)
+                  ((2 ⊛ (v 3 ⊕ v 1) ⊕ (v 0 ⊕ (v 2 ⊕ v 0))) ⊕ (cn 90 ⊕ 4 ⊛ v 0)) refl));
+      }
+      bag-join (bag (some {h = a} s)) (bag (some {h = c} t)) b =
+          let j = join a c s t b in
+          record {
+            g = j.g;
+            it = bag (some j.tree);
+            der =
+                cheap
+                  (given j.pay (
+                    given (pack-height (some j.tree) b) (
+                      given (pack-height (some j.tree) b) (
+                        lin (j.n ∷ K * a ∷ K * c ∷ K * j.c ∷ K ∷ [ K * l ])
+                          (((v 0 ⊕ ((v 3 ⊕ v 3) ⊕ v 4)) ⊕ v 5) ⊕ v 5)
+                          (((2 ⊛ (v 5 ⊕ v 4) ⊕ (v 0 ⊕ (v 1 ⊕ v 2))) ⊕ v 3) ⊕ v 3) refl))))
+                  j.der;
+          }
+
+      pub record Cut2 (n : ℕ) (e : Spf Λ) (X Y : List (Spf Λ)) : Type 0 where
+        pub l' : Spf Λ
+        pub r' : Spf Λ
+        pub left : Bag l' X
+        pub right : Bag r' Y
+        pub der : Pr lt w M n e (l' ⋏ r')
+
+      pub bag-split : {e : Spf Λ} (X Y : List (Spf Λ))
+          → Bag e (X ++ Y)
+          → bulk (X ++ Y) ≤ B
+          → Cut2 (10 * (K * suc l)) e X Y
+      unfolding Cuttable
+      bag-split {e} X Y p b = go p refl b
+        where
+          go : {e : Spf Λ} {Γ : List (Spf Λ)}
+              → Bag e Γ
+              → Γ ≡ X ++ Y
+              → bulk Γ ≤ B
+              → Cut2 (10 * (K * suc l)) e X Y
+          go (bag empty) eq b =
+              let z = no-parts X Y eq in
+              subst₂ (λ U V. Cut2 (10 * (K * suc l)) ⊤ U V) (sym z.0) (sym z.1)
+                (record {
+                  l' = ⊤;
+                  r' = ⊤;
+                  left = bag empty;
+                  right = bag empty;
+                  der =
+                      free (nil # nil) (fits room top-small refl)
+                        (fits room (top-small & top-small) refl)
+                        (given big (
+                          lin (w ∷ K ∷ [ K * l ]) ((cn 3 ⊕ (v 0 ⊕ (v 0 ⊕ v 0))) ⊕ v 1)
+                            ((10 ⊛ (v 2 ⊕ v 1) ⊕ v 0) ⊕ (cn 90 ⊕ 4 ⊛ v 0)) refl));
+                })
+          go {e} {Γ} (bag (some {h} t)) eq b =
+              let s = slice h e Γ t X Y eq b in
+              let b' = subst (λ Z. bulk Z ≤ B) eq b in
+              record {
+                l' = s.l;
+                r' = s.r;
+                left = bag s.left;
+                right = bag s.right;
+                der =
+                    cheap
+                      (given s.pay (
+                        given (times-right 2 (pack-height s.left (le_trans (bulk-left X Y) b'))) (
+                          given (times-right 2 (pack-height s.right (le_trans (bulk-right X Y) b')))
+                            (given (times-right 6 (pack-height (some t) b)) (
+                              lin (s.n ∷ K * s.a ∷ K * s.b ∷ K * h ∷ K ∷ [ K * l ])
+                                ((((v 0 ⊕ (((v 1 ⊕ v 1) ⊕ (v 2 ⊕ v 2)) ⊕ (6 ⊛ v 3 ⊕ v 4)))
+                                      ⊕ 2 ⊛ v 5)
+                                    ⊕ 2 ⊛ v 5)
+                                  ⊕ 6 ⊛ v 5)
+                                ((((10 ⊛ (v 5 ⊕ v 4) ⊕ v 0) ⊕ 2 ⊛ v 1) ⊕ 2 ⊛ v 2) ⊕ 6 ⊛ v 3)
+                                refl)))))
+                      s.der;
+              }
+
+      pub bag-one : (a : Spf Λ) → Bag a [ a ]
+      bag-one a = bag (some {h = zero} leaf)
+
+      tree-nonempty : (h : ℕ) {e : Spf Λ} {Γ : List (Spf Λ)} → Tree lt h e Γ → ¬ (Γ ≡ [])
+      tree-nonempty h {e} {Γ} t p = none (
+          le_trans (std.Nat.le-add_left 2 (size e))
+            (subst (λ Z. size e + 2 ≤ bulk Z) p (tree-size h t)))
+        where
+          none : ¬ (2 ≤ 0)
+          none q = elim q [ ]
+
+      -- 葉が 1 つなら、その式そのもの
+      tree-one : (h : ℕ) {e a : Spf Λ} {Γ : List (Spf Λ)} → Tree lt h e Γ → Γ ≡ [ a ] → e ≡ a
+      tree-one zero leaf p = std.List.head-eq_of_cons-eq p
+      tree-one (suc h) t p = absurd (kids (layer-kids t).1 p)
+        where
+          short : {Γ Δ : List (Spf Λ)} {a : Spf Λ} → ¬ (Γ ≡ []) → ¬ (Δ ≡ []) → ¬ (Γ ++ Δ ≡ [ a ])
+          short {Γ = []} m n p = m refl
+          short {Γ = x ∷ Γ} {Δ} m n p = n (no-parts Γ Δ (sym (std.List.tail-eq_of_cons-eq p))).1
+
+          kids : {e a : Spf Λ} {Γ : List (Spf Λ)} → Kids (Tree lt h) e Γ → ¬ (Γ ≡ [ a ])
+          kids (two s t) p = short (tree-nonempty h s) (tree-nonempty h t) p
+          kids (three {Δ} {Θ} s t r) p =
+              short (tree-nonempty h s) (λ q. tree-nonempty h t (no-parts Δ Θ (sym q)).0) p
+
+      pub bag-only : {e a : Spf Λ} → Bag e [ a ] → e ≡ a
+      bag-only {a} b = go b refl
+        where
+          go : {e : Spf Λ} {Γ : List (Spf Λ)} → Bag e Γ → Γ ≡ [ a ] → e ≡ a
+          go (bag empty) p = absurd (std.List.cons≢nil (sym p))
+          go (bag (some {h} t)) p = tree-one h t p

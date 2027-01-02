@@ -1,0 +1,167 @@
+-- 連言の因子の数も数えに入れた導出。論文「導出の長さ」§5 の O(n log n) の証明で使う。
+--   wt w E       :E の連言の因子と ∧ の数の w 倍
+--   Pr w M n E F :E ⊢ F の木の導出で、歩数 + wt F ≤ n + wt E、現れる式の大きさは M 以下
+--   Small B k E  :E は、大きさ B 以下の式 k 個ぶんまで
+--   Arr E F      :E の因子を並べ直して F を作る手順
+from std.Bool use true
+from std.List use [], ◌∷◌
+from std.Nat use add-le-add, le_refl, le_trans, suc, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use refl, subst, sym, ◌≡◌
+from wormlab.Lin use cn, given, leb, leb-le, lin, times-left, v, ◌⊕◌, ◌⊛◌
+from wormlab.Rc.Bound use Fac, fac-size, gap, here, left, proj, right
+from wormlab.Rc.Size use Sz, cut!, fst!, id!, pair!, rhs, size, snd!, top!
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+
+abbrev pub wt : {Λ : Type 0} → ℕ → Spf Λ → ℕ
+wt w ⊤ = w
+wt w (atom p) = w
+wt w (a ⋏ b) = w + (wt w a + wt w b)
+wt w (⟨ k ⟩ a) = w
+
+pub record Pr {Λ : Type 0} (lt : Λ → Λ → Type 0) (w M n : ℕ) (a b : Spf Λ) : Type 0 where
+  pub j : ℕ
+  pub der : Sz lt M j a b
+  pub paid : j + wt w b ≤ n + wt w a
+
+-- ------------------------------------------------------------ 大きさ
+pub record Small {Λ : Type 0} (B k : ℕ) (a : Spf Λ) : Type 0 where
+  pub le : suc (size a) ≤ k * suc B
+
+pub small : {Λ : Type 0} {B : ℕ} (a : Spf Λ) → size a ≤ B → Small B 1 a
+small {B} a p = record {
+  le = given p (lin (size a ∷ [ B ]) ((v 0 ⊕ cn 1) ⊕ v 1) (1 ⊛ (v 1 ⊕ cn 1) ⊕ v 0) refl);
+}
+
+infixr 60 ◌&◌
+pub ◌&◌ :
+    {Λ : Type 0} {B j k : ℕ} {a b : Spf Λ} → Small B j a → Small B k b → Small B (j + k) (a ⋏ b)
+◌&◌ {B} {j} {k} {a} {b} p q = record {
+  le =
+      subst (λ t. suc (size (a ⋏ b)) ≤ t) (sym (std.Nat.add-mul j k (suc B)))
+        (given (add-le-add p.le q.le) (
+          lin (size a ∷ size b ∷ j * suc B ∷ [ k * suc B ]) (((v 0 ⊕ v 1) ⊕ cn 2) ⊕ (v 2 ⊕ v 3))
+            ((v 2 ⊕ v 3) ⊕ ((v 0 ⊕ cn 1) ⊕ (v 1 ⊕ cn 1))) refl));
+}
+
+pub small◇ : {Λ : Type 0} {B j : ℕ} {a : Spf Λ} (l : Λ) → Small B j a → Small B (suc j) (⟨ l ⟩ a)
+small◇ {B} {j} {a} l p = record {
+  le =
+      subst (λ t. suc (suc (size a)) ≤ t) (sym (std.Nat.suc-mul j (suc B)))
+        (given p.le (
+          lin (size a ∷ j * suc B ∷ [ B ]) ((v 0 ⊕ cn 2) ⊕ v 1)
+            ((v 1 ⊕ (v 2 ⊕ cn 1)) ⊕ (v 0 ⊕ cn 1)) refl));
+}
+
+pub small-fst : {Λ : Type 0} {B k : ℕ} {a b : Spf Λ} → Small B k (a ⋏ b) → Small B k a
+small-fst {a} {b} p = record {
+  le = le_trans (lin (size a ∷ [ size b ]) (v 0 ⊕ cn 1) (((v 0 ⊕ v 1) ⊕ cn 1) ⊕ cn 1) refl) p.le;
+}
+
+pub small-snd : {Λ : Type 0} {B k : ℕ} {a b : Spf Λ} → Small B k (a ⋏ b) → Small B k b
+small-snd {a} {b} p = record {
+  le = le_trans (lin (size a ∷ [ size b ]) (v 1 ⊕ cn 1) (((v 0 ⊕ v 1) ⊕ cn 1) ⊕ cn 1) refl) p.le;
+}
+
+pub small-under : {Λ : Type 0} {B k : ℕ} {m : Λ} {a : Spf Λ} → Small B k (⟨ m ⟩ a) → Small B k a
+small-under {a} p = record { le = le_trans (std.Nat.le_step (le_refl (suc (size a)))) p.le }
+
+pub looser : {Λ : Type 0} {B j : ℕ} {a : Spf Λ} (k : ℕ) → Small B j a → leb j k ≡ true → Small B k a
+looser {B} {j} k p h = record { le = le_trans p.le (times-left j k (suc B) (leb-le j k h)) }
+
+-- 16 個ぶんまでは M に入る。k は数字なので、h は refl でよい
+pub fits : {Λ : Type 0} {B M k : ℕ} {a : Spf Λ}
+    → 16 * suc B ≤ M
+    → Small B k a
+    → leb k 16 ≡ true
+    → size a ≤ M
+fits {B} {k} {a} r p h =
+    le_trans (std.Nat.le_step (le_refl (size a)))
+      (le_trans p.le (le_trans (times-left k 16 (suc B) (leb-le k 16 h)) r))
+
+-- ------------------------------------------------------------ 並べ直し
+pub data Arr {Λ : Type 0} (e : Spf Λ) : Spf Λ → Type 0 where
+  ix : {a : Spf Λ} → Fac a e → Arr e a
+  nil : Arr e ⊤
+  ◌#◌ : {a b : Spf Λ} → Arr e a → Arr e b → Arr e (a ⋏ b)
+
+infixr 60 ◌#◌
+abbrev pub moves : {Λ : Type 0} {e a : Spf Λ} → Arr e a → ℕ
+moves (ix f) = 2 * gap f + 1
+moves nil = 1
+moves (r # s) = suc (moves r + moves s)
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} {M : ℕ} where
+  pub arrange : {e a : Spf Λ} (r : Arr e a) → size e ≤ M → size a ≤ M → Sz lt M (moves r) e a
+  arrange {e} (ix f) p q = proj {lt = lt} e M f p
+  arrange nil p q = top! p q
+  arrange (◌#◌ {a} {b} r s) p q =
+      pair! q (arrange r p (le_trans (fac-size (left {a = a} {b = b} here)) q))
+        (arrange s p (le_trans (fac-size (right {a = a} {b = b} here)) q))
+
+  mod _ {w : ℕ} where
+    pub free : {e a : Spf Λ} {n : ℕ} (r : Arr e a)
+        → size e ≤ M
+        → size a ≤ M
+        → moves r + wt w a ≤ n + wt w e
+        → Pr lt w M n e a
+    free r p q h = record { j = moves r; der = arrange r p q; paid = h }
+
+    pub of : {e a : Spf Λ} {k n : ℕ} → Sz lt M k e a → k + wt w a ≤ n + wt w e → Pr lt w M n e a
+    of {k} d h = record { j = k; der = d; paid = h }
+
+    pub cheap : {e a : Spf Λ} {m n : ℕ} → m ≤ n → Pr lt w M m e a → Pr lt w M n e a
+    cheap {e} h d = record {
+      j = d.j;
+      der = d.der;
+      paid = le_trans d.paid (add-le-add h (le_refl (wt w e)));
+    }
+
+    infixr 50 ◌▸◌
+    pub ◌▸◌ :
+        {a b c : Spf Λ} {m n : ℕ} → Pr lt w M m a b → Pr lt w M n b c → Pr lt w M (suc (m + n)) a c
+    ◌▸◌ {a} {b} {c} {m} {n} d e = record {
+      j = suc (d.j + e.j);
+      der = cut! d.der e.der;
+      paid = given d.paid (
+          given e.paid (
+            lin (d.j ∷ e.j ∷ wt w a ∷ wt w b ∷ wt w c ∷ m ∷ [ n ])
+              (((((v 0 ⊕ v 1) ⊕ cn 1) ⊕ v 4) ⊕ (v 5 ⊕ v 2)) ⊕ (v 6 ⊕ v 3))
+              (((((v 5 ⊕ v 6) ⊕ cn 1) ⊕ v 2) ⊕ (v 0 ⊕ v 3)) ⊕ (v 1 ⊕ v 4)) refl));
+    }
+
+    -- ∧ の左右で別々に進む
+    pub side : {a b a' b' : Spf Λ} {m n : ℕ}
+        → size (a ⋏ b) ≤ M
+        → size (a' ⋏ b') ≤ M
+        → Pr lt w M m a a'
+        → Pr lt w M n b b'
+        → Pr lt w M (5 + (m + n)) (a ⋏ b) (a' ⋏ b')
+    side {a} {b} {a'} {b'} {m} {n} p q d e = record {
+      j = suc (suc (1 + d.j) + suc (1 + e.j));
+      der = pair! q (cut! (fst! p) d.der) (cut! (snd! p) e.der);
+      paid = given d.paid (
+          given e.paid (
+            lin (d.j ∷ e.j ∷ wt w a ∷ wt w b ∷ wt w a' ∷ wt w b' ∷ m ∷ n ∷ [ w ])
+              (((((((cn 1 ⊕ v 0) ⊕ cn 1) ⊕ ((cn 1 ⊕ v 1) ⊕ cn 1)) ⊕ cn 1) ⊕ (v 8 ⊕ (v 4 ⊕ v 5)))
+                  ⊕ (v 6 ⊕ v 2))
+                ⊕ (v 7 ⊕ v 3))
+              ((((cn 5 ⊕ (v 6 ⊕ v 7)) ⊕ (v 8 ⊕ (v 2 ⊕ v 3))) ⊕ (v 0 ⊕ v 4)) ⊕ (v 1 ⊕ v 5)) refl));
+    }
+
+    pub onleft : {a b a' : Spf Λ} {m : ℕ}
+        → size (a ⋏ b) ≤ M
+        → size (a' ⋏ b) ≤ M
+        → Pr lt w M m a a'
+        → Pr lt w M (6 + m) (a ⋏ b) (a' ⋏ b)
+    onleft {a} {b} {a'} {m} p q d =
+        cheap (lin [ m ] (cn 5 ⊕ (v 0 ⊕ cn 1)) (cn 6 ⊕ v 0) refl)
+          (side p q d (of {k = 1} {n = 1} (id! (rhs (snd! {lt = lt} p))) (le_refl (1 + wt w b))))
+
+    pub onright : {a b b' : Spf Λ} {m : ℕ}
+        → size (a ⋏ b) ≤ M
+        → size (a ⋏ b') ≤ M
+        → Pr lt w M m b b'
+        → Pr lt w M (6 + m) (a ⋏ b) (a ⋏ b')
+    onright {a} {b} {b'} {m} p q d =
+        cheap (lin [ m ] (cn 5 ⊕ (cn 1 ⊕ v 0)) (cn 6 ⊕ v 0) refl)
+          (side p q (of {k = 1} {n = 1} (id! (rhs (fst! {lt = lt} p))) (le_refl (1 + wt w a))) d)

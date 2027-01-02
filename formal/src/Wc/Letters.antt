@@ -1,0 +1,151 @@
+-- Wc.Linear の上界で、文字は A, B に現れるものだけでよいこと(論文の Thm 6.9)。
+-- A, B の文字だけの線形順序 In(Support)の上で導出を作り、第 1 成分で写して元に戻す。
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Nat use add-le-add, suc, suc-le-suc, zero-le, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from wormlab.Dag use none, step, total
+from wormlab.Order use IsLinear
+from wormlab.Rc.Derivation use Der
+from wormlab.Rc.Syntax use rename, ⟨◌⟩◌
+from wormlab.Rc.Transport use transport
+from wormlab.Support use In, InLt, in-linear, in-mem, mem-in
+from wormlab.Wc.Basic use in-left, in-right
+from wormlab.Wc.Dag use Dag, Line, wsize
+from wormlab.Wc.Derivation use WDer
+from wormlab.Wc.Linear use linear
+from wormlab.Wc.Natural use map-app, map-len
+from wormlab.Wc.Share use Rows, Short
+from wormlab.Wc.Size use len
+from wormlab.Wc.Syntax use Worm, here, spf, there, ◌∈◌
+from wormlab.Wc.Theorems use wc-iff-rc
+
+mod _ {X Y : Type 0} (f : X → Y) where
+  abbrev pair : Worm X × Worm X → Worm Y × Worm Y
+  pair s = (map f s.0, map f s.1)
+
+  map-in : {x : X} {a : List X} → x ∈ a → f x ∈ map f a
+  map-in here = here
+  map-in (there m) = there (map-in m)
+
+  from-map : (a : List X) (y : Y) → y ∈ map f a → (x : X) × (x ∈ a) × (f x ≡ y)
+  from-map [] y m = elim m [ ]
+  from-map (x ∷ a) _ here = (x, here, refl)
+  from-map (x ∷ a) y (there m) = let r = from-map a y m in (r.0, there r.1, r.2)
+
+  spf-map : (a : Worm X) → spf (map f a) ≡ rename f (spf a)
+  spf-map [] = refl
+  spf-map (x ∷ a) = ap (λ u. ⟨ f x ⟩ u) (spf-map a)
+
+pair-in : {X Y : Type 0} (f : X → Y) {s : Worm X × Worm X} {l : Rows X}
+    → s ∈ l
+    → pair f s ∈ map (pair f) l
+pair-in f m = map-in (pair f) m
+
+mod _ {Λ Λ' : Type 0} {lt : Λ → Λ → Type 0} {lt' : Λ' → Λ' → Type 0} (f : Λ' → Λ)
+    (h : (m n : Λ') → lt' m n → lt (f m) (f n)) where
+  line-map :
+      {l : Rows Λ'} {a b : Worm Λ'} → Line lt' l a b → Line lt (map (pair f) l) (map f a) (map f b)
+  line-map Line.A1 = Line.A1
+  line-map Line.A2 = Line.A2
+  line-map (Line.A3 {m} {n} p) = Line.A3 (h m n p)
+  line-map (Line.Cut p q) = Line.Cut (pair-in f p) (pair-in f q)
+  line-map (Line.Nec p) = Line.Nec (pair-in f p)
+  line-map {l} {a} (Line.R3 {n} {b} {c} p q o) =
+      subst (Line lt (map (pair f) l) (map f a)) (sym (map-app f b (n ∷ c))) (
+        Line.R3 (pair-in f p) (pair-in f q)
+          λ x i. let r = from-map f b x i in subst (lt (f n)) r.2 (h n r.0 (o r.0 r.1)))
+
+  dag-map : {l : Rows Λ'} → Dag lt' l → Dag lt (map (pair f) l)
+  dag-map none = none
+  dag-map (step r p) = step (line-map r) (dag-map p)
+
+pub record Linear-in {Λ : Type 0} (lt : Λ → Λ → Type 0) (a b : Worm Λ) (M : ℕ) : Type 0 where
+  pub rows : Rows Λ
+  pub dag : Dag lt rows
+  pub has : (a, b) ∈ rows
+  pub size : len rows ≤ 8 * len a + 36 * len b + 5
+  pub short : (s : Worm Λ × Worm Λ) → s ∈ rows → Short M s
+  pub letters : (s : Worm Λ × Worm Λ)
+      → s ∈ rows
+      → ((x : Λ) → x ∈ s.0 → x ∈ a ++ b) × ((x : Λ) → x ∈ s.1 → x ∈ a ++ b)
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  narrow :
+      (E a : Worm Λ) → ((x : Λ) → x ∈ a → x ∈ E) → (a' : Worm (In L E)) × (map (λ z. z.0) a' ≡ a)
+  narrow E [] i = ([], refl)
+  narrow E (x ∷ a) i =
+      let r = narrow E a λ y m. i y (there m) in
+      ((x, mem-in L (i x here)) ∷ r.0, ap (λ u. x ∷ u) r.1)
+
+  rename-id : {X : Type 0} (a : Worm X) → rename (λ z. z) (spf a) ≡ spf a
+  rename-id [] = refl
+  rename-id (x ∷ a) = ap (λ u. ⟨ x ⟩ u) (rename-id a)
+
+  pub linear-in :
+      (a b : Worm Λ) (M : ℕ) → WDer lt a b → len a ≤ M → suc (len b) ≤ M → Linear-in lt a b M
+  linear-in a b M d p q = go (narrow E a λ x m. in-left b m) (narrow E b λ x m. in-right a m)
+    where
+      E : Worm Λ
+      E = a ++ b
+
+      back : In L E → Λ
+      back z = z.0
+
+      moved : (a' b' : Worm (In L E)) → WDer lt (map back a') (map back b') → WDer (InLt L E) a' b'
+      moved a' b' e = (wc-iff-rc (in-linear L E) a' b').1 (
+          subst₂ (Der (InLt L E)) (rename-id a') (rename-id b') (
+            transport L (in-linear L E) back (λ z. z) (spf a') (spf b')
+              (λ x y _ _. (λ p. p, λ p. p))
+              (subst₂ (Der lt) (spf-map back a') (spf-map back b')
+                ((wc-iff-rc L (map back a') (map back b')).0 e))))
+
+      go :
+          (a' : Worm (In L E)) × (map (λ z. z.0) a' ≡ a)
+          → (b' : Worm (In L E)) × (map (λ z. z.0) b' ≡ b)
+          → Linear-in lt a b M
+      go a' b' =
+          let ea : len a'.0 ≡ len a = sym (map-len back a'.0) ∙ ap len a'.1 in
+          let eb : len b'.0 ≡ len b = sym (map-len back b'.0) ∙ ap len b'.1 in
+          let r =
+            linear (in-linear L E) a'.0 b'.0 M
+              (moved a'.0 b'.0 (subst₂ (WDer lt) (sym a'.1) (sym b'.1) d))
+              (subst (λ n. n ≤ M) (sym ea) p) (subst (λ n. suc n ≤ M) (sym eb) q) in
+          record {
+            rows = map (pair back) r.rows;
+            dag = dag-map back (λ m n i. i) r.dag;
+            has = subst₂ (λ u v. (u, v) ∈ map (pair back) r.rows) a'.1 b'.1 (pair-in back r.has);
+            size =
+                subst (λ n. n ≤ 8 * len a + 36 * len b + 5) (sym (map-len (pair back) r.rows))
+                  (subst₂ (λ m n. len r.rows ≤ 8 * m + 36 * n + 5) ea eb r.size);
+            short = λ s i.
+                let t = from-map (pair back) r.rows s i in
+                subst (Short M) t.2 (shorter t.0 (r.short t.0 t.1));
+            letters =
+                λ s i. let t = from-map (pair back) r.rows s i in subst Lettered t.2 (lettered t.0);
+          }
+        where
+          shorter : (s : Worm (In L E) × Worm (In L E)) → Short M s → Short M (pair back s)
+          shorter s h = (subst (λ n. n ≤ M) (sym (map-len back s.0)) h.0,
+              subst (λ n. n ≤ M) (sym (map-len back s.1)) h.1)
+
+          Lettered : Worm Λ × Worm Λ → Type 0
+          Lettered s = ((x : Λ) → x ∈ s.0 → x ∈ E) × ((x : Λ) → x ∈ s.1 → x ∈ E)
+
+          comes : (w : Worm (In L E)) (x : Λ) → x ∈ map back w → x ∈ E
+          comes w x m =
+              let t = from-map back w x m in subst (λ y. y ∈ E) t.2 (in-mem L E t.0.0 t.0.1)
+
+          lettered : (s : Worm (In L E) × Worm (In L E)) → Lettered (pair back s)
+          lettered s = (comes s.0, comes s.1)
+
+-- 記号の数は、行の数と行の大きさの上界の積以下
+pub total-short : {Λ : Type 0} {M : ℕ} (l : Rows Λ)
+    → ((s : Worm Λ × Worm Λ) → s ∈ l → Short M s)
+    → total wsize l ≤ len l * (suc M + suc M)
+total-short [] h = zero-le
+total-short {M} (s ∷ l) h =
+    subst (λ n. total wsize (s ∷ l) ≤ n)
+      (std.Nat.add_comm (suc M + suc M) (len l * (suc M + suc M))
+        ∙ sym (std.Nat.suc-mul (len l) (suc M + suc M)))
+      (add-le-add (add-le-add (suc-le-suc (h s here).0) (suc-le-suc (h s here).1))
+        (total-short l λ t m. h t (there m)))

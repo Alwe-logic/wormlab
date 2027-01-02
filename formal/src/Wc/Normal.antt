@@ -1,0 +1,477 @@
+-- 論文「導出の長さ」§6.2 の正規形の worm。大小は、逆から読んだ列の辞書式順序で測る。
+--   Lex A B   :A を逆から読んだ列が、B を逆から読んだ列より小さい(論文の A^R ≺ B^R)
+--   Normal A  :A のどの文字 λ でも、直前の λ より大きい文字の並びは、直後の並び以下(論文の Def 6.3)
+--   Cuts U    :U = D₁ λ₁ D₂ λ₂ … D_k λ_k。λ_i は残りの最小の文字のうち最も左のもの
+-- 論文は <₀ と辞書式順序の一致を [Ich27] から引くが、ここでは使わない。必要な向きは Wc.Linear の導出から出る。
+from std.List use
+    List, [], append-nil, append_assoc, reverse, reverse-append, reverse-cons, reverse-reverse,
+    ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from wormlab.Order use IsLinear
+from wormlab.Wc.Basic use Above, Le, Over, each, in-right, in-split, le-le, le-lt, lt-le, lt-or-le
+from wormlab.Wc.Syntax use Worm, here, there, ◌∈◌
+
+-- ------------------------------------------------------------ 辞書式順序
+pub data Before {X : Type 0} (lt : X → X → Type 0) : List X → List X → Type 0 where
+  shorter : {y : X} {t : List X} → Before lt [] (y ∷ t)
+  first : {x y : X} {s t : List X} → lt x y → Before lt (x ∷ s) (y ∷ t)
+  next : {x : X} {s t : List X} → Before lt s t → Before lt (x ∷ s) (x ∷ t)
+
+-- 先頭の文字が l 以下か、空
+pub data Stop {Λ : Type 0} (lt : Λ → Λ → Type 0) (l : Λ) : Worm Λ → Type 0 where
+  end : Stop lt l []
+  low : {m : Λ} {a : Worm Λ} → Le lt m l → Stop lt l (m ∷ a)
+
+-- 最後の文字が a より小さいか、空
+abbrev pub Under : {Λ : Type 0} → (Λ → Λ → Type 0) → Λ → Worm Λ → Type 0
+Under lt a [] = Unit {0}
+Under lt a [ c ] = lt c a
+Under lt a (x ∷ y ∷ u) = Under lt a (y ∷ u)
+
+pub data Cuts {Λ : Type 0} (lt : Λ → Λ → Type 0) : Worm Λ → Type 0 where
+  none : Cuts lt []
+  cut : {d u : Worm Λ} {l : Λ} → Over lt l d → Above lt l u → Cuts lt u → Cuts lt (d ++ (l ∷ u))
+
+pub nowhere : {Λ : Type 0} {P : Λ → Type 0} (x : Λ) → x ∈ [] → P x
+nowhere x m = elim m [ ]
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  before-trans : {s t u : List Λ} → Before lt s t → Before lt t u → Before lt s u
+  before-trans shorter (first q) = shorter
+  before-trans shorter (next q) = shorter
+  before-trans (first p) (first q) = first (L.trans _ _ _ p q)
+  before-trans (first p) (next q) = first p
+  before-trans (next p) (first q) = first q
+  before-trans (next p) (next q) = next (before-trans p q)
+
+  before-tri : (s t : List Λ) → Before lt s t ⊎ ((s ≡ t) ⊎ Before lt t s)
+  before-tri [] [] = inr (inl refl)
+  before-tri [] (y ∷ t) = inl shorter
+  before-tri (x ∷ s) [] = inr (inr shorter)
+  before-tri (x ∷ s) (y ∷ t) = go (L.tri x y) (before-tri s t)
+    where
+      go :
+          lt x y ⊎ ((x ≡ y) ⊎ lt y x)
+          → Before lt s t ⊎ ((s ≡ t) ⊎ Before lt t s)
+          → Before lt (x ∷ s) (y ∷ t) ⊎ (((x ∷ s) ≡ (y ∷ t)) ⊎ Before lt (y ∷ t) (x ∷ s))
+      go (inl p) r = inl (first p)
+      go (inr (inr p)) r = inr (inr (first p))
+      go (inr (inl e)) (inl r) = inl (subst (λ z. Before lt (x ∷ s) (z ∷ t)) e (next r))
+      go (inr (inl e)) (inr (inl r)) = inr (inl (ap₂ (λ a b. a ∷ b) e r))
+      go (inr (inl e)) (inr (inr r)) = inr (inr (subst (λ z. Before lt (z ∷ t) (x ∷ s)) e (next r)))
+
+  before-longer : (s : List Λ) {x : Λ} {t : List Λ} → Before lt s (s ++ (x ∷ t))
+  before-longer [] = shorter
+  before-longer (y ∷ s) = next (before-longer s)
+
+  before-lower :
+      (s : List Λ) {x y : Λ} {t u : List Λ} → lt x y → Before lt (s ++ (x ∷ t)) (s ++ (y ∷ u))
+  before-lower [] p = first p
+  before-lower (z ∷ s) p = next (before-lower s p)
+
+  -- s ≺ t なら、共通の始まり p のあとで、t は文字 x、s は終わるか x より小さい文字
+  record Fork (s t : List Λ) : Type 0 where
+    p : List Λ
+    x : Λ
+    t' : List Λ
+    right : t ≡ p ++ (x ∷ t')
+    left : (s ≡ p) ⊎ ((y : Λ) × (s' : List Λ) × (s ≡ p ++ (y ∷ s')) × lt y x)
+
+  fork : {s t : List Λ} → Before lt s t → Fork s t
+  fork (shorter {y} {t}) = record { p = []; x = y; t' = t; right = refl; left = inl refl }
+  fork (first {x} {y} {s} {t} q) = record {
+    p = [];
+    x = y;
+    t' = t;
+    right = refl;
+    left = inr (x, s, refl, q);
+  }
+  fork (next {x} r) =
+      let f = fork r in
+      record {
+        p = x ∷ f.p;
+        x = f.x;
+        t' = f.t';
+        right = ap (λ z. x ∷ z) f.right;
+        left = elim f.left [
+          | inl e ↦ inl (ap (λ z. x ∷ z) e)
+          | inr q ↦ inr (q.0, q.1, ap (λ z. x ∷ z) q.2, q.3)
+        ];
+      }
+
+  before-heads :
+      {x y : Λ} {s t : List Λ} → Before lt (x ∷ s) (y ∷ t) → lt x y ⊎ ((x ≡ y) × Before lt s t)
+  before-heads (first p) = inl p
+  before-heads (next p) = inr (refl, p)
+
+  no-before : (s : List Λ) → ¬ (Before lt s [])
+  no-before [] p = elim p [ ]
+  no-before (x ∷ s) p = elim p [ ]
+
+  before-irrefl : (s : List Λ) → ¬ (Before lt s s)
+  before-irrefl [] p = elim p [ ]
+  before-irrefl (x ∷ s) p = elim (before-heads p) [
+    | inl q ↦ L.irrefl x q
+    | inr q ↦ before-irrefl s q.1
+  ]
+
+  -- s ⊴ t ≺ s x なら、t は s を延ばしたもの
+  between : (s t : List Λ) {x : Λ}
+      → (s ≡ t) ⊎ Before lt s t
+      → Before lt t (s ++ [ x ])
+      → (u : List Λ) × (t ≡ s ++ u)
+  between s t (inl e) q = ([], sym e ∙ sym (append-nil s))
+  between [] t (inr p) q = (t, refl)
+  between (y ∷ s) [] (inr p) q = elim p [ ]
+  between (y ∷ s) (z ∷ t) (inr p) q = elim (before-heads p) [
+    | inl a ↦ absurd (elim (before-heads q) [
+      | inl b ↦ L.irrefl y (L.trans y z y a b)
+      | inr b ↦ L.irrefl y (subst (λ w. lt y w) b.0 a)
+    ])
+    | inr a ↦ elim (before-heads q) [
+      | inl b ↦ absurd (L.irrefl y (subst (λ w. lt w y) (sym a.0) b))
+      | inr b ↦ let r = between s t (inr a.1) b.1 in (r.0, ap₂ (λ c d. c ∷ d) (sym a.0) r.1)
+    ]
+  ]
+
+  -- ---------------------------------------------------------- 逆から読んだ順序
+  abbrev pub Lex : Worm Λ → Worm Λ → Type 0
+  Lex a b = Before lt (reverse a) (reverse b)
+
+  abbrev pub LexEq : Worm Λ → Worm Λ → Type 0
+  LexEq a b = (a ≡ b) ⊎ Lex a b
+
+  rev-mid :
+      (u : Worm Λ) (a : Λ) (t : Worm Λ) → reverse (u ++ (a ∷ t)) ≡ reverse t ++ (a ∷ reverse u)
+  rev-mid u a t =
+      reverse-append u (a ∷ t)
+      ∙ (ap (λ z. z ++ reverse u) (reverse-cons a t) ∙ append_assoc (reverse t) [ a ] (reverse u))
+
+  rev-inj : {a b : Worm Λ} → reverse a ≡ reverse b → a ≡ b
+  rev-inj {a} {b} e = sym (reverse-reverse a) ∙ (ap reverse e ∙ reverse-reverse b)
+
+  pub le-lex : {a b c : Worm Λ} → LexEq a b → Lex b c → Lex a c
+  le-lex {c} (inl e) q = subst (λ z. Lex z c) (sym e) q
+  le-lex (inr p) q = before-trans p q
+
+  pub lex-tri : (a b : Worm Λ) → LexEq a b ⊎ Lex b a
+  lex-tri a b = elim (before-tri (reverse a) (reverse b)) [
+    | inl p ↦ inl (inr p)
+    | inr (inl e) ↦ inl (inl (rev-inj e))
+    | inr (inr p) ↦ inr p
+  ]
+
+  -- 空でない U の最後の文字
+  rev-under : {a : Λ} (x : Λ) (u : Worm Λ)
+      → Under lt a (x ∷ u)
+      → (c : Λ) × (s : List Λ) × (reverse (x ∷ u) ≡ c ∷ s) × lt c a
+  rev-under x [] h = (x, [], refl, h)
+  rev-under x (y ∷ u) h =
+      let r = rev-under y u h in
+      (r.0, r.1 ++ [ x ], reverse-cons x (y ∷ u) ∙ ap (λ z. z ++ [ x ]) r.2, r.3)
+
+  under-last : {a c : Λ} (v : Worm Λ) → lt c a → Under lt a (v ++ [ c ])
+  under-last [] p = p
+  under-last [ x ] p = p
+  under-last (x ∷ y ∷ v) p = under-last (y ∷ v) p
+
+  -- 最後の文字が a より小さい U なら U T ≺ a T
+  pub lex-under : (a : Λ) (u t : Worm Λ) → Under lt a u → Lex (u ++ t) (a ∷ t)
+  lex-under a [] t h =
+      subst (Before lt (reverse t)) (sym (reverse-cons a t)) (before-longer (reverse t))
+  lex-under a (x ∷ u) t h =
+      let r = rev-under x u h in
+      subst₂ (Before lt) (sym (reverse-append (x ∷ u) t ∙ ap (λ z. reverse t ++ z) r.2))
+        (sym (reverse-cons a t)) (before-lower (reverse t) r.3)
+
+  -- Y ≺ W なら、W = V a T、Y = U T で、U の最後の文字は a より小さい
+  pub record Meet (y w : Worm Λ) : Type 0 where
+    pub u : Worm Λ
+    pub v : Worm Λ
+    pub a : Λ
+    pub t : Worm Λ
+    pub left : y ≡ u ++ t
+    pub right : w ≡ v ++ (a ∷ t)
+    pub under : Under lt a u
+
+  pub meet : (y w : Worm Λ) → Lex y w → Meet y w
+  meet y w h = go (fork h)
+    where
+      back : {c : Worm Λ} {p : List Λ} {x : Λ} {s : List Λ}
+          → reverse c ≡ p ++ (x ∷ s)
+          → c ≡ reverse s ++ (x ∷ reverse p)
+      back {c} {p} {x} {s} e = rev-inj (
+          e
+          ∙ sym (
+              rev-mid (reverse s) x (reverse p)
+              ∙ ap₂ (λ a b. a ++ (x ∷ b)) (reverse-reverse p) (reverse-reverse s)))
+
+      go : Fork (reverse y) (reverse w) → Meet y w
+      go f = elim f.left [
+        | inl e ↦ record {
+          u = [];
+          v = reverse f.t';
+          a = f.x;
+          t = reverse f.p;
+          left = rev-inj (e ∙ sym (reverse-reverse f.p));
+          right = back f.right;
+          under = tt;
+        }
+        | inr q ↦ record {
+          u = reverse q.1 ++ [ q.0 ];
+          v = reverse f.t';
+          a = f.x;
+          t = reverse f.p;
+          left = back q.2 ∙ sym (append_assoc (reverse q.1) [ q.0 ] (reverse f.p));
+          right = back f.right;
+          under = under-last (reverse q.1) q.3;
+        }
+      ]
+
+  -- P ⊴ B ≺ x P なら B = U P(論文の Lemma 6.5(iii))
+  pub ends-with : (x : Λ) (p b : Worm Λ) → LexEq p b → Lex b (x ∷ p) → (u : Worm Λ) × (b ≡ u ++ p)
+  ends-with x p b h k =
+      let r =
+        between (reverse p) (reverse b) (elim h [ inl e ↦ inl (ap reverse e) | inr q ↦ inr q ])
+          (subst (Before lt (reverse b)) (reverse-cons x p) k) in
+      (reverse r.0,
+        rev-inj (
+          r.1
+          ∙ sym (reverse-append (reverse r.0) p ∙ ap (λ z. reverse p ++ z) (reverse-reverse r.0))))
+
+  -- ---------------------------------------------------------- 先頭の並び
+  -- l より大きい文字の最長の先頭部分
+  abbrev pub over : Λ → Worm Λ → Worm Λ
+  over l [] = []
+  over l (x ∷ a) = elim (lt-or-le L l x) [ inl p ↦ x ∷ over l a | inr q ↦ [] ]
+
+  pub over-high : (l x : Λ) (a : Worm Λ) → lt l x → over l (x ∷ a) ≡ x ∷ over l a
+  over-high l x a p = go (lt-or-le L l x)
+    where
+      go : (d : lt l x ⊎ Le lt x l)
+          → elim d as (λ _. Worm Λ) [ inl p ↦ x ∷ over l a | inr q ↦ [] ] ≡ x ∷ over l a
+      go (inl q) = refl
+      go (inr q) = absurd (L.irrefl l (lt-le L p q))
+
+  pub over-stop : (l : Λ) (r : Worm Λ) → Stop lt l r → over l r ≡ []
+  over-stop l [] s = refl
+  over-stop l (x ∷ r) (low p) = go (lt-or-le L l x)
+    where
+      go : (d : lt l x ⊎ Le lt x l)
+          → elim d as (λ _. Worm Λ) [ inl p ↦ x ∷ over l r | inr q ↦ [] ] ≡ []
+      go (inl q) = absurd (L.irrefl l (lt-le L q p))
+      go (inr q) = refl
+
+  pub over-app : (l : Λ) (u t : Worm Λ) → Over lt l u → over l (u ++ t) ≡ u ++ over l t
+  over-app l [] t o = refl
+  over-app l (x ∷ u) t o =
+      over-high l x (u ++ t) (o x here) ∙ ap (λ z. x ∷ z) (over-app l u t λ y m. o y (there m))
+
+  pub over-block : (l : Λ) (d t : Worm Λ) → Over lt l d → over l (d ++ (l ∷ t)) ≡ d
+  over-block l d t o =
+      over-app l d (l ∷ t) o
+      ∙ (ap (λ z. d ++ z) (over-stop l (l ∷ t) (low (inr refl))) ∙ append-nil d)
+
+  pub record Parts (l : Λ) (a h : Worm Λ) : Type 0 where
+    pub rest : Worm Λ
+    pub whole : a ≡ h ++ rest
+    pub high : Over lt l h
+    pub stop : Stop lt l rest
+
+  pub parts : (l : Λ) (a : Worm Λ) → Parts l a (over l a)
+  parts l [] = record { rest = []; whole = refl; high = nowhere; stop = end }
+  parts l (x ∷ a) = go (lt-or-le L l x) (parts l a)
+    where
+      go : (d : lt l x ⊎ Le lt x l)
+          → Parts l a (over l a)
+          → Parts l (x ∷ a) (elim d as (λ _. Worm Λ) [ inl p ↦ x ∷ over l a | inr q ↦ [] ])
+      go (inl p) s = record {
+        rest = s.rest;
+        whole = ap (λ z. x ∷ z) s.whole;
+        high = each (lt l) p s.high;
+        stop = s.stop;
+      }
+      go (inr q) s = record { rest = x ∷ a; whole = refl; high = nowhere; stop = low q }
+
+  -- ---------------------------------------------------------- 正規形
+  -- 並び s のあとに w が続くとき、s から始まる条件
+  abbrev pub Cond : Worm Λ → Worm Λ → Type 0
+  Cond s [] = Unit {0}
+  Cond s (l ∷ w) = (Over lt l s → LexEq s (over l w)) × Cond (s ++ [ l ]) w
+
+  abbrev pub Normal : Worm Λ → Type 0
+  Normal [] = Unit {0}
+  Normal (x ∷ a) = Cond [ x ] a × Normal a
+
+  pub cond-at : (s d : Worm Λ) {l : Λ} {w : Worm Λ}
+      → Cond s (d ++ (l ∷ w))
+      → Over lt l (s ++ d)
+      → LexEq (s ++ d) (over l w)
+  cond-at s [] {l} {w} h o =
+      subst (λ z. LexEq z (over l w)) (sym (append-nil s))
+        (h.0 (subst (λ z. Over lt l z) (append-nil s) o))
+  cond-at s (x ∷ d) {l} {w} h o =
+      subst (λ z. LexEq z (over l w)) (append_assoc s [ x ] d)
+        (cond-at (s ++ [ x ]) d h.1 (subst (λ z. Over lt l z) (sym (append_assoc s [ x ] d)) o))
+
+  -- 空でない d の直後の文字 l の条件
+  pub normal-at :
+      (d : Worm Λ) {l : Λ} {w : Worm Λ} → Normal (d ++ (l ∷ w)) → Over lt l d → LexEq d (over l w)
+  normal-at [] {l} {w} h o = bottom (over l w)
+    where
+      bottom : (b : Worm Λ) → LexEq [] b
+      bottom b = elim (lex-tri [] b) [ inl p ↦ p | inr p ↦ absurd (no-before (reverse b) p) ]
+  normal-at (x ∷ d) h o = cond-at [ x ] d h.0 o
+
+  -- Lemma 6.5(i)
+  pub normal-right : (a b : Worm Λ) → Normal (a ++ b) → Normal b
+  normal-right [] b h = h
+  normal-right (x ∷ a) b h = normal-right a b h.1
+
+  abbrev pub Ends : Worm Λ → Worm Λ → Type 0
+  Ends w r = (l : Λ) → l ∈ w → Stop lt l r
+
+  over-left : (l : Λ) (w r : Worm Λ) → Stop lt l r → over l (w ++ r) ≡ over l w
+  over-left l [] r s = over-stop l r s
+  over-left l (x ∷ w) r s = go (lt-or-le L l x) (over-left l w r s)
+    where
+      go : (d : lt l x ⊎ Le lt x l)
+          → over l (w ++ r) ≡ over l w
+          → elim d as (λ _. Worm Λ) [ inl p ↦ x ∷ over l (w ++ r) | inr q ↦ [] ]
+            ≡ elim d as (λ _. Worm Λ) [ inl p ↦ x ∷ over l w | inr q ↦ [] ]
+      go (inl p) e = ap (λ z. x ∷ z) e
+      go (inr q) e = refl
+
+  cond-left : (s w r : Worm Λ) → Ends w r → Cond s (w ++ r) → Cond s w
+  cond-left s [] r e h = tt
+  cond-left s (l ∷ w) r e h = (λ o. subst (LexEq s) (over-left l w r (e l here)) (h.0 o),
+      cond-left (s ++ [ l ]) w r (λ k m. e k (there m)) h.1)
+
+  pub normal-left : (w r : Worm Λ) → Ends w r → Normal (w ++ r) → Normal w
+  normal-left [] r e h = tt
+  normal-left (x ∷ w) r e h =
+      (cond-left [ x ] w r (λ k m. e k (there m)) h.0, normal-left w r (λ k m. e k (there m)) h.1)
+
+  -- 条件が成り立たない場所。w = p l b c で b ≺ s p(論文の Lemma 6.5(iv))
+  pub record Fail (s w : Worm Λ) : Type 0 where
+    pub p : Worm Λ
+    pub l : Λ
+    pub b : Worm Λ
+    pub c : Worm Λ
+    pub whole : w ≡ p ++ (l ∷ (b ++ c))
+    pub high : Over lt l (s ++ p)
+    pub high-b : Over lt l b
+    pub stop : Stop lt l c
+    pub small : Lex b (s ++ p)
+
+  over? : (l : Λ) (s : Worm Λ) → Over lt l s ⊎ ¬ (Over lt l s)
+  over? l [] = inl nowhere
+  over? l (x ∷ s) = elim (lt-or-le L l x) [
+    | inr q ↦ inr λ o. L.irrefl l (lt-le L (o x here) q)
+    | inl p ↦ elim (over? l s) [
+      | inl o ↦ inl (each (lt l) p o)
+      | inr n ↦ inr λ o. n λ y m. o y (there m)
+    ]
+  ]
+
+  pub cond? : (s w : Worm Λ) → Cond s w ⊎ Fail s w
+  cond? s [] = inl tt
+  cond? s (l ∷ w) = go (over? l s) (lex-tri s (over l w)) (parts l w) (cond? (s ++ [ l ]) w)
+    where
+      go :
+          Over lt l s ⊎ ¬ (Over lt l s)
+          → LexEq s (over l w) ⊎ Lex (over l w) s
+          → Parts l w (over l w)
+          → Cond (s ++ [ l ]) w ⊎ Fail (s ++ [ l ]) w
+          → Cond s (l ∷ w) ⊎ Fail s (l ∷ w)
+      go (inl o) (inr q) t r = inr (record {
+        p = [];
+        l = l;
+        b = over l w;
+        c = t.rest;
+        whole = ap (λ z. l ∷ z) t.whole;
+        high = subst (λ z. Over lt l z) (sym (append-nil s)) o;
+        high-b = t.high;
+        stop = t.stop;
+        small = subst (Lex (over l w)) (sym (append-nil s)) q;
+      })
+      go d e t (inr f) = inr (record {
+        p = l ∷ f.p;
+        l = f.l;
+        b = f.b;
+        c = f.c;
+        whole = ap (λ z. l ∷ z) f.whole;
+        high = subst (λ z. Over lt f.l z) (append_assoc s [ l ] f.p) f.high;
+        high-b = f.high-b;
+        stop = f.stop;
+        small = subst (Lex f.b) (append_assoc s [ l ] f.p) f.small;
+      })
+      go (inr n) e t (inl r) = inl (λ o. absurd (n o), r)
+      go (inl o) (inl q) t (inl r) = inl (λ _. q, r)
+
+  -- ---------------------------------------------------------- 最小の文字での分解
+  pub cuts : (u : Worm Λ) → Cuts lt u
+  cuts [] = none
+  cuts (x ∷ u) = go (cuts u)
+    where
+      go : {u : Worm Λ} → Cuts lt u → Cuts lt (x ∷ u)
+      go none = cut {d = []} nowhere nowhere none
+      go (cut {d} {u} {l} o a c) = elim (lt-or-le L l x) [
+        | inl p ↦ cut {d = x ∷ d} (each (lt l) p o) a c
+        | inr q ↦
+            cut {d = []} nowhere
+              (λ y m. elim (in-split d m) [
+                | inl i ↦ inl (le-lt L q (o y i))
+                | inr i ↦ each (Le lt x) q (λ z k. le-le L q (a z k)) y i
+              ])
+              (cut o a c)
+      ]
+
+  pub under-tail : {a l : Λ} (d u : Worm Λ) → Under lt a (d ++ (l ∷ u)) → Under lt a (l ∷ u)
+  under-tail [] u h = h
+  under-tail [ x ] u h = h
+  under-tail (x ∷ y ∷ d) u h = under-tail (y ∷ d) u h
+
+  pub under-rest : {a l : Λ} (u : Worm Λ) → Under lt a (l ∷ u) → Under lt a u
+  under-rest [] h = tt
+  under-rest (x ∷ u) h = h
+
+  -- U の文字が l 以上で、最後の文字が a より小さければ l < a
+  pub under-low : {a l : Λ} (x : Λ) (u : Worm Λ) → Above lt l (x ∷ u) → Under lt a (x ∷ u) → lt l a
+  under-low x [] h p = le-lt L (h x here) p
+  under-low x (y ∷ u) h p = under-low y u (λ z m. h z (there m)) p
+
+  -- 論文の Claim:U T の先頭の l より大きい並びは、a T のそれより小さい
+  pub smaller : {a : Λ} (u t : Worm Λ)
+      → Cuts lt u
+      → (l : Λ) → Above lt l u
+      → Under lt a u
+      → Normal (u ++ t)
+      → Lex (over l (u ++ t)) (a ∷ over l t)
+  smaller {a} _ t none l h v n = lex-under a [] (over l t) tt
+  smaller {a} _ t (cut {d} {u} {l = m} o b c) l h v n =
+      go (h m (in-right d here))
+        (smaller u t c m b (under-rest u (under-tail d u v)) (normal-right d (m ∷ (u ++ t)) n').1)
+    where
+      n' : Normal (d ++ (m ∷ (u ++ t)))
+      n' = subst Normal (append_assoc d (m ∷ u) t) n
+
+      high : lt l m → Over lt l (d ++ (m ∷ u))
+      high q y i = elim (in-split d i) [
+        | inl j ↦ L.trans l m y q (o y j)
+        | inr j ↦ each (lt l) q (λ z k. lt-le L q (b z k)) y j
+      ]
+
+      go :
+          Le lt l m
+          → Lex (over m (u ++ t)) (a ∷ over m t)
+          → Lex (over l ((d ++ (m ∷ u)) ++ t)) (a ∷ over l t)
+      go (inl q) r =
+          subst (λ z. Lex z (a ∷ over l t)) (sym (over-app l (d ++ (m ∷ u)) t (high q)))
+            (lex-under a (d ++ (m ∷ u)) (over l t) v)
+      go (inr e) r =
+          subst (λ z. Lex (over z ((d ++ (m ∷ u)) ++ t)) (a ∷ over z t)) (sym e)
+            (subst (λ z. Lex (over m z) (a ∷ over m t)) (sym (append_assoc d (m ∷ u) t))
+              (subst (λ z. Lex z (a ∷ over m t)) (sym (over-block m d (u ++ t) o))
+                (le-lex {c = a ∷ over m t} (normal-at d n' o) r)))

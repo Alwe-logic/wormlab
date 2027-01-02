@@ -1,0 +1,931 @@
+-- 下向きの含意の短い導出。論文「導出の長さ」§5 の Prop 5.5。
+--   Loc φ ξ  :ξ(変数か ⟨b⟩χ)が φ の中にある証拠。⟨b⟩χ は、番号が b 以上の辺だけを通って 1 つ以上下りた点で χ を見る
+--   Locs φ Δ :列 Δ の式がどれも φ の中にある証拠
+--   descent  :Locs φ (items χ) なら、φ ⊢ χ の木の導出で O(|φ| + |χ| log n) 歩のものがある
+-- 証明は φ についての帰納法で、いまの部分式の中で見る式の全体 Δ を、2-3 木の形の連言(Rc.Bag)で一度に運ぶ。
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Nat use
+    add-le-add, le_refl, le_step, le_trans, suc, suc-le-suc, zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌^◌, ◌≤◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from wormlab.Lin use cn, given, lin, times-right, v, ◌⊕◌, ◌⊛◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Bag use
+    All, Bag, Under, bag, bag-join, bag-one, bag-only, bag-small, bag-split, bulk, bulk-left,
+    bulk-right, close, dia, empty, lower, some
+from wormlab.Rc.Bound use conj, here, left, right
+from wormlab.Rc.Price use
+    Pr, Small, arrange, fits, ix, small-fst, small-snd, small-under, small◇, wt, ◌#◌, ◌&◌
+from wormlab.Rc.Size use Sz, cut!, down, fst!, id!, more, nec!, pair!, size, snd!, top!
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Wc.Basic use Le, each
+from wormlab.Wc.Syntax use here, there
+
+-- ------------------------------------------------------------ 因子の列
+abbrev pub items : {Λ : Type 0} → Spf Λ → List (Spf Λ)
+items ⊤ = []
+items (atom p) = [ atom p ]
+items (a ⋏ b) = items a ++ items b
+items (⟨ l ⟩ a) = [ ⟨ l ⟩ a ]
+
+mutual
+  pub data Loc {Λ : Type 0} (lt : Λ → Λ → Type 0) : Spf Λ → Spf Λ → Type 0 where
+    in-left : {a b x : Spf Λ} → Loc lt a x → Loc lt (a ⋏ b) x
+    in-right : {a b x : Spf Λ} → Loc lt b x → Loc lt (a ⋏ b) x
+    var : {p : ℕ} → Loc lt (atom p) (atom p)
+    stop : {m l : Λ} {a x : Spf Λ} → Le lt l m → Locs lt a (items x) → Loc lt (⟨ m ⟩ a) (⟨ l ⟩ x)
+    pass : {m l : Λ} {a x : Spf Λ} → Le lt l m → Loc lt a (⟨ l ⟩ x) → Loc lt (⟨ m ⟩ a) (⟨ l ⟩ x)
+
+  pub data Locs {Λ : Type 0} (lt : Λ → Λ → Type 0) : Spf Λ → List (Spf Λ) → Type 0 where
+    none : {a : Spf Λ} → Locs lt a []
+    also : {a x : Spf Λ} {Δ : List (Spf Λ)} → Loc lt a x → Locs lt a Δ → Locs lt a (x ∷ Δ)
+
+-- 大きさの和
+abbrev pub load : {Λ : Type 0} → List (Spf Λ) → ℕ
+load [] = zero
+load (a ∷ Δ) = size a + load Δ
+
+pub load-app : {Λ : Type 0} (Γ Δ : List (Spf Λ)) → load (Γ ++ Δ) ≡ load Γ + load Δ
+load-app [] Δ = sym (std.Nat.zero-add (load Δ))
+load-app (a ∷ Γ) Δ =
+    ap (λ t. size a + t) (load-app Γ Δ) ∙ sym (std.Nat.add_assoc (size a) (load Γ) (load Δ))
+
+pub load-items : {Λ : Type 0} (a : Spf Λ) → 2 * load (items a) + conj a ≤ 2 * size a + 1
+load-items ⊤ = lin [] (cn 1) (cn 3) refl
+load-items (atom p) = le_refl 3
+load-items (a ⋏ b) =
+    subst (λ t. 2 * t + conj (a ⋏ b) ≤ 2 * size (a ⋏ b) + 1) (sym (load-app (items a) (items b)))
+      (given (load-items a) (
+        given (load-items b) (
+          lin (load (items a) ∷ load (items b) ∷ conj a ∷ conj b ∷ size a ∷ [ size b ])
+            (((2 ⊛ (v 0 ⊕ v 1) ⊕ ((v 2 ⊕ v 3) ⊕ cn 1)) ⊕ (2 ⊛ v 4 ⊕ cn 1)) ⊕ (2 ⊛ v 5 ⊕ cn 1))
+            (((2 ⊛ ((v 4 ⊕ v 5) ⊕ cn 1) ⊕ cn 1) ⊕ (2 ⊛ v 0 ⊕ v 2)) ⊕ (2 ⊛ v 1 ⊕ v 3)) refl)))
+load-items (⟨ l ⟩ a) =
+    lin [ size a ] (2 ⊛ ((v 0 ⊕ cn 1) ⊕ cn 0) ⊕ cn 1) (2 ⊛ (v 0 ⊕ cn 1) ⊕ cn 1) refl
+
+pub load-items-le : {Λ : Type 0} (a : Spf Λ) → load (items a) ≤ size a
+load-items-le ⊤ = zero-le
+load-items-le (atom p) = le_refl 1
+load-items-le (a ⋏ b) =
+    subst (λ t. t ≤ size (a ⋏ b)) (sym (load-app (items a) (items b)))
+      (le_step (add-le-add (load-items-le a) (load-items-le b)))
+load-items-le (⟨ l ⟩ a) = le_refl (suc (size a))
+
+pub bulk-load : {Λ : Type 0} (Δ : List (Spf Λ)) → bulk Δ ≤ 3 * load Δ
+bulk-load [] = zero-le
+bulk-load (a ∷ Δ) = given (bulk-load Δ) (
+    given (wormlab.Rc.Bound.pos a) (
+      given (wormlab.Rc.Bound.pos a) (
+        lin (size a ∷ load Δ ∷ [ bulk Δ ]) (((((v 0 ⊕ cn 2) ⊕ v 2) ⊕ 3 ⊛ v 1) ⊕ v 0) ⊕ v 0)
+          (((3 ⊛ (v 0 ⊕ v 1) ⊕ v 2) ⊕ cn 1) ⊕ cn 1) refl)))
+
+-- ------------------------------------------------------------ 並べ替え
+-- Γ から a を 1 つ抜くと Γ'
+pub data Pick {X : Type 0} (a : X) : List X → List X → Type 0 where
+  now : {Γ : List X} → Pick a (a ∷ Γ) Γ
+  later : {b : X} {Γ Γ' : List X} → Pick a Γ Γ' → Pick a (b ∷ Γ) (b ∷ Γ')
+
+-- Γ は Δ の並べ替え
+pub data Sh {X : Type 0} : List X → List X → Type 0 where
+  done : Sh [] []
+  next : {a : X} {Γ Γ' Δ : List X} → Pick a Γ Γ' → Sh Γ' Δ → Sh Γ (a ∷ Δ)
+
+-- Δ₁ と Δ₂ を混ぜると Δ
+pub data Mix {X : Type 0} : List X → List X → List X → Type 0 where
+  done : Mix [] [] []
+  one : {a : X} {Δ₁ Δ₂ Δ : List X} → Mix Δ₁ Δ₂ Δ → Mix (a ∷ Δ₁) Δ₂ (a ∷ Δ)
+  two : {a : X} {Δ₁ Δ₂ Δ : List X} → Mix Δ₁ Δ₂ Δ → Mix Δ₁ (a ∷ Δ₂) (a ∷ Δ)
+
+mod _ {X : Type 0} where
+  pick-left : {a : X} {Γ Γ' : List X} (Δ : List X) → Pick a Γ Γ' → Pick a (Γ ++ Δ) (Γ' ++ Δ)
+  pick-left Δ now = now
+  pick-left Δ (later p) = later (pick-left Δ p)
+
+  pick-right : {a : X} {Δ Δ' : List X} (Γ : List X) → Pick a Δ Δ' → Pick a (Γ ++ Δ) (Γ ++ Δ')
+  pick-right [] p = p
+  pick-right (b ∷ Γ) p = later (pick-right Γ p)
+
+  sh-mix : {Γ₁ Γ₂ Δ₁ Δ₂ Δ : List X} → Mix Δ₁ Δ₂ Δ → Sh Γ₁ Δ₁ → Sh Γ₂ Δ₂ → Sh (Γ₁ ++ Γ₂) Δ
+  sh-mix done done done = done
+  sh-mix {Γ₂ = Γ₂} (one m) (next p s) t = next (pick-left Γ₂ p) (sh-mix m s t)
+  sh-mix {Γ₁ = Γ₁} (two m) s (next p t) = next (pick-right Γ₁ p) (sh-mix m s t)
+
+  sh-same : (Γ : List X) → Sh Γ Γ
+  sh-same [] = done
+  sh-same (a ∷ Γ) = next now (sh-same Γ)
+
+  -- 抜いた場所
+  pick-cut : {a : X} {Γ Γ' : List X}
+      → Pick a Γ Γ'
+      → (Z : List X) × (Y : List X) × (Γ ≡ Z ++ (a ∷ Y)) × (Γ' ≡ Z ++ Y)
+  pick-cut {Γ' = Γ} now = ([], Γ, refl, refl)
+  pick-cut (later {b} p) =
+      let r = pick-cut p in (b ∷ r.0, r.1, ap (λ z. b ∷ z) r.2, ap (λ z. b ∷ z) r.3)
+
+pick-bulk :
+    {Λ : Type 0} {a : Spf Λ} {Γ Γ' : List (Spf Λ)} → Pick a Γ Γ' → (size a + 2) + bulk Γ' ≤ bulk Γ
+pick-bulk {a} {Γ' = Γ} now = le_refl ((size a + 2) + bulk Γ)
+pick-bulk {a} (later {b} {Γ} {Γ'} p) = given (pick-bulk p) (
+    lin (size a ∷ size b ∷ bulk Γ ∷ [ bulk Γ' ]) (((v 0 ⊕ cn 2) ⊕ ((v 1 ⊕ cn 2) ⊕ v 3)) ⊕ v 2)
+      (((v 1 ⊕ cn 2) ⊕ v 2) ⊕ ((v 0 ⊕ cn 2) ⊕ v 3)) refl)
+
+-- 並べ替えた列の bulk は同じ。使うのは両方の向き
+pick-bulk' :
+    {Λ : Type 0} {a : Spf Λ} {Γ Γ' : List (Spf Λ)} → Pick a Γ Γ' → bulk Γ ≤ (size a + 2) + bulk Γ'
+pick-bulk' {a} {Γ' = Γ} now = le_refl ((size a + 2) + bulk Γ)
+pick-bulk' {a} (later {b} {Γ} {Γ'} p) = given (pick-bulk' p) (
+    lin (size a ∷ size b ∷ bulk Γ ∷ [ bulk Γ' ]) (((v 1 ⊕ cn 2) ⊕ v 2) ⊕ ((v 0 ⊕ cn 2) ⊕ v 3))
+      (((v 0 ⊕ cn 2) ⊕ ((v 1 ⊕ cn 2) ⊕ v 3)) ⊕ v 2) refl)
+
+pub sh-bulk : {Λ : Type 0} {Γ Δ : List (Spf Λ)} → Sh Γ Δ → bulk Γ ≤ bulk Δ
+sh-bulk done = zero-le
+sh-bulk (next {a} {Γ} {Γ'} {Δ} p s) =
+    le_trans (pick-bulk' p) (add-le-add (le_refl (size a + 2)) (sh-bulk s))
+
+pub wt-zero : {Λ : Type 0} (a : Spf Λ) → wt zero a ≡ zero
+wt-zero ⊤ = refl
+wt-zero (atom p) = refl
+wt-zero (a ⋏ b) = ap₂ (λ s t. zero + (s + t)) (wt-zero a) (wt-zero b)
+wt-zero (⟨ l ⟩ a) = refl
+
+pub plainly :
+    {Λ : Type 0} {lt : Λ → Λ → Type 0} {M n : ℕ} {a b : Spf Λ} → Pr lt zero M n a b → Sz lt M n a b
+plainly {n} {a} {b} d = more (subst₂ (λ s t. d.j + s ≤ n + t) (wt-zero b) (wt-zero a) d.paid) d.der
+
+-- ------------------------------------------------------------ 導出
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) {B M : ℕ} (room : 16 * suc B ≤ M)
+    (nz : 1 ≤ B) {K : ℕ} (big : 90 ≤ K) (l : ℕ) (deep : (h : ℕ) → 2 ^ h ≤ B → h ≤ l) where
+  abbrev T : ℕ
+  T = K * suc l
+
+  abbrev Pile : Spf Λ → List (Spf Λ) → Type 0
+  Pile = Bag L room nz {w = zero} big l deep
+
+  T-big : 90 ≤ T
+  T-big = le_trans big (std.Nat.le-add_left K (K * l))
+
+  record Done (n : ℕ) (e : Spf Λ) (Γ : List (Spf Λ)) : Type 0 where
+    g : Spf Λ
+    it : Pile g Γ
+    der : Sz lt M n e g
+
+  join : {e f : Spf Λ} {Γ Δ : List (Spf Λ)}
+      → Pile e Γ
+      → Pile f Δ
+      → bulk (Γ ++ Δ) ≤ B
+      → Done (2 * T) (e ⋏ f) (Γ ++ Δ)
+  join p q b =
+      let j = bag-join L room nz {w = zero} big l deep p q b in
+      record { g = j.g; it = j.it; der = plainly j.der }
+
+  small1 : {e : Spf Λ} {Γ : List (Spf Λ)} → Pile e Γ → bulk Γ ≤ B → Small B 1 e
+  small1 p b = bag-small L room nz {w = zero} big l deep p b
+
+  -- ∧ の右だけ進む
+  second : {a b c : Spf Λ} {n : ℕ}
+      → size (a ⋏ b) ≤ M
+      → size (a ⋏ c) ≤ M
+      → Sz lt M n b c
+      → Sz lt M (suc (1 + suc (1 + n))) (a ⋏ b) (a ⋏ c)
+  second p q d = pair! q (fst! p) (cut! (snd! p) d)
+
+  record Taken (n : ℕ) (e a : Spf Λ) (Γ : List (Spf Λ)) : Type 0 where
+    g : Spf Λ
+    it : Pile g Γ
+    der : Sz lt M n e (a ⋏ g)
+
+  -- 1 つ取り出す
+  take : {e a : Spf Λ} {Γ Γ' : List (Spf Λ)}
+      → Pile e Γ
+      → Pick a Γ Γ'
+      → bulk Γ ≤ B
+      → Taken (23 * T) e a Γ'
+  take {e} {a} {Γ} {Γ'} p k b = go (pick-cut k)
+    where
+      go :
+          (Z : List (Spf Λ)) × (Y : List (Spf Λ)) × (Γ ≡ Z ++ (a ∷ Y)) × (Γ' ≡ Z ++ Y)
+          → Taken (23 * T) e a Γ'
+      go c =
+          let Z = c.0 in
+          let Y = c.1 in
+          let b1 = subst (λ W. bulk W ≤ B) c.2 b in
+          let s = bag-split L room nz {w = zero} big l deep Z (a ∷ Y) (subst (Pile e) c.2 p) b1 in
+          let b2 = le_trans (bulk-right Z (a ∷ Y)) b1 in
+          let t = bag-split L room nz {w = zero} big l deep [ a ] Y s.right b2 in
+          let b3 : bulk (Z ++ Y) ≤ B =
+            subst (λ W. bulk W ≤ B) c.3
+              (le_trans (le_trans (std.Nat.le-add_left (bulk Γ') (size a + 2)) (pick-bulk k)) b) in
+          let j = join s.left t.right b3 in
+          let bY = le_trans (bulk-right Z Y) b3 in
+          let ba = le_trans (bulk-left [ a ] Y) b2 in
+          let ul = small1 s.left (le_trans (bulk-left Z Y) b3) in
+          let ur = small1 s.right b2 in
+          let ua = small1 t.left ba in
+          let ut = small1 t.right bY in
+          let ug = small1 j.it b3 in
+          record {
+            g = j.g;
+            it = subst (Pile j.g) (sym c.3) j.it;
+            der =
+                subst (λ z. Sz lt M (23 * T) e (z ⋏ j.g))
+                  (bag-only L room nz {w = zero} big l deep t.left)
+                  (more
+                    (given T-big (
+                      lin [ T ]
+                        (((10 ⊛ v 0
+                              ⊕ (((cn 1 ⊕ ((cn 1 ⊕ 10 ⊛ v 0) ⊕ cn 1)) ⊕ cn 1)
+                                  ⊕ ((cn 15 ⊕ ((cn 1 ⊕ ((cn 1 ⊕ 2 ⊛ v 0) ⊕ cn 1)) ⊕ cn 1)) ⊕ cn 1))
+                              ⊕ cn 1)
+                            ⊕ cn 1)
+                          ⊕ v 0)
+                        (23 ⊛ v 0 ⊕ cn 90) refl))
+                    (cut! (plainly s.der) (
+                      cut!
+                        (second (fits room (ul & ur) refl) (fits room (ul & (ua & ut)) refl)
+                          (plainly t.der))
+                        (cut!
+                          (arrange
+                            (ix (right (left here)) # (ix (left here) # ix (right (right here))))
+                            (fits room (ul & (ua & ut)) refl) (fits room (ua & (ul & ut)) refl))
+                          (second (fits room (ua & (ul & ut)) refl) (fits room (ua & ug) refl)
+                            j.der)))));
+          }
+
+  -- 列の中身の大きさの和の T 倍
+  abbrev cost : List (Spf Λ) → ℕ
+  cost [] = zero
+  cost (a ∷ Δ) = T * size a + cost Δ
+
+  cost-app : (Γ Δ : List (Spf Λ)) → cost (Γ ++ Δ) ≡ cost Γ + cost Δ
+  cost-app [] Δ = sym (std.Nat.zero-add (cost Δ))
+  cost-app (a ∷ Γ) Δ =
+      ap (λ t. T * size a + t) (cost-app Γ Δ)
+      ∙ sym (std.Nat.add_assoc (T * size a) (cost Γ) (cost Δ))
+
+  cost-items : (a : Spf Λ) → 2 * cost (items a) + T * conj a ≤ 2 * (T * size a) + T
+  cost-items ⊤ = lin [ T ] (2 ⊛ cn 0 ⊕ (cn 0 ⊕ v 0)) (2 ⊛ (cn 0 ⊕ v 0) ⊕ v 0) refl
+  cost-items (atom p) =
+      lin [ T ] (2 ⊛ ((cn 0 ⊕ v 0) ⊕ cn 0) ⊕ (cn 0 ⊕ v 0)) (2 ⊛ (cn 0 ⊕ v 0) ⊕ v 0) refl
+  cost-items (a ⋏ b) =
+      subst (λ t. 2 * t + T * conj (a ⋏ b) ≤ 2 * (T * size (a ⋏ b)) + T)
+        (sym (cost-app (items a) (items b)))
+        (subst₂ (λ x y. 2 * (cost (items a) + cost (items b)) + (x + T) ≤ 2 * (y + T) + T)
+          (sym (std.Nat.mul-add T (conj a) (conj b))) (sym (std.Nat.mul-add T (size a) (size b)))
+          (given (cost-items a) (
+            given (cost-items b) (
+              lin
+                (cost (items a)
+                  ∷ cost (items b)
+                  ∷ T * conj a
+                  ∷ T * conj b
+                  ∷ T * size a
+                  ∷ T * size b
+                  ∷ [ T ])
+                (((2 ⊛ (v 0 ⊕ v 1) ⊕ ((v 2 ⊕ v 3) ⊕ v 6)) ⊕ (2 ⊛ v 4 ⊕ v 6)) ⊕ (2 ⊛ v 5 ⊕ v 6))
+                (((2 ⊛ ((v 4 ⊕ v 5) ⊕ v 6) ⊕ v 6) ⊕ (2 ⊛ v 0 ⊕ v 2)) ⊕ (2 ⊛ v 1 ⊕ v 3)) refl))))
+  cost-items (⟨ m ⟩ a) =
+      lin (T ∷ [ T * size a ]) (2 ⊛ ((v 1 ⊕ v 0) ⊕ cn 0) ⊕ (cn 0 ⊕ v 0)) (2 ⊛ (v 1 ⊕ v 0) ⊕ v 0)
+        refl
+
+  -- ---------------------------------------------------------- 因子を集めて χ を作る
+  record Gathered (n : ℕ) (e a : Spf Λ) (Δ : List (Spf Λ)) : Type 0 where
+    g : Spf Λ
+    Γ : List (Spf Λ)
+    it : Pile g Γ
+    sh : Sh Γ Δ
+    der : Sz lt M n e (a ⋏ g)
+
+  gather-one : {e a : Spf Λ} {Γ Δ : List (Spf Λ)}
+      → Pile e Γ
+      → Sh Γ (a ∷ Δ)
+      → bulk (a ∷ Δ) ≤ B
+      → Gathered (24 * (T * 1)) e a Δ
+  gather-one p (next k s) b =
+      let t = take p k (le_trans (sh-bulk (next k s)) b) in
+      record {
+        g = t.g;
+        Γ = _;
+        it = t.it;
+        sh = s;
+        der = more (lin [ T ] (23 ⊛ v 0) (24 ⊛ (cn 0 ⊕ v 0)) refl) t.der;
+      }
+
+  gather : (a : Spf Λ) {e : Spf Λ} {Γ Δ : List (Spf Λ)}
+      → Pile e Γ
+      → Sh Γ (items a ++ Δ)
+      → bulk (items a ++ Δ) ≤ B
+      → Small B 1 a
+      → Gathered (24 * (T * conj a)) e a Δ
+  gather ⊤ {e} {Γ} p s b u =
+      let ue = small1 p (le_trans (sh-bulk s) b) in
+      record {
+        g = e;
+        Γ = Γ;
+        it = p;
+        sh = s;
+        der = more (given T-big (lin [ T ] (cn 3 ⊕ v 0) (24 ⊛ (cn 0 ⊕ v 0) ⊕ cn 90) refl)) (
+            pair! (fits room (u & ue) refl) (top! (fits room ue refl) (fits room u refl))
+              (id! (fits room ue refl)));
+      }
+  gather (atom q) p s b u = gather-one p s b
+  gather (⟨ m ⟩ a) p s b u = gather-one p s b
+  gather (a ⋏ c) {e} {Γ} {Δ} p s b u =
+      let eq = append_assoc (items a) (items c) Δ in
+      let b' = subst (λ W. bulk W ≤ B) eq b in
+      let bc = le_trans (bulk-right (items a) (items c ++ Δ)) b' in
+      let bd = le_trans (bulk-right (items c) Δ) bc in
+      let ua = small-fst u in
+      let uc = small-snd u in
+      let f = gather a p (subst (Sh Γ) eq s) b' ua in
+      let h = gather c f.it f.sh bc uc in
+      let uf = small1 f.it (le_trans (sh-bulk f.sh) bc) in
+      let uh = small1 h.it (le_trans (sh-bulk h.sh) bd) in
+      record {
+        g = h.g;
+        Γ = h.Γ;
+        it = h.it;
+        sh = h.sh;
+        der =
+            more
+              (subst
+                (λ t.
+                  suc (24 * (T * conj a) + suc (suc (1 + suc (1 + 24 * (T * conj c))) + 15))
+                  ≤ 24 * (t + T))
+                (sym (std.Nat.mul-add T (conj a) (conj c)))
+                (given T-big (
+                  lin (T * conj a ∷ T * conj c ∷ [ T ])
+                    (((24 ⊛ v 0 ⊕ ((((cn 1 ⊕ ((cn 1 ⊕ 24 ⊛ v 1) ⊕ cn 1)) ⊕ cn 1) ⊕ cn 15) ⊕ cn 1))
+                        ⊕ cn 1)
+                      ⊕ v 2)
+                    (24 ⊛ ((v 0 ⊕ v 1) ⊕ v 2) ⊕ cn 90) refl)))
+              (cut! f.der (
+                cut! (second (fits room (ua & uf) refl) (fits room (ua & (uc & uh)) refl) h.der) (
+                  arrange ((ix (left here) # ix (right (left here))) # ix (right (right here)))
+                    (fits room (ua & (uc & uh)) refl) (fits room ((ua & uc) & uh) refl))));
+      }
+
+  -- ---------------------------------------------------------- 辺 ⟨m⟩ を 1 つ越える
+  -- H:ここで終わる ⟨b⟩χ、D:もっと下で終わる ⟨b⟩χ
+  abbrev Goals : Type 0
+  Goals = List (Λ × Spf Λ)
+
+  abbrev inner : Goals → List (Spf Λ)
+  inner [] = []
+  inner (g ∷ H) = items g.1 ++ inner H
+
+  abbrev outer : Goals → List (Spf Λ)
+  outer [] = []
+  outer (g ∷ H) = (⟨ g.0 ⟩ g.1) ∷ outer H
+
+  data Least (m : Λ) : Goals → Type 0 where
+    none : Least m []
+    also : {b : Λ} {a : Spf Λ} {H : Goals} → Le lt b m → Least m H → Least m ((b, a) ∷ H)
+
+  -- 歩数
+  abbrev peel-cost : Goals → ℕ
+  peel-cost [] = 3
+  peel-cost (g ∷ H) = peel-cost H + (24 * (T * conj g.1) + 3 * T)
+
+  abbrev count : Goals → ℕ
+  count [] = zero
+  count (g ∷ H) = count H + T
+
+  peel-pays :
+      (H : Goals) → peel-cost H + 50 * cost (inner H) + 20 * count H ≤ 50 * cost (outer H) + 3
+  peel-pays [] = lin [] ((cn 3 ⊕ 50 ⊛ cn 0) ⊕ 20 ⊛ cn 0) (50 ⊛ cn 0 ⊕ cn 3) refl
+  peel-pays (g ∷ H) =
+      subst
+        (λ t.
+          (peel-cost H + (24 * (T * conj g.1) + 3 * T)) + 50 * t + 20 * (count H + T)
+          ≤ 50 * ((T * size g.1 + T) + cost (outer H)) + 3)
+        (sym (cost-app (items g.1) (inner H)))
+        (given (peel-pays H) (
+          given (times-right 25 (cost-items g.1)) (
+            lin
+              (peel-cost H
+                ∷ T * conj g.1
+                ∷ T
+                ∷ cost (items g.1)
+                ∷ cost (inner H)
+                ∷ count H
+                ∷ T * size g.1
+                ∷ [ cost (outer H) ])
+              (((((v 0 ⊕ (24 ⊛ v 1 ⊕ 3 ⊛ v 2)) ⊕ 50 ⊛ (v 3 ⊕ v 4)) ⊕ 20 ⊛ (v 5 ⊕ v 2))
+                  ⊕ (50 ⊛ v 7 ⊕ cn 3))
+                ⊕ 25 ⊛ (2 ⊛ v 6 ⊕ v 2))
+              (((50 ⊛ ((v 6 ⊕ v 2) ⊕ v 7) ⊕ cn 3) ⊕ ((v 0 ⊕ 50 ⊛ v 4) ⊕ 20 ⊛ v 5))
+                ⊕ 25 ⊛ (2 ⊛ v 3 ⊕ v 1))
+              refl)))
+
+  record Piled (n : ℕ) (e : Spf Λ) (Δ : List (Spf Λ)) : Type 0 where
+    g : Spf Λ
+    Γ : List (Spf Λ)
+    it : Pile g Γ
+    sh : Sh Γ Δ
+    der : Sz lt M n e g
+
+  pick-all : {P : Spf Λ → Type 0} {a : Spf Λ} {Γ Γ' : List (Spf Λ)}
+      → Pick a Γ Γ'
+      → P a
+      → All P Γ'
+      → All P Γ
+  pick-all {P} now p q = each P p q
+  pick-all {P} (later {b} k) p q = each P (q b here) (pick-all k p λ x i. q x (there i))
+
+  sh-all : {P : Spf Λ → Type 0} {Γ Δ : List (Spf Λ)} → Sh Γ Δ → All P Δ → All P Γ
+  sh-all done p = p
+  sh-all (next {a} k s) p = pick-all k (p a here) (sh-all s λ x i. p x (there i))
+
+  seal : (m : Λ) {D : List (Spf Λ)} {e : Spf Λ} {Γ : List (Spf Λ)}
+      → All (Under lt m) D
+      → Pile e Γ
+      → Sh Γ D
+      → bulk D ≤ B
+      → Piled 3 (⟨ m ⟩ e) D
+  seal m {D} {e} {Γ} p (bag empty) s b = record {
+    g = ⊤;
+    Γ = [];
+    it = bag empty;
+    sh = s;
+    der = more (suc-le-suc zero-le) (
+        top! (fits room (small◇ m (small1 (bag empty) (le_trans (sh-bulk s) b))) refl)
+          (fits room (small1 (bag empty) (le_trans (sh-bulk s) b)) refl));
+  }
+  seal m {D} {e} {Γ} p (bag (some {h} t)) s b =
+      let u = small1 (bag (some t)) (le_trans (sh-bulk s) b) in
+      let c = close L {M = M} h t (sh-all s p) (fits room (small◇ m u) refl) in
+      record { g = ⟨ c.l ⟩ c.a; Γ = Γ; it = bag (some c.tree); sh = s; der = c.der }
+
+  peel : (m : Λ) (H : Goals) {D : List (Spf Λ)} {e : Spf Λ} {Γ : List (Spf Λ)}
+      → Least m H
+      → All (Under lt m) D
+      → Pile e Γ
+      → Sh Γ (inner H ++ D)
+      → bulk (inner H ++ D) ≤ B
+      → bulk (outer H ++ D) ≤ B
+      → Piled (peel-cost H) (⟨ m ⟩ e) (outer H ++ D)
+  peel m [] _ p it s b b' = seal m p it s b
+  peel m ((_, _) ∷ H) {D} {e} (also {b = c} {a} h hs) p it s b b' =
+      let eq = append_assoc (items a) (inner H) D in
+      let b1 = subst (λ W. bulk W ≤ B) eq b in
+      let uo =
+        small1 (bag-one L room nz {w = zero} big l deep (⟨ c ⟩ a))
+          (le_trans (bulk-left [ ⟨ c ⟩ a ] (outer H ++ D)) b') in
+      let ua = small-under uo in
+      let f = gather a it (subst (Sh _) eq s) b1 ua in
+      let b2 = le_trans (bulk-right (items a) (inner H ++ D)) b1 in
+      let b3 = le_trans (bulk-right [ ⟨ c ⟩ a ] (outer H ++ D)) b' in
+      let r = peel m H hs p f.it f.sh b2 b3 in
+      let b4 = le_trans (sh-bulk (next {a = ⟨ c ⟩ a} now r.sh)) b' in
+      let j = join (bag-one L room nz {w = zero} big l deep (⟨ c ⟩ a)) r.it b4 in
+      let ue = small1 it (le_trans (sh-bulk s) b) in
+      let uf = small1 f.it (le_trans (sh-bulk f.sh) b2) in
+      let ur = small1 r.it (le_trans (sh-bulk r.sh) b3) in
+      let big1 = fits room (small◇ m (ua & uf)) refl in
+      record {
+        g = j.g;
+        Γ = (⟨ c ⟩ a) ∷ r.Γ;
+        it = j.it;
+        sh = next now r.sh;
+        der =
+            more
+              (given T-big (
+                lin (T * conj a ∷ peel-cost H ∷ [ T ])
+                  ((((24 ⊛ v 0 ⊕ cn 1)
+                        ⊕ ((((((cn 2 ⊕ cn 1) ⊕ cn 1) ⊕ ((cn 2 ⊕ v 1) ⊕ cn 1)) ⊕ cn 1) ⊕ 2 ⊛ v 2)
+                            ⊕ cn 1))
+                      ⊕ cn 1)
+                    ⊕ v 2)
+                  ((v 1 ⊕ (24 ⊛ v 0 ⊕ 3 ⊛ v 2)) ⊕ cn 90) refl))
+              (cut! (nec! (fits room (small◇ m ue) refl) big1 f.der) (
+                cut!
+                  (pair! (fits room (uo & ur) refl)
+                    (cut! (nec! big1 (fits room (small◇ m ua) refl) (fst! (down big1)))
+                      (lower L h (fits room (small◇ m ua) refl)))
+                    (cut! (nec! big1 (fits room (small◇ m uf) refl) (snd! (down big1))) r.der))
+                  j.der));
+      }
+
+  -- ---------------------------------------------------------- φ についての帰納法
+  pick-swap : {X : Type 0} {a b : X} {Γ Γ₁ Γ₂ : List X}
+      → Pick b Γ Γ₁
+      → Pick a Γ₁ Γ₂
+      → (Γ' : List X) × Pick a Γ Γ' × Pick b Γ' Γ₂
+  pick-swap {Γ₂ = Γ₂} now q = (_, later q, now)
+  pick-swap (later p) now = (_, now, p)
+  pick-swap (later p) (later q) = let r = pick-swap p q in (_, later r.1, later r.2)
+
+  sh-pull : {X : Type 0} {a : X} {Γ Δ Δ' : List X}
+      → Sh Γ Δ
+      → Pick a Δ Δ'
+      → (Γ' : List X) × Pick a Γ Γ' × Sh Γ' Δ'
+  sh-pull done p = elim p [ ]
+  sh-pull (next k s) now = (_, k, s)
+  sh-pull (next k s) (later p) =
+      let r = sh-pull s p in let q = pick-swap k r.1 in (q.0, q.1, next q.2 r.2)
+
+  sh-unmix : {X : Type 0} {Δ₁ Δ₂ Δ : List X} → Mix Δ₁ Δ₂ Δ → (Γ : List X) → Sh Γ (Δ₁ ++ Δ₂) → Sh Γ Δ
+  sh-unmix done Γ s = s
+  sh-unmix (one m) Γ (next k s) = next k (sh-unmix m _ s)
+  sh-unmix (two {Δ₁} m) Γ s = let r = sh-pull s (pick-right Δ₁ now) in next r.1 (sh-unmix m _ r.2)
+
+  -- a ∧ b で見る式を、a で見るものと b で見るものに分ける
+  record Parted (a b : Spf Λ) (Δ : List (Spf Λ)) : Type 0 where
+    X : List (Spf Λ)
+    Y : List (Spf Λ)
+    at-a : Locs lt a X
+    at-b : Locs lt b Y
+    mix : Mix X Y Δ
+
+  part : {a b : Spf Λ} {Δ : List (Spf Λ)} → Locs lt (a ⋏ b) Δ → Parted a b Δ
+  part none = record { X = []; Y = []; at-a = none; at-b = none; mix = done }
+  part (also (in-left p) ps) =
+      let r = part ps in
+      record { X = _ ∷ r.X; Y = r.Y; at-a = also p r.at-a; at-b = r.at-b; mix = one r.mix }
+  part (also (in-right p) ps) =
+      let r = part ps in
+      record { X = r.X; Y = _ ∷ r.Y; at-a = r.at-a; at-b = also p r.at-b; mix = two r.mix }
+
+  -- ⟨m⟩a で見る式を、a で終わるものと、もっと下で終わるものに分ける
+  record Sorted (m : Λ) (a : Spf Λ) (Δ : List (Spf Λ)) : Type 0 where
+    H : Goals
+    D : List (Spf Λ)
+    at-H : Locs lt a (inner H)
+    at-D : Locs lt a D
+    least : Least m H
+    under : All (Under lt m) D
+    mix : Mix (outer H) D Δ
+
+  locs-app : {a : Spf Λ} {Γ Δ : List (Spf Λ)} → Locs lt a Γ → Locs lt a Δ → Locs lt a (Γ ++ Δ)
+  locs-app none q = q
+  locs-app (also x p) q = also x (locs-app p q)
+
+  sort : {m : Λ} {a : Spf Λ} {Δ : List (Spf Λ)} → Locs lt (⟨ m ⟩ a) Δ → Sorted m a Δ
+  sort none = record {
+    H = [];
+    D = [];
+    at-H = none;
+    at-D = none;
+    least = none;
+    under = λ x i. elim i [ ];
+    mix = done;
+  }
+  sort (also (stop {l = b} {x} h q) ps) =
+      let r = sort ps in
+      record {
+        H = (b, x) ∷ r.H;
+        D = r.D;
+        at-H = locs-app q r.at-H;
+        at-D = r.at-D;
+        least = also h r.least;
+        under = r.under;
+        mix = one r.mix;
+      }
+  sort {m} (also (pass {l = b} {x} h q) ps) =
+      let r = sort ps in
+      record {
+        H = r.H;
+        D = (⟨ b ⟩ x) ∷ r.D;
+        at-H = r.at-H;
+        at-D = also q r.at-D;
+        least = r.least;
+        under = each (Under lt m) (dia h) r.under;
+        mix = two r.mix;
+      }
+
+  mix-cost : {Δ₁ Δ₂ Δ : List (Spf Λ)} → Mix Δ₁ Δ₂ Δ → cost Δ ≡ cost Δ₁ + cost Δ₂
+  mix-cost done = refl
+  mix-cost (one {a} {Δ₁} {Δ₂} m) =
+      ap (λ t. T * size a + t) (mix-cost m)
+      ∙ sym (std.Nat.add_assoc (T * size a) (cost Δ₁) (cost Δ₂))
+  mix-cost (two {a} {Δ₁} {Δ₂} m) =
+      ap (λ t. T * size a + t) (mix-cost m) ∙ std.Nat.add_left_comm (T * size a) (cost Δ₁) (cost Δ₂)
+
+  mix-load : {Δ₁ Δ₂ Δ : List (Spf Λ)} → Mix Δ₁ Δ₂ Δ → load Δ ≡ load Δ₁ + load Δ₂
+  mix-load done = refl
+  mix-load (one {a} {Δ₁} {Δ₂} m) =
+      ap (λ t. size a + t) (mix-load m) ∙ sym (std.Nat.add_assoc (size a) (load Δ₁) (load Δ₂))
+  mix-load (two {a} {Δ₁} {Δ₂} m) =
+      ap (λ t. size a + t) (mix-load m) ∙ std.Nat.add_left_comm (size a) (load Δ₁) (load Δ₂)
+
+  record Coll (e : Spf Λ) (Δ : List (Spf Λ)) : Type 0 where
+    n : ℕ
+    piled : Piled n e Δ
+    pays : n + 10 * T ≤ 5 * size e + 50 * cost Δ
+
+  -- 空でない Δ についての主張
+  abbrev Claim : Spf Λ → Type 0
+  Claim e =
+      (x : Spf Λ) (Δ : List (Spf Λ)) → Locs lt e (x ∷ Δ) → 3 * load (x ∷ Δ) ≤ B → Coll e (x ∷ Δ)
+
+  within : (Δ : List (Spf Λ)) → 3 * load Δ ≤ B → bulk Δ ≤ B
+  within Δ b = le_trans (bulk-load Δ) b
+
+  cost-pos : (x : Spf Λ) (Δ : List (Spf Λ)) → T ≤ cost (x ∷ Δ)
+  cost-pos x Δ = le_trans (lin [ T ] (v 0) (cn 0 ⊕ v 0) refl) (
+      le_trans (times-right T (wormlab.Rc.Bound.pos x))
+        (std.Nat.le-add_right (T * size x) (cost Δ)))
+
+  -- 変数
+  copies : {p : ℕ} (Δ : List (Spf Λ))
+      → Small {Λ = Λ} B 1 (atom p)
+      → Locs lt (atom p) Δ
+      → 3 * load Δ ≤ B
+      → Piled (1 + 3 * cost Δ) (atom p) Δ
+  copies {p} [] u none b = record {
+    g = ⊤;
+    Γ = [];
+    it = bag empty;
+    sh = done;
+    der = top! (fits room u refl) (fits room (small1 (bag empty) zero-le) refl);
+  }
+  copies {p} (_ ∷ Δ) u (also var ps) b =
+      let r = copies Δ u ps (le_trans (lin [ load Δ ] (3 ⊛ v 0) (3 ⊛ (cn 1 ⊕ v 0)) refl) b) in
+      let b' = le_trans (sh-bulk (next {a = atom p} now r.sh)) (within (atom p ∷ Δ) b) in
+      let j = join (bag-one L room nz {w = zero} big l deep (atom p)) r.it b' in
+      let ur = small1 r.it (le_trans (bulk-right [ atom p ] r.Γ) b') in
+      record {
+        g = j.g;
+        Γ = atom p ∷ r.Γ;
+        it = j.it;
+        sh = next now r.sh;
+        der =
+            more
+              (given T-big (
+                lin (T ∷ [ cost Δ ]) (((((cn 1 ⊕ (cn 1 ⊕ 3 ⊛ v 1)) ⊕ cn 1) ⊕ 2 ⊛ v 0) ⊕ cn 1) ⊕ v 0)
+                  ((cn 1 ⊕ 3 ⊛ ((cn 0 ⊕ v 0) ⊕ v 1)) ⊕ cn 90) refl))
+              (cut! (pair! (fits room (u & ur) refl) (id! (fits room u refl)) r.der) j.der);
+      }
+
+  collect-and : {a b : Spf Λ} → Small B 1 (a ⋏ b) → Claim a → Claim b → Claim (a ⋏ b)
+  collect-and {a} {b} u iha ihb z Δ ps le = let r = part ps in go r.X r.Y r.at-a r.at-b r.mix
+    where
+      uw : size (a ⋏ b) ≤ M
+      uw = fits room u refl
+
+      loads : {X Y : List (Spf Λ)} → Mix X Y (z ∷ Δ) → 3 * (load X + load Y) ≤ B
+      loads m = subst (λ t. 3 * t ≤ B) (mix-load m) le
+
+      go : (X Y : List (Spf Λ)) → Locs lt a X → Locs lt b Y → Mix X Y (z ∷ Δ) → Coll (a ⋏ b) (z ∷ Δ)
+      go [] [] p q m = elim m [ ]
+      go [] (y ∷ Y) p q m =
+          let r =
+            ihb y Y q
+              (le_trans (lin [ load (y ∷ Y) ] (3 ⊛ v 0) (3 ⊛ (cn 0 ⊕ v 0)) refl) (loads m)) in
+          record {
+            n = suc (1 + r.n);
+            piled = record {
+              g = r.piled.g;
+              Γ = r.piled.Γ;
+              it = r.piled.it;
+              sh = sh-mix m done r.piled.sh;
+              der = cut! (snd! uw) r.piled.der;
+            };
+            pays =
+                subst (λ t. suc (1 + r.n) + 10 * T ≤ 5 * size (a ⋏ b) + 50 * t) (sym (mix-cost m))
+                  (given r.pays (
+                    lin (r.n ∷ T ∷ size a ∷ size b ∷ [ cost (y ∷ Y) ])
+                      ((((cn 1 ⊕ v 0) ⊕ cn 1) ⊕ 10 ⊛ v 1) ⊕ (5 ⊛ v 3 ⊕ 50 ⊛ v 4))
+                      ((5 ⊛ ((v 2 ⊕ v 3) ⊕ cn 1) ⊕ 50 ⊛ (cn 0 ⊕ v 4)) ⊕ (v 0 ⊕ 10 ⊛ v 1)) refl));
+          }
+      go (x ∷ X) [] p q m =
+          let r =
+            iha x X p
+              (le_trans (lin [ load (x ∷ X) ] (3 ⊛ v 0) (3 ⊛ (v 0 ⊕ cn 0)) refl) (loads m)) in
+          record {
+            n = suc (1 + r.n);
+            piled = record {
+              g = r.piled.g;
+              Γ = r.piled.Γ;
+              it = r.piled.it;
+              sh = subst (λ Z. Sh Z (z ∷ Δ)) (append-nil r.piled.Γ) (sh-mix m r.piled.sh done);
+              der = cut! (fst! uw) r.piled.der;
+            };
+            pays =
+                subst (λ t. suc (1 + r.n) + 10 * T ≤ 5 * size (a ⋏ b) + 50 * t) (sym (mix-cost m))
+                  (given r.pays (
+                    lin (r.n ∷ T ∷ size a ∷ size b ∷ [ cost (x ∷ X) ])
+                      ((((cn 1 ⊕ v 0) ⊕ cn 1) ⊕ 10 ⊛ v 1) ⊕ (5 ⊛ v 2 ⊕ 50 ⊛ v 4))
+                      ((5 ⊛ ((v 2 ⊕ v 3) ⊕ cn 1) ⊕ 50 ⊛ (v 4 ⊕ cn 0)) ⊕ (v 0 ⊕ 10 ⊛ v 1)) refl));
+          }
+      go (x ∷ X) (y ∷ Y) p q m =
+          let bx =
+            le_trans (lin (load (x ∷ X) ∷ [ load (y ∷ Y) ]) (3 ⊛ v 0) (3 ⊛ (v 0 ⊕ v 1)) refl)
+              (loads m) in
+          let by =
+            le_trans (lin (load (x ∷ X) ∷ [ load (y ∷ Y) ]) (3 ⊛ v 1) (3 ⊛ (v 0 ⊕ v 1)) refl)
+              (loads m) in
+          let r = iha x X p bx in
+          let s = ihb y Y q by in
+          let sh = sh-mix m r.piled.sh s.piled.sh in
+          let b' = le_trans (sh-bulk sh) (within (z ∷ Δ) le) in
+          let j = join r.piled.it s.piled.it b' in
+          let ur = small1 r.piled.it (le_trans (bulk-left r.piled.Γ s.piled.Γ) b') in
+          let us = small1 s.piled.it (le_trans (bulk-right r.piled.Γ s.piled.Γ) b') in
+          record {
+            n = suc (suc (suc (1 + r.n) + suc (1 + s.n)) + 2 * T);
+            piled = record {
+              g = j.g;
+              Γ = r.piled.Γ ++ s.piled.Γ;
+              it = j.it;
+              sh = sh;
+              der =
+                  cut!
+                    (pair! (fits room (ur & us) refl) (cut! (fst! uw) r.piled.der)
+                      (cut! (snd! uw) s.piled.der))
+                    j.der;
+            };
+            pays =
+                subst
+                  (λ t.
+                    suc (suc (suc (1 + r.n) + suc (1 + s.n)) + 2 * T) + 10 * T
+                    ≤ 5 * size (a ⋏ b) + 50 * t)
+                  (sym (mix-cost m))
+                  (given r.pays (
+                    given s.pays (
+                      given T-big (
+                        lin (r.n ∷ s.n ∷ T ∷ size a ∷ size b ∷ cost (x ∷ X) ∷ [ cost (y ∷ Y) ])
+                          ((((((((((cn 1 ⊕ v 0) ⊕ cn 1) ⊕ ((cn 1 ⊕ v 1) ⊕ cn 1)) ⊕ cn 1) ⊕ 2 ⊛ v 2)
+                                    ⊕ cn 1)
+                                  ⊕ 10 ⊛ v 2)
+                                ⊕ (5 ⊛ v 3 ⊕ 50 ⊛ v 5))
+                              ⊕ (5 ⊛ v 4 ⊕ 50 ⊛ v 6))
+                            ⊕ v 2)
+                          ((((5 ⊛ ((v 3 ⊕ v 4) ⊕ cn 1) ⊕ 50 ⊛ (v 5 ⊕ v 6)) ⊕ (v 0 ⊕ 10 ⊛ v 2))
+                              ⊕ (v 1 ⊕ 10 ⊛ v 2))
+                            ⊕ cn 90)
+                          refl))));
+          }
+
+  inner-load : (H : Goals) → load (inner H) ≤ load (outer H)
+  inner-load [] = zero-le
+  inner-load (g ∷ H) =
+      subst (λ t. t ≤ load (outer (g ∷ H))) (sym (load-app (items g.1) (inner H)))
+        (add-le-add (le_step (load-items-le g.1)) (inner-load H))
+
+  mix-nil : {X : Type 0} {D Δ : List X} → Mix [] D Δ → D ≡ Δ
+  mix-nil done = refl
+  mix-nil (two {a} m) = ap (λ Z. a ∷ Z) (mix-nil m)
+
+  record Ran (a : Spf Λ) (Z : List (Spf Λ)) : Type 0 where
+    n : ℕ
+    piled : Piled n a Z
+    loose : n ≤ 5 * size a + 50 * cost Z
+    tight : (z : Spf Λ) (Z' : List (Spf Λ)) → Z ≡ z ∷ Z' → n + 10 * T ≤ 5 * size a + 50 * cost Z
+
+  ran : {a : Spf Λ}
+      → Small B 1 a
+      → Claim a
+      → (Z : List (Spf Λ)) → Locs lt a Z
+      → 3 * load Z ≤ B
+      → Ran a Z
+  ran {a} u ih [] p b = record {
+    n = 1;
+    piled = record {
+      g = ⊤;
+      Γ = [];
+      it = bag empty;
+      sh = done;
+      der = top! (fits room u refl) (fits room (small1 (bag empty) zero-le) refl);
+    };
+    loose =
+        given (wormlab.Rc.Bound.pos a)
+          (lin [ size a ] (cn 1 ⊕ v 0) ((5 ⊛ v 0 ⊕ 50 ⊛ cn 0) ⊕ cn 1) refl);
+    tight = λ z Z' e. absurd (std.List.cons≢nil (sym e));
+  }
+  ran {a} u ih (x ∷ Z) p b =
+      let r = ih x Z p b in
+      record {
+        n = r.n;
+        piled = r.piled;
+        loose = le_trans (std.Nat.le-add_right r.n (10 * T)) r.pays;
+        tight = λ z Z' e. r.pays;
+      }
+
+  collect-dia : {m : Λ} {a : Spf Λ} → Small B 1 (⟨ m ⟩ a) → Claim a → Claim (⟨ m ⟩ a)
+  collect-dia {m} {a} u ih z Δ ps le = go (sort ps)
+    where
+      ua : Small B 1 a
+      ua = small-under u
+
+      go : Sorted m a (z ∷ Δ) → Coll (⟨ m ⟩ a) (z ∷ Δ)
+      go s = record {
+        n = suc (suc r.n + peel-cost s.H);
+        piled = record {
+          g = q.g;
+          Γ = q.Γ;
+          it = q.it;
+          sh = sh-unmix s.mix q.Γ q.sh;
+          der =
+              cut!
+                (nec! (fits room u refl)
+                  (fits room
+                    (small◇ m (
+                      small1 r.piled.it
+                        (le_trans (sh-bulk r.piled.sh) (within (inner s.H ++ s.D) b1))))
+                    refl)
+                  r.piled.der)
+                q.der;
+        };
+        pays =
+            subst (λ t. suc (suc r.n + peel-cost s.H) + 10 * T ≤ 5 * suc (size a) + 50 * t)
+              (sym (mix-cost s.mix)) (pay s.H s.D s.mix r.n r.loose r.tight);
+      }
+        where
+          total : load (outer s.H) + load s.D ≡ load (z ∷ Δ)
+          total = sym (mix-load s.mix)
+
+          b1 : 3 * load (inner s.H ++ s.D) ≤ B
+          b1 =
+              le_trans
+                (times-right 3 (
+                  subst₂ (λ x y. x ≤ y) (sym (load-app (inner s.H) s.D)) total
+                    (add-le-add (inner-load s.H) (le_refl (load s.D)))))
+                le
+
+          b2 : 3 * load (outer s.H ++ s.D) ≤ B
+          b2 = subst (λ t. 3 * t ≤ B) (sym (load-app (outer s.H) s.D ∙ total)) le
+
+          r : Ran a (inner s.H ++ s.D)
+          r = ran ua ih (inner s.H ++ s.D) (locs-app s.at-H s.at-D) b1
+
+          q : Piled (peel-cost s.H) (⟨ m ⟩ r.piled.g) (outer s.H ++ s.D)
+          q =
+              peel m s.H s.least s.under r.piled.it r.piled.sh (within (inner s.H ++ s.D) b1)
+                (within (outer s.H ++ s.D) b2)
+
+          pay : (H : Goals) (D : List (Spf Λ))
+              → Mix (outer H) D (z ∷ Δ)
+              → (n : ℕ) → n ≤ 5 * size a + 50 * cost (inner H ++ D)
+              → ((y : Spf Λ) (Y : List (Spf Λ))
+                  → inner H ++ D ≡ y ∷ Y
+                  → n + 10 * T ≤ 5 * size a + 50 * cost (inner H ++ D))
+              → suc (suc n + peel-cost H) + 10 * T
+                ≤ 5 * suc (size a) + 50 * (cost (outer H) + cost D)
+          pay [] D x n lo ti = given (ti z Δ (mix-nil x)) (
+              lin (n ∷ T ∷ size a ∷ [ cost D ])
+                (((((v 0 ⊕ cn 1) ⊕ cn 3) ⊕ cn 1) ⊕ 10 ⊛ v 1) ⊕ (5 ⊛ v 2 ⊕ 50 ⊛ v 3))
+                ((5 ⊛ (v 2 ⊕ cn 1) ⊕ 50 ⊛ (cn 0 ⊕ v 3)) ⊕ (v 0 ⊕ 10 ⊛ v 1)) refl)
+          pay (g ∷ H) D x n lo ti =
+              given (subst (λ t. n ≤ 5 * size a + 50 * t) (cost-app (inner (g ∷ H)) D) lo) (
+                given (peel-pays (g ∷ H)) (
+                  lin
+                    (n
+                      ∷ T
+                      ∷ size a
+                      ∷ cost D
+                      ∷ cost (inner (g ∷ H))
+                      ∷ cost (outer (g ∷ H))
+                      ∷ peel-cost (g ∷ H)
+                      ∷ [ count H ])
+                    ((((((v 0 ⊕ cn 1) ⊕ v 6) ⊕ cn 1) ⊕ 10 ⊛ v 1) ⊕ (5 ⊛ v 2 ⊕ 50 ⊛ (v 4 ⊕ v 3)))
+                      ⊕ (50 ⊛ v 5 ⊕ cn 3))
+                    (((5 ⊛ (v 2 ⊕ cn 1) ⊕ 50 ⊛ (v 5 ⊕ v 3)) ⊕ v 0)
+                      ⊕ ((v 6 ⊕ 50 ⊛ v 4) ⊕ 20 ⊛ (v 7 ⊕ v 1)))
+                    refl))
+
+  collect-var : (p : ℕ) → Small {Λ = Λ} B 1 (atom p) → Claim (atom p)
+  collect-var p u x Δ ps b = record {
+    n = 1 + 3 * cost (x ∷ Δ);
+    piled = copies (x ∷ Δ) u ps b;
+    pays = given (times-right 10 (cost-pos x Δ)) (
+        lin (T ∷ [ cost (x ∷ Δ) ]) (((cn 1 ⊕ 3 ⊛ v 1) ⊕ 10 ⊛ v 0) ⊕ 10 ⊛ v 1)
+          ((5 ⊛ cn 1 ⊕ 50 ⊛ v 1) ⊕ 10 ⊛ v 0) refl);
+  }
+
+  collect-top : Claim ⊤
+  collect-top x Δ (also p ps) b = elim p [ ]
+
+  collect : (e : Spf Λ) → Small B 1 e → Claim e
+  collect ⊤ u = collect-top
+  collect (atom p) u = collect-var p u
+  collect (a ⋏ b) u = collect-and u (collect a (small-fst u)) (collect b (small-snd u))
+  collect (⟨ m ⟩ a) u = collect-dia u (collect a (small-under u))
+
+  -- 論文の Prop 5.5:下向きの含意なら 5 |φ| + 76 K (l + 1) |χ| 歩以下
+  pub descent : (e a : Spf Λ)
+      → Small B 1 e
+      → Small B 1 a
+      → 3 * size a ≤ B
+      → Locs lt e (items a)
+      → Sz lt M (5 * size e + 76 * ((K * suc l) * size a)) e a
+  descent e a ue ua b p =
+      let b1 = le_trans (times-right 3 (load-items-le a)) b in
+      let r = ran ue (collect e ue) (items a) p b1 in
+      let eq = append-nil (items a) in
+      let b2 = subst (λ W. bulk W ≤ B) (sym eq) (within (items a) b1) in
+      let f = gather a r.piled.it (subst (Sh r.piled.Γ) (sym eq) r.piled.sh) b2 ua in
+      let uf = small1 f.it (le_trans (sh-bulk f.sh) zero-le) in
+      more
+        (given r.loose (
+          given (times-right 25 (cost-items a)) (
+            given (times-right 26 (times-right T (wormlab.Rc.Bound.pos a))) (
+              given T-big (
+                lin (r.n ∷ T * conj a ∷ T ∷ size e ∷ cost (items a) ∷ [ T * size a ])
+                  (((((v 0 ⊕ ((24 ⊛ v 1 ⊕ cn 1) ⊕ cn 1)) ⊕ cn 1) ⊕ (5 ⊛ v 3 ⊕ 50 ⊛ v 4))
+                      ⊕ 25 ⊛ (2 ⊛ v 5 ⊕ v 2))
+                    ⊕ 26 ⊛ v 5
+                    ⊕ v 2)
+                  (((((5 ⊛ v 3 ⊕ 76 ⊛ v 5) ⊕ v 0) ⊕ 25 ⊛ (2 ⊛ v 4 ⊕ v 1)) ⊕ 26 ⊛ (cn 0 ⊕ v 2))
+                    ⊕ cn 90)
+                  refl)))))
+        (cut! r.piled.der (cut! f.der (fst! (fits room (ua & uf) refl))))

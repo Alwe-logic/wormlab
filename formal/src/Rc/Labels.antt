@@ -1,0 +1,193 @@
+-- 導出に現れる番号。短い導出が φ, ψ の番号だけを使うことを、番号を φ, ψ に現れるものに制限して示す。
+--   Within P π :π に現れるどの式の番号も P をみたす
+--   Short      :歩数・式の大きさ・番号の上界をもつ導出
+--   confine    :どの線形順序でも上界があれば、番号を φ, ψ のものに限った上界がある
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use ℕ, ◌≤◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Derivation use Cut, Der, Four, Id, J, Mono, Nec, Top, transfer, ∧E1, ∧E2, ∧I
+from wormlab.Rc.Size use Fit, size, steps
+from wormlab.Rc.Syntax use Spf, atom, rename, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Rc.Transport use Occurs, here, left, right, transport, under
+from wormlab.Support use In, InLt, in-linear, in-mem, mem-in
+from wormlab.Wc.Basic use in-left, in-right, in-split
+from wormlab.Wc.Syntax use ◌∈◌
+
+abbrev pub Labels : {Λ : Type 0} → (Λ → Type 0) → Spf Λ → Type 0
+Labels {Λ} P a = (x : Λ) → Occurs x a → P x
+
+abbrev pub Within :
+    {Λ : Type 0} {lt : Λ → Λ → Type 0} (P : Λ → Type 0) {a b : Spf Λ} → Der lt a b → Type 0
+Within P {a} {b} Id = Labels P a × Labels P b
+Within P {a} {b} Top = Labels P a × Labels P b
+Within P {a} {b} ∧E1 = Labels P a × Labels P b
+Within P {a} {b} ∧E2 = Labels P a × Labels P b
+Within P {a} {b} (∧I d e) = (Labels P a × Labels P b) × (Within P d × Within P e)
+Within P {a} {b} (Cut d e) = (Labels P a × Labels P b) × (Within P d × Within P e)
+Within P {a} {b} (Nec d) = (Labels P a × Labels P b) × Within P d
+Within P {a} {b} Four = Labels P a × Labels P b
+Within P {a} {b} (Mono p) = Labels P a × Labels P b
+Within P {a} {b} (J p) = Labels P a × Labels P b
+
+pub record Short {Λ : Type 0} (lt : Λ → Λ → Type 0) (n M : ℕ) (P : Λ → Type 0) (a b : Spf Λ)
+    : Type 0 where
+  pub der : Der lt a b
+  pub count : steps der ≤ n
+  pub fits : Fit M der
+  pub within : Within P der
+
+mod _ {Λ Λ' : Type 0} {lt : Λ → Λ → Type 0} {lt' : Λ' → Λ' → Type 0} (f : Λ' → Λ)
+    (h : (m n : Λ') → lt' m n → lt (f m) (f n)) where
+  rename-size : (a : Spf Λ') → size (rename f a) ≡ size a
+  rename-size ⊤ = refl
+  rename-size (atom p) = refl
+  rename-size (a ⋏ b) = ap₂ (λ s t. std.Nat.suc (s std.Nat.+ t)) (rename-size a) (rename-size b)
+  rename-size (⟨ k ⟩ a) = ap std.Nat.suc (rename-size a)
+
+  mod _ (P : Λ → Type 0) (all : (y : Λ') → P (f y)) where
+    image : (a : Spf Λ') → Labels P (rename f a)
+    image ⊤ x o = elim o [ ]
+    image (atom p) x o = elim o [ ]
+    image (a ⋏ b) x (left o) = image a x o
+    image (a ⋏ b) x (right o) = image b x o
+    image (⟨ k ⟩ a) x here = all k
+    image (⟨ k ⟩ a) x (under o) = image a x o
+
+    sized : {M : ℕ} (a : Spf Λ') → size a ≤ M → size (rename f a) ≤ M
+    sized {M} a p = subst (λ t. t ≤ M) (sym (rename-size a)) p
+
+    both : (a b : Spf Λ') → Labels P (rename f a) × Labels P (rename f b)
+    both a b = (image a, image b)
+
+    move-steps : {a b : Spf Λ'} (d : Der lt' a b) → steps {lt = lt} (transfer f h d) ≡ steps d
+    unfolding transfer
+    move-steps Id = refl
+    move-steps Top = refl
+    move-steps ∧E1 = refl
+    move-steps ∧E2 = refl
+    move-steps (∧I d e) = ap₂ (λ s t. std.Nat.suc (s std.Nat.+ t)) (move-steps d) (move-steps e)
+    move-steps (Cut d e) = ap₂ (λ s t. std.Nat.suc (s std.Nat.+ t)) (move-steps d) (move-steps e)
+    move-steps (Nec d) = ap std.Nat.suc (move-steps d)
+    move-steps Four = refl
+    move-steps (Mono p) = refl
+    move-steps (J p) = refl
+
+    move-fits :
+        {M : ℕ} {a b : Spf Λ'} (d : Der lt' a b) → Fit M d → Fit {lt = lt} M (transfer f h d)
+    unfolding transfer
+    move-fits {a} {b} Id q = (sized a q.0, sized b q.1)
+    move-fits {a} {b} Top q = (sized a q.0, sized b q.1)
+    move-fits {a} {b} ∧E1 q = (sized a q.0, sized b q.1)
+    move-fits {a} {b} ∧E2 q = (sized a q.0, sized b q.1)
+    move-fits {a} {b} (∧I d e) q =
+        ((sized a q.0.0, sized b q.0.1), (move-fits d q.1.0, move-fits e q.1.1))
+    move-fits {a} {b} (Cut d e) q =
+        ((sized a q.0.0, sized b q.0.1), (move-fits d q.1.0, move-fits e q.1.1))
+    move-fits {a} {b} (Nec d) q = ((sized a q.0.0, sized b q.0.1), move-fits d q.1)
+    move-fits {a} {b} Four q = (sized a q.0, sized b q.1)
+    move-fits {a} {b} (Mono p) q = (sized a q.0, sized b q.1)
+    move-fits {a} {b} (J p) q = (sized a q.0, sized b q.1)
+
+    move-within : {a b : Spf Λ'} (d : Der lt' a b) → Within {lt = lt} P (transfer f h d)
+    unfolding transfer
+    move-within {a} {b} Id = both a b
+    move-within {a} {b} Top = both a b
+    move-within {a} {b} ∧E1 = both a b
+    move-within {a} {b} ∧E2 = both a b
+    move-within {a} {b} (∧I d e) = (both a b, (move-within d, move-within e))
+    move-within {a} {b} (Cut d e) = (both a b, (move-within d, move-within e))
+    move-within {a} {b} (Nec d) = (both a b, move-within d)
+    move-within {a} {b} Four = both a b
+    move-within {a} {b} (Mono p) = both a b
+    move-within {a} {b} (J p) = both a b
+
+    move : {n M : ℕ} {a b : Spf Λ'} (d : Der lt' a b)
+        → steps d ≤ n
+        → Fit M d
+        → Short lt n M P (rename f a) (rename f b)
+    move {n} d p q = record {
+      der = transfer f h d;
+      count = subst (λ t. t ≤ n) (sym (move-steps d)) p;
+      fits = move-fits d q;
+      within = move-within d;
+    }
+
+labels : {Λ : Type 0} → Spf Λ → List Λ
+labels ⊤ = []
+labels (atom p) = []
+labels (a ⋏ b) = labels a ++ labels b
+labels (⟨ k ⟩ a) = k ∷ labels a
+
+labels-in : {Λ : Type 0} {x : Λ} (a : Spf Λ) → Occurs x a → x ∈ labels a
+unfolding labels
+labels-in ⊤ o = elim o [ ]
+labels-in (atom p) o = elim o [ ]
+labels-in (a ⋏ b) (left o) = in-left (labels b) (labels-in a o)
+labels-in (a ⋏ b) (right o) = in-right (labels a) (labels-in b o)
+labels-in (⟨ k ⟩ a) here = wormlab.Wc.Syntax.◌∈◌.here
+labels-in (⟨ k ⟩ a) (under o) = wormlab.Wc.Syntax.◌∈◌.there (labels-in a o)
+
+in-labels : {Λ : Type 0} {x : Λ} (a : Spf Λ) → x ∈ labels a → Occurs x a
+unfolding labels
+in-labels ⊤ m = elim m [ ]
+in-labels (atom p) m = elim m [ ]
+in-labels (a ⋏ b) m = elim (in-split (labels a) m) [
+  | inl i ↦ left (in-labels a i)
+  | inr i ↦ right (in-labels b i)
+]
+in-labels (⟨ k ⟩ a) wormlab.Wc.Syntax.◌∈◌.here = here
+in-labels (⟨ k ⟩ a) (wormlab.Wc.Syntax.◌∈◌.there m) = under (in-labels a m)
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  -- 番号が E に入る式を、In E の式に直す
+  narrow : (E : List Λ) (a : Spf Λ)
+      → ((x : Λ) → Occurs x a → x ∈ E)
+      → (a' : Spf (In L E)) × (rename (λ z. z.0) a' ≡ a)
+  narrow E ⊤ i = (⊤, refl)
+  narrow E (atom p) i = (atom p, refl)
+  narrow E (a ⋏ b) i =
+      let r = narrow E a λ x o. i x (left o) in
+      let s = narrow E b λ x o. i x (right o) in (r.0 ⋏ s.0, ap₂ (λ u v. u ⋏ v) r.1 s.1)
+  narrow E (⟨ k ⟩ a) i =
+      let r = narrow E a λ x o. i x (under o) in
+      (⟨ (k, mem-in L (i k here)) ⟩ r.0, ap (λ u. ⟨ k ⟩ u) r.1)
+
+  rename-id : {X : Type 0} (a : Spf X) → rename (λ z. z) a ≡ a
+  rename-id ⊤ = refl
+  rename-id (atom p) = refl
+  rename-id (a ⋏ b) = ap₂ (λ u v. u ⋏ v) (rename-id a) (rename-id b)
+  rename-id (⟨ k ⟩ a) = ap (λ u. ⟨ k ⟩ u) (rename-id a)
+
+  -- 歩数 n |φ| |ψ|、大きさ m |φ| |ψ| の上界が、どの線形順序でも成り立つなら、番号は φ, ψ のものだけでよい
+  pub confine : (n m : ℕ → ℕ → ℕ)
+      → ((E : List Λ) (a b : Spf (In L E))
+          → Der (InLt L E) a b
+          → (π : Der (InLt L E) a b) × (steps π ≤ n (size a) (size b))
+            × Fit (m (size a) (size b)) π)
+      → (φ ψ : Spf Λ) → Der lt φ ψ
+      → Short lt (n (size φ) (size ψ)) (m (size φ) (size ψ)) (λ x. Occurs x φ ⊎ Occurs x ψ) φ ψ
+  confine n m all φ ψ d =
+      let E : List Λ = labels φ ++ labels ψ in
+      let a = narrow E φ λ x o. in-left (labels ψ) (labels-in φ o) in
+      let b = narrow E ψ λ x o. in-right (labels φ) (labels-in ψ o) in
+      let P : Λ → Type 0 = λ x. Occurs x φ ⊎ Occurs x ψ in
+      let d' = subst₂ (Der (InLt L E)) (rename-id a.0) (rename-id b.0) (
+        transport L (in-linear L E) (λ z. z.0) (λ z. z) a.0 b.0 (λ x y _ _. (λ p. p, λ p. p))
+          (subst₂ (Der lt) (sym a.1) (sym b.1) d)) in
+      let r = all E a.0 b.0 d' in
+      let s =
+        move {lt = lt} {lt' = InLt L E} (λ z. z.0) (λ x y p. p) P
+          (λ z. elim (in-split (labels φ) (in-mem L E z.0 z.1)) [
+            | inl i ↦ inl (in-labels φ i)
+            | inr i ↦ inr (in-labels ψ i)
+          ])
+          r.0 r.1 r.2 in
+      let ea =
+        sym (rename-size {lt = lt} {lt' = InLt L E} (λ z. z.0) (λ x y p. p) a.0) ∙ ap size a.1 in
+      let eb =
+        sym (rename-size {lt = lt} {lt' = InLt L E} (λ z. z.0) (λ x y p. p) b.0) ∙ ap size b.1 in
+      subst₂ (λ u v. Short lt (n (size φ) (size ψ)) (m (size φ) (size ψ)) P u v) a.1 b.1
+        (subst₂ (λ i j. Short lt (n i j) (m i j) P (rename (λ z. z.0) a.0) (rename (λ z. z.0) b.0))
+          ea eb s)
