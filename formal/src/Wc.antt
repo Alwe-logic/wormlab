@@ -15,6 +15,11 @@ pub mod Rel
 pub mod Natural
 pub mod Rank
 pub mod Minima
+pub mod Normal
+pub mod Share
+pub mod Request
+pub mod Linear
 pub mod Words
 pub mod Theorems
+pub mod Letters
 pub mod Dag

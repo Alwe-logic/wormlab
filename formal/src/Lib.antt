@@ -3,6 +3,7 @@ pub mod Cert
 pub mod Bits
 pub mod Order
 pub mod Lin
+pub mod Support
 pub mod Dag
 pub mod Rc
 pub mod Bwc

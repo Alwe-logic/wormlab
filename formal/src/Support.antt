@@ -1,0 +1,84 @@
+-- 列 E に現れる文字だけの線形順序 In E。短い導出が、与えられた式の文字しか使わないことを示すのに使う
+-- (Rc.Loglinear と Wc.Linear の上界を In E の上で使い、第 1 成分で元に戻す)。
+from std.Bool use Bool, Bool-set, false, false≢true, true
+from std.HLevel use Σ_prop_path
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, sym, ◌≡◌
+from wormlab.Order use IsLinear
+from wormlab.Wc.Syntax use here, there, ◌∈◌
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  either : Bool → Bool → Bool
+  either true b = true
+  either false b = b
+
+  same : Λ → Λ → Bool
+  same x y = elim (L.tri x y) [ inl p ↦ false | inr (inl e) ↦ true | inr (inr p) ↦ false ]
+
+  pub mem : List Λ → Λ → Bool
+  mem [] x = false
+  mem (y ∷ E) x = either (same x y) (mem E x)
+
+  same-refl : (x : Λ) → same x x ≡ true
+  unfolding same
+  same-refl x = go (L.tri x x)
+    where
+      go : (d : lt x x ⊎ ((x ≡ x) ⊎ lt x x))
+          → elim d as (λ _. Bool) [ inl p ↦ false | inr (inl e) ↦ true | inr (inr p) ↦ false ]
+            ≡ true
+      go (inl p) = absurd (L.irrefl x p)
+      go (inr (inl e)) = refl
+      go (inr (inr p)) = absurd (L.irrefl x p)
+
+  same-path : (x y : Λ) → same x y ≡ true → x ≡ y
+  unfolding same
+  same-path x y = go (L.tri x y)
+    where
+      go : (d : lt x y ⊎ ((x ≡ y) ⊎ lt y x))
+          → elim d as (λ _. Bool) [ inl p ↦ false | inr (inl e) ↦ true | inr (inr p) ↦ false ]
+            ≡ true
+          → x ≡ y
+      go (inl p) h = absurd (false≢true h)
+      go (inr (inl e)) h = e
+      go (inr (inr p)) h = absurd (false≢true h)
+
+  either-right : (a : Bool) {b : Bool} → b ≡ true → either a b ≡ true
+  unfolding either
+  either-right true h = refl
+  either-right false h = h
+
+  pub mem-in : {x : Λ} {E : List Λ} → x ∈ E → mem E x ≡ true
+  unfolding mem either
+  mem-in {x = x} (here {a = E}) = subst (λ b. either b (mem E x) ≡ true) (sym (same-refl x)) refl
+  mem-in {x = x} (there {y} {a = E} m) = either-right (same x y) (mem-in m)
+
+  pub in-mem : (E : List Λ) (x : Λ) → mem E x ≡ true → x ∈ E
+  unfolding mem either
+  in-mem [] x h = absurd (false≢true h)
+  in-mem (y ∷ E) x h = go (same x y) refl (in-mem E x) h
+    where
+      go : (b : Bool)
+          → same x y ≡ b
+          → (mem E x ≡ true → x ∈ E)
+          → either b (mem E x) ≡ true
+          → x ∈ y ∷ E
+      go true e f h = subst (λ z. x ∈ z ∷ E) (same-path x y e) here
+      go false e f h = there (f h)
+
+  abbrev pub In : List Λ → Type 0
+  In E = (x : Λ) × (mem E x ≡ true)
+
+  abbrev pub InLt : (E : List Λ) → In E → In E → Type 0
+  InLt E x y = lt x.0 y.0
+
+  pub in-linear : (E : List Λ) → IsLinear (InLt E)
+  in-linear E = record {
+    irrefl = λ x p. L.irrefl x.0 p;
+    trans = λ x y z p q. L.trans x.0 y.0 z.0 p q;
+    tri = λ x y. elim (L.tri x.0 y.0) [
+      | inl p ↦ inl p
+      | inr (inl e) ↦ inr (inl (Σ_prop_path (λ z. Bool-set (mem E z) true) e))
+      | inr (inr p) ↦ inr (inr p)
+    ];
+  }

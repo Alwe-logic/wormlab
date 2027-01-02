@@ -70,7 +70,7 @@ all [] ds = true
 all (c ∷ cs) [] = both (leb c zero) (all cs [])
 all (c ∷ cs) (d ∷ ds) = both (leb c d) (all cs ds)
 
-leb-le : (m k : ℕ) → leb m k ≡ true → m ≤ k
+pub leb-le : (m k : ℕ) → leb m k ≡ true → m ≤ k
 leb-le zero k e = zero-le
 leb-le (suc m) zero e = absurd (false≢true e)
 leb-le (suc m) (suc k) e = suc-le-suc (leb-le m k e)

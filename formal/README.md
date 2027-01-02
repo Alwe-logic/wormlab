@@ -54,6 +54,24 @@ wormlab の答えに証拠（導出か反例モデル）を付けて、[AnTT](ht
 
 形式化していないもの：機械の一歩（類の点の数を数える、順位から組を求める、など）が対数領域で計算できること、計算量のクラス、回路をブール式にほどくこと、還元が射影であること。
 
+O(n log n) と O(n) の上界（論文「導出の長さ」claude/derivation-length-paper.tex の §5・§6.2–6.3）。最終形は `Rc.Loglinear`・`Wc.Letters`。
+
+| 定理 | 内容 | 論文 |
+|---|---|---|
+| `Rc.Loglinear.loglinear`・`loglinear-symbols` | φ ⊢ ψ が成り立てば、5\|φ\| + 535·178(⌊log₂(\|φ\| + \|ψ\|)⌋ + 5)\|ψ\| 歩以下の木の RC 導出がある。現れる式の大きさは 16(15(\|φ\| + \|ψ\|) + 1) 以下、様相は φ, ψ に現れるものだけ | Thm 5.11 |
+| `Rc.Climb.ready` | φ ⊢ ψ のとき、大きさ 4\|ψ\| + 1 以下の式 R（計画 `Rc.Plan.Plan` の `script`）があり、R は φ の中に下向きに見える（`Rc.Descent.Locs`） | Lemma 5.9 |
+| `Rc.Descent.descent` | 下向きに見える χ は、φ から O(\|φ\| + \|χ\| log n) 歩で導ける | Prop 5.5 |
+| `Rc.Plan.follow` | R から ψ を O(\|R\| log n) 歩で導ける | Prop 5.10 |
+| `Rc.Bag.bag-join`・`bag-split` | 式の集まりを 2-3 木の形の連言で表し、つなぐ・切るを O(log n) 歩で行う | Lemma 5.4 |
+| `Wc.Letters.linear-in`（`Wc.Linear.linear`） | A ⊢ B が成り立てば、8\|A\| + 36\|B\| + 5 行以下の、行の共有を許す WC 導出がある。現れる worm の長さは max(\|A\|, \|B\| + 1) 以下、文字は A, B に現れるものだけ | Thm 6.9（論文の定数は 14, 55, 5） |
+| `Wc.Request.ask` | 左辺 X を共有して X ⊢ b Y を 16 + 19\|Y\| 行以下で足す | Lemma 6.7 |
+| `Wc.Linear.form`・`forward`・`backward` | 正規形 A° と、A ⊢ A°（8\|A\| + 1 − 7\|A°\| 行）・A° ⊢ A（36\|A\| + 1 − 35\|A°\| 行）の導出 | Lemma 6.8 |
+
+論文と違う点：
+- RC：論文は V を半分ずつ切った固定の木で式の集まりを表すが、ここでは 2-3 木を使う（歩数の償却が要らない）。R は、論文の q(v)・N_e・S_e を使わず、ψ についての帰納法の中で、証人の点から折り返す点まで上りながら作る。φ♭（Lemma 5.2）は使わない
+- WC：正規形の大小は、逆から読んだ列の辞書式順序で直接定める。<₀ との一致（[Ich27] の語）は引用せず、必要な向きを Lemma 6.7 の導出から出す。正規形で消した文字の数を正確に数えるので、定数が論文より小さい
+- 下界（Prop 5.12、§6.4）は形式化していない
+
 BC の意味論の論文（claude/bc-semantics-paper.tex）。仮定をすべて埋めた形が `Bc.Final` にある。
 
 | 定理 | 内容 | 論文 |
@@ -165,7 +183,8 @@ Pakhomov–Lazar の反映計算 RC_BI・RC_BIω（[PL]）。最終形は `Bi.Fi
 - `src/Rc/Syntax.antt`・`src/Rc/Derivation.antt`：式と RC の規則
 - `src/Rc/Kripke.antt`：フレーム・条件 `IsRC`・`Forces`（健全性・完全性の定理の文に出てくる）
 - `src/Wc/Syntax.antt`・`src/Wc/Derivation.antt`：worm と WC の規則
-- `src/Rc/Size.antt`：RC の導出の歩数 `steps`・記号の数 `symbols`・式の大きさの上限 `Fit`（`Rc.Bound` の文に出てくる）
+- `src/Rc/Size.antt`：RC の導出の歩数 `steps`・記号の数 `symbols`・式の大きさの上限 `Fit`（`Rc.Bound`・`Rc.Loglinear` の文に出てくる）
+- `src/Rc/Labels.antt` の `Within`・`Short`、`src/Wc/Letters.antt` の `Linear-in`：現れる番号・文字の範囲つきの、短い導出の文
 - `src/Rc/Ultra.antt` の `Val`・`μ`・`rt`・`Near`・`Sheet`：道の最小ラベル（`mu-low`・`mu-at` が、最小値であることを言う）、球のいちばん上の点、閉包の式
 - `src/Space/Machine.antt`：対数領域の手続きの機械。姿 `Mach`・一歩 `step`・大きさ `mem`（番号は桁数で数える）。`step` が使う `decode`・`first`・`heavy?`（`src/Space/Code.antt`）、`kids`・`toward`（`src/Space/Value.antt`）、`next`（`src/Space/Walk.antt`）、入力の木 `tree`（`src/Space/Input.antt`）、⌊log₂⌋ の `lg`（`src/Space/Log.antt`。`lg-low`・`lg-high` がそうであることを言う）
 - `src/Space/Nc1.antt` の `δ`・`γ`・`Form`・`eval`・`pick`：還元の式とブール式
@@ -197,7 +216,7 @@ AnTT は commit 3237c1496bb7566637d2bacf51c67d8c984d4e56 で確認した（研�
 
 ## 言えること・言えないこと
 - 言える：検査を通った証拠について、その a ⊢ b（または ¬ (a ⊢ b)）が仕様の体系で成り立つ。公理は使っていない。
-- `Rc.Bound`・`Wc.Bound`・`Wc.Quadratic`・`Bc.Shared`・`Bc.TreeShort`・`Bc.Subexp` は導出の大きさ、`Rc.RewriteUpper`・`Rc.RewriteLower` は書き換えの列の長さ、`Rc.Horn` は節の数、`Space.Final` は機械が持つ記号の数についての定理で、判定や証明器の実行時間（O(n log n) など）は形式化していない。wormlab の `prove` が出す WC の導出が `Wc.Bound` の上界に収まることは、テスト `proofs_stay_within_the_verified_bound` で確かめている。
+- `Rc.Bound`・`Rc.Loglinear`・`Wc.Bound`・`Wc.Quadratic`・`Wc.Letters`・`Bc.Shared`・`Bc.TreeShort`・`Bc.Subexp` は導出の大きさ、`Rc.RewriteUpper`・`Rc.RewriteLower` は書き換えの列の長さ、`Rc.Horn` は節の数、`Space.Final` は機械が持つ記号の数についての定理で、判定や証明器の実行時間（O(n log n) など）は形式化していない。wormlab の `prove` が出す WC の導出が `Wc.Bound` の上界に収まることは、テスト `proofs_stay_within_the_verified_bound` で確かめている。
 - 言えない：wormlab の Rust のコードがすべての入力で正しいこと。モダリティが順序数の式は、番号を順位に直して検査している。導出は `transfer` で元の番号に移るが、反例を順序数の番号に移すには `Rc.Transport.transport` が使えるが、書き出しはまだ対応していない。BC の否定の証明書は順位の証拠を含むので、この穴はない。
 
 ## 参考

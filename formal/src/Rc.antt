@@ -14,6 +14,13 @@ pub mod Worms
 pub mod Dag
 pub mod Size
 pub mod Bound
+pub mod Price
+pub mod Bag
+pub mod Descent
+pub mod Plan
+pub mod Climb
+pub mod Labels
+pub mod Loglinear
 pub mod Horn
 pub mod Hitting
 pub mod PathClosure

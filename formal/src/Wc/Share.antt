@@ -1,0 +1,287 @@
+-- 共有を許す WC の導出を、列に足しながら組み立てる道具。
+--   Good M l    :l は導出(Wc.Dag)で、現れる worm の長さは M 以下
+--   From l k a b :l にある行を葉に使ってよい木の導出で、k 歩以下
+--   Add l k a b :l に k 本以下の行を足した導出で、行 a ⊢ b があるもの
+--   run         :From から Add を作る
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use le_refl, le_step, le_trans, suc, suc-le-suc, zero, zero-le, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use refl, subst, sym
+from wormlab.Dag use Sublist, step
+from wormlab.Lin use cn, given, lin, v, ◌⊕◌, ◌⊛◌
+from wormlab.Order use IsLinear
+from wormlab.Wc.Basic use Above, Le, Over, each, lt-or-le
+from wormlab.Wc.Dag use Dag, Line
+from wormlab.Wc.Normal use Stop, low
+from wormlab.Wc.Size use down, len, len-left, len-right
+from wormlab.Wc.Syntax use Worm, here, there, ◌∈◌
+
+abbrev pub Rows : Type 0 → Type 0
+Rows Λ = List (Worm Λ × Worm Λ)
+
+abbrev pub Short : {Λ : Type 0} → ℕ → Worm Λ × Worm Λ → Type 0
+Short M s = (len s.0 ≤ M) × (len s.1 ≤ M)
+
+mod _ {Λ : Type 0} (lt : Λ → Λ → Type 0) (M : ℕ) where
+  pub record Good (l : Rows Λ) : Type 0 where
+    pub dag : Dag lt l
+    pub short : (s : Worm Λ × Worm Λ) → s ∈ l → Short M s
+
+  pub data From (l : Rows Λ) : ℕ → Worm Λ → Worm Λ → Type 0 where
+    row : {a b : Worm Λ} → (a, b) ∈ l → From l zero a b
+    A1 : {a : Worm Λ} → len a ≤ M → From l 1 a []
+    A2 : {n : Λ} {a : Worm Λ} → len (n ∷ n ∷ a) ≤ M → From l 1 (n ∷ n ∷ a) (n ∷ a)
+    A3 : {m n : Λ} {a : Worm Λ} → lt m n → len (n ∷ a) ≤ M → From l 1 (n ∷ a) (m ∷ a)
+    Cut : {j k : ℕ} {a b c : Worm Λ} → From l j a b → From l k b c → From l (suc (j + k)) a c
+    Nec : {k : ℕ} {n : Λ} {a b : Worm Λ}
+        → From l k a b
+        → len (n ∷ a) ≤ M
+        → len (n ∷ b) ≤ M
+        → From l (suc k) (n ∷ a) (n ∷ b)
+    R3 : {j k : ℕ} {n : Λ} {a b c : Worm Λ}
+        → From l j a b
+        → From l k a (n ∷ c)
+        → Over lt n b
+        → len (b ++ (n ∷ c)) ≤ M
+        → From l (suc (j + k)) a (b ++ (n ∷ c))
+    more : {j k : ℕ} {a b : Worm Λ} → j ≤ k → From l j a b → From l k a b
+
+  -- l に k 本以下を足したもの
+  pub record Grow (l : Rows Λ) (k : ℕ) : Type 0 where
+    pub rows : Rows Λ
+    pub good : Good rows
+    pub keep : Sublist l rows
+    pub size : len rows ≤ k + len l
+
+  pub record Add (l : Rows Λ) (k : ℕ) (a b : Worm Λ) : Type 0 where
+    pub grow : Grow l k
+    pub has : (a, b) ∈ grow.rows
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} {M : ℕ} where
+  abbrev pub stay : {l : Rows Λ} → Good lt M l → Grow lt M l zero
+  stay {l} g = record {
+    rows = l;
+    good = g;
+    keep = λ x m. m;
+    size = subst (λ t. len l ≤ t) (sym (std.Nat.zero-add (len l))) (le_refl (len l));
+  }
+
+  abbrev pub wider : {l : Rows Λ} {j k : ℕ} → j ≤ k → Grow lt M l j → Grow lt M l k
+  wider {l} p g = record {
+    rows = g.rows;
+    good = g.good;
+    keep = g.keep;
+    size = le_trans g.size (std.Nat.add-le-add p (le_refl (len l)));
+  }
+
+  abbrev pub then :
+      {l : Rows Λ} {j k : ℕ} (g : Grow lt M l j) → Grow lt M g.rows k → Grow lt M l (j + k)
+  then {l} {j} {k} g h = record {
+    rows = h.rows;
+    good = h.good;
+    keep = λ x m. h.keep x (g.keep x m);
+    size = given g.size (
+        given h.size (
+          lin (len h.rows ∷ len g.rows ∷ j ∷ k ∷ [ len l ]) ((v 0 ⊕ (v 2 ⊕ v 4)) ⊕ (v 3 ⊕ v 1))
+            ((((v 2 ⊕ v 3) ⊕ v 4) ⊕ v 1) ⊕ v 0) refl));
+  }
+
+  -- 1 行足す
+  last : {l : Rows Λ} {j : ℕ} {a b : Worm Λ} (g : Grow lt M l j)
+      → Line lt g.rows a b
+      → Short M (a, b)
+      → Add lt M l (suc j) a b
+  last {l} {j} {a} {b} g r s = record {
+    grow = record {
+      rows = (a, b) ∷ g.rows;
+      good = record { dag = step r g.good.dag; short = each (Short M) s g.good.short };
+      keep = λ x m. there (g.keep x m);
+      size = le_trans (suc-le-suc g.size) (std.Nat.le_of_eq (sym (std.Nat.suc-add j (len l))));
+    };
+    has = here;
+  }
+
+  cut-rows : {l : Rows Λ} {j k : ℕ} {a b c : Worm Λ} (x : Add lt M l j a b)
+      → (Sublist l x.grow.rows → Good lt M x.grow.rows → Add lt M x.grow.rows k b c)
+      → Add lt M l (suc (j + k)) a c
+  cut-rows x f =
+      let y = f x.grow.keep x.grow.good in
+      last (then x.grow y.grow) (Line.Cut (y.grow.keep _ x.has) y.has)
+        ((y.grow.good.short _ (y.grow.keep _ x.has)).0, (y.grow.good.short _ y.has).1)
+
+  join-rows : {l : Rows Λ} {j k : ℕ} {n : Λ} {a b c : Worm Λ}
+      → len (b ++ (n ∷ c)) ≤ M
+      → Over lt n b
+      → (x : Add lt M l j a b)
+      → (Sublist l x.grow.rows → Good lt M x.grow.rows → Add lt M x.grow.rows k a (n ∷ c))
+      → Add lt M l (suc (j + k)) a (b ++ (n ∷ c))
+  join-rows u o x f =
+      let y = f x.grow.keep x.grow.good in
+      last (then x.grow y.grow) (Line.R3 (y.grow.keep _ x.has) y.has o)
+        ((y.grow.good.short _ y.has).0, u)
+
+  -- l にある行を使う木の導出を、l を含む列に書き足す
+  pub run : {l : Rows Λ} {k : ℕ} {a b : Worm Λ}
+      → From lt M l k a b
+      → (l' : Rows Λ) → Sublist l l'
+      → Good lt M l'
+      → Add lt M l' k a b
+  run (row m) l' s g = record { grow = stay g; has = s _ m }
+  run (A1 p) l' s g = last (stay g) Line.A1 (p, zero-le)
+  run (A2 p) l' s g = last (stay g) Line.A2 (p, down p)
+  run (A3 q p) l' s g = last (stay g) (Line.A3 q) (p, p)
+  run (Cut p q) l' s g = cut-rows (run p l' s g) λ h t. run q _ (λ z m. h z (s z m)) t
+  run (Nec p u w) l' s g = let x = run p l' s g in last x.grow (Line.Nec x.has) (u, w)
+  run (R3 p q o u) l' s g = join-rows u o (run p l' s g) λ h t. run q _ (λ z m. h z (s z m)) t
+  run (more h p) l' s g = let x = run p l' s g in record { grow = wider h x.grow; has = x.has }
+
+  pub put : {l : Rows Λ} {k : ℕ} {a b : Worm Λ} → From lt M l k a b → Good lt M l → Add lt M l k a b
+  put p g = run p _ (λ x m. m) g
+
+  pub fit : {l : Rows Λ} {j k : ℕ} {a b : Worm Λ} → From lt M l j a b → j ≤ k → From lt M l k a b
+  fit p h = more h p
+
+  -- ---------------------------------------------------------- 小さな導出(論文の Lemma 6.6)
+  pub same : {l : Rows Λ} (a : Worm Λ) → len a ≤ M → From lt M l (suc (len a)) a a
+  same [] p = A1 p
+  same (n ∷ a) p = Nec (same a (down p)) p p
+
+  -- (i)
+  pub prefix : {l : Rows Λ} (a b : Worm Λ) → len (a ++ b) ≤ M → From lt M l (suc (len a)) (a ++ b) a
+  prefix [] b p = A1 p
+  prefix (n ∷ a) b p = Nec (prefix a b (down p)) p (le_trans (suc-le-suc (len-left a b)) p)
+
+  -- (ii)
+  pub drop-left : {l : Rows Λ} {x y : Λ} (a : Worm Λ)
+      → Le lt y x
+      → len (x ∷ y ∷ a) ≤ M
+      → From lt M l 3 (x ∷ y ∷ a) (y ∷ a)
+  drop-left a (inl q) p = Cut (A3 q p) (A2 p)
+  drop-left {l} {x} {y} a (inr e) p =
+      subst (λ z. From lt M l 3 (z ∷ y ∷ a) (y ∷ a)) e (more (suc-le-suc zero-le) (A2 p))
+
+  pub drop-right : {l : Rows Λ} {x y : Λ} (a : Worm Λ)
+      → lt x y
+      → len (x ∷ y ∷ a) ≤ M
+      → From lt M l 4 (x ∷ y ∷ a) (x ∷ a)
+  drop-right a q p = Cut (Nec (A3 q (down p)) p p) (A2 p)
+
+  -- (iii) h の文字はすべて、c の先頭の文字以上
+  pub suffix : {l : Rows Λ} (x : Λ) (h c : Worm Λ)
+      → ((y : Λ) → y ∈ x ∷ h → Stop lt y c)
+      → len ((x ∷ h) ++ c) ≤ M
+      → From lt M l (5 * suc (len h)) ((x ∷ h) ++ c) c
+  suffix {l} x h [] s p = more (suc-le-suc zero-le) (A1 p)
+  suffix {l} x h (z ∷ c) s p = go x h (λ y m. elim (s y m) [ low q ↦ q ]) p
+    where
+      go : (x : Λ) (h : Worm Λ)
+          → Above lt z (x ∷ h)
+          → len ((x ∷ h) ++ (z ∷ c)) ≤ M
+          → From lt M l (5 * suc (len h)) ((x ∷ h) ++ (z ∷ c)) (z ∷ c)
+      go x [] o p = more (suc-le-suc (suc-le-suc (suc-le-suc zero-le))) (drop-left c (o x here) p)
+      go x (y ∷ h) o p =
+          Cut
+            (Nec (go y h (λ w m. o w (there m)) (down p)) p
+              (le_trans (suc-le-suc (len-right (y ∷ h) (z ∷ c))) p))
+            (drop-left c (o x here) (le_trans (suc-le-suc (len-right (y ∷ h) (z ∷ c))) p))
+
+  -- a ⊢ x c から a ⊢ y c
+  pub lower : {l : Rows Λ} {k : ℕ} {x y : Λ} {a c : Worm Λ}
+      → Le lt y x
+      → len (x ∷ c) ≤ M
+      → From lt M l k a (x ∷ c)
+      → From lt M l (suc (suc k)) a (y ∷ c)
+  lower (inl q) p d = Cut d (A3 q p)
+  lower {l} {k} {a} {c} (inr e) p d =
+      subst (λ z. From lt M l (suc (suc k)) a (z ∷ c)) (sym e)
+        (more (le_step (le_step (le_refl k))) d)
+
+-- ---------------------------------------------------------- 共有する行
+-- x の前から 1 文字ずつ外した x ⊢ c q。c は外した文字の最小
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) where
+  abbrev least : Λ → Λ → Λ
+  least c y = elim (lt-or-le L c y) [ inl p ↦ c | inr q ↦ y ]
+
+  abbrev Scan : Worm Λ → Λ → Worm Λ → Rows Λ → Type 0
+  Scan x c [] l = (x, [ c ]) ∈ l
+  Scan x c (y ∷ q) l = ((x, c ∷ y ∷ q) ∈ l) × Scan x (least c y) q l
+
+  abbrev pub Base : Worm Λ → Rows Λ → Type 0
+  Base [] l = Unit {0}
+  Base (x ∷ q) l = Scan (x ∷ q) x q l
+
+  scan-keep : {x : Worm Λ} {l l' : Rows Λ}
+      → Sublist l l'
+      → (c : Λ) (q : Worm Λ) → Scan x c q l
+      → Scan x c q l'
+  scan-keep s c [] h = s _ h
+  scan-keep s c (y ∷ q) h = (s _ h.0, scan-keep s (least c y) q h.1)
+
+  pub base-keep : {l l' : Rows Λ} → Sublist l l' → (x : Worm Λ) → Base x l → Base x l'
+  base-keep s [] h = tt
+  base-keep s (x ∷ q) h = scan-keep s x q h
+
+  scan-here : {x : Worm Λ} {l : Rows Λ} (c : Λ) (q : Worm Λ) → Scan x c q l → (x, c ∷ q) ∈ l
+  scan-here c [] h = h
+  scan-here c (y ∷ q) h = h.0
+
+  reach-from : {x : Worm Λ} {l : Rows Λ} {b : Λ} (c : Λ) (w r : Worm Λ)
+      → Above lt b (c ∷ w)
+      → Scan x c (w ++ r) l
+      → (d : Λ) × Le lt b d × ((x, d ∷ r) ∈ l)
+  reach-from c [] r o h = (c, o c here, scan-here c r h)
+  reach-from {b = b} c (y ∷ w) r o h =
+      reach-from (least c y) w r (each (Le lt b) (go (lt-or-le L c y)) λ z m. o z (there (there m)))
+        h.1
+    where
+      go : (d : lt c y ⊎ Le lt y c) → Le lt b (elim d as (λ _. Λ) [ inl p ↦ c | inr q ↦ y ])
+      go (inl p) = o c here
+      go (inr q) = o y (there here)
+
+  -- X = W R で W の文字が b 以上なら、ある d ≥ b で X ⊢ d R の行がある
+  pub reach : {l : Rows Λ} {b : Λ} (x : Λ) (w r : Worm Λ)
+      → Above lt b (x ∷ w)
+      → Base ((x ∷ w) ++ r) l
+      → (d : Λ) × Le lt b d × (((x ∷ w) ++ r, d ∷ r) ∈ l)
+  reach x w r o h = reach-from x w r o h
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) {M : ℕ} where
+  record Scanned (x : Worm Λ) (c : Λ) (q : Worm Λ) (l : Rows Λ) (k : ℕ) : Type 0 where
+    grow : Grow lt M l k
+    all : Scan L x c q grow.rows
+
+  scan : {x : Worm Λ} (c : Λ) (q : Worm Λ) (l : Rows Λ)
+      → len x ≤ M
+      → len (c ∷ q) ≤ M
+      → (x, c ∷ q) ∈ l
+      → Good lt M l
+      → Scanned x c q l (5 * len q)
+  scan c [] l u w m g = record { grow = stay g; all = m }
+  scan {x} c (y ∷ q) l u w m g =
+      let s = put (Cut (row m) (go (lt-or-le L c y))) g in
+      let t = scan (least L c y) q _ u (down w) s.has s.grow.good in
+      record {
+        grow = wider (lin [ len q ] (cn 5 ⊕ 5 ⊛ v 0) (5 ⊛ (v 0 ⊕ cn 1)) refl) (then s.grow t.grow);
+        all = (t.grow.keep _ (s.grow.keep _ m), t.all);
+      }
+    where
+      go : (d : lt c y ⊎ Le lt y c)
+          → From lt M l 4 (c ∷ y ∷ q) (elim d as (λ _. Λ) [ inl p ↦ c | inr q ↦ y ] ∷ q)
+      go (inl p) = drop-right q p w
+      go (inr p) = more (le_step (le_refl _)) (drop-left q p w)
+
+  pub record Based (x : Worm Λ) (l : Rows Λ) (k : ℕ) : Type 0 where
+    pub grow : Grow lt M l k
+    pub all : Base L x grow.rows
+
+  pub base : {l : Rows Λ} (x : Worm Λ) → len x ≤ M → Good lt M l → Based x l (6 * len x)
+  base [] u g = record { grow = stay g; all = tt }
+  base (x ∷ q) u g =
+      let s = put (same (x ∷ q) u) g in
+      let t = scan x q _ u u s.has s.grow.good in
+      record {
+        grow =
+            wider (lin [ len q ] ((v 0 ⊕ cn 2) ⊕ 5 ⊛ v 0) (6 ⊛ (v 0 ⊕ cn 1)) refl)
+              (then s.grow t.grow);
+        all = t.all;
+      }

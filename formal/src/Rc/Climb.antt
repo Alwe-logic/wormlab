@@ -1,0 +1,351 @@
+-- φ ⊢ ψ から、計画(Rc.Plan)と、その式 R が φ の中に下向きに見えること(Rc.Descent の Locs)を作る。
+-- 論文「導出の長さ」§5 の R の構成。ψ の部分式 ⟨l⟩χ の出現 1 つにつき、φ の木の中で、点 x から上って a で折り返し、
+-- 下りて χ が成り立つ点 y に着く証人がある(フレーム Rc.Bound.frame の健全性から出る)。
+--   Up x ξ n   :ξ = ⟨l⟩χ は x より真に上の点で折り返す。n は、そこで使う R の大きさの予算
+--   Core x ξ n :ξ は x で折り返す。その計画と、先に必要になる式の列 S
+--   Stage      :χ の点から上ってくる途中の計画。air は、まだ辺をまとめている最中のもの
+--   settle     :x で折り返す式をすべて作る(Plan.make)
+--   climb      :辺を 1 つずつ上る
+-- 論文の q(v), N_e, S_e の代わりに、上りながら S を作る。
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use le_refl, le_step, le_trans, suc, zero, ℕ, ◌*◌, ◌+◌, ◌≤◌
+from std.Path use refl, subst, sym
+from wormlab.Lin use cn, given, lin, v, ◌⊕◌, ◌⊛◌
+from wormlab.Order use IsLinear
+from wormlab.Rc.Bag use All, Below, dia
+from wormlab.Rc.Bound use
+    Ext, Fac, Good, World, at, ext-map, frame, here, left, right, step, stop, val
+from wormlab.Rc.Descent use Loc, Locs, also, in-left, in-right, items, none, pass, var
+from wormlab.Rc.Kripke use Forces
+from wormlab.Rc.Plan use Plan, drop, leaf, make, modals, ride, script, strip
+from wormlab.Rc.Size use size
+from wormlab.Rc.Syntax use Spf, atom, ⊤, ◌⋏◌, ⟨◌⟩◌
+from wormlab.Wc.Basic use Le, each, le-le, lt-or-le
+
+-- 列の各式に予算をつけたもの。n は合計の上界
+pub data Many {X : Type 0} (U : X → ℕ → Type 0) : List X → ℕ → Type 0 where
+  nil : {n : ℕ} → Many U [] n
+  cons : {x : X} {Γ : List X} {m k n : ℕ} → U x m → Many U Γ k → m + k ≤ n → Many U (x ∷ Γ) n
+
+mod _ {X : Type 0} {U : X → ℕ → Type 0} where
+  many-more : {Γ : List X} {m n : ℕ} → m ≤ n → Many U Γ m → Many U Γ n
+  many-more h nil = nil
+  many-more h (cons u us p) = cons u us (le_trans p h)
+
+  many-app : {Γ Δ : List X} {m n : ℕ} → Many U Γ m → Many U Δ n → Many U (Γ ++ Δ) (m + n)
+  many-app {m} {n} nil q = many-more (std.Nat.le-add_left n m) q
+  many-app {m} {n} (cons {m = a} {k = b} u us p) q = cons u (many-app us q) (
+      given p
+        (lin (a ∷ b ∷ m ∷ [ n ]) ((v 0 ⊕ (v 1 ⊕ v 3)) ⊕ v 2) ((v 2 ⊕ v 3) ⊕ (v 0 ⊕ v 1)) refl))
+
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} where
+  lift-fac : {b a x : Spf Λ} → Fac b a → Loc lt b x → Loc lt a x
+  lift-fac here p = p
+  lift-fac (left f) p = in-left (lift-fac f p)
+  lift-fac (right f) p = in-right (lift-fac f p)
+
+  see-app : {a : Spf Λ} {Γ Δ : List (Spf Λ)} → Locs lt a Γ → Locs lt a Δ → Locs lt a (Γ ++ Δ)
+  see-app none q = q
+  see-app (also x p) q = also x (see-app p q)
+
+  flip-le : {l m : Λ} → wormlab.Rc.Tree.Le lt l m → Le lt l m
+  flip-le (inl e) = inr e
+  flip-le (inr p) = inl p
+
+  relabel :
+      IsLinear lt → {m l : Λ} {a x : Spf Λ} → Le lt l m → Loc lt a (⟨ m ⟩ x) → Loc lt a (⟨ l ⟩ x)
+  relabel L h (in-left p) = in-left (relabel L h p)
+  relabel L h (in-right p) = in-right (relabel L h p)
+  relabel L h (wormlab.Rc.Descent.Loc.stop q s) = wormlab.Rc.Descent.Loc.stop (le-le L h q) s
+  relabel L h (pass q p) = pass (le-le L h q) (relabel L h p)
+
+-- ------------------------------------------------------------ 途中の計画
+mod _ {Λ : Type 0} {lt : Λ → Λ → Type 0} (L : IsLinear lt) (φ : Spf Λ) where
+  See : World Λ → Spf Λ → Type 0
+  See x r = Locs lt (at {lt = lt} φ x) (items r)
+
+  record Core (U : Spf Λ → ℕ → Type 0) (x : World Λ) (ξ : Spf Λ) (n : ℕ) : Type 0 where
+    S : List (Spf Λ)
+    s : ℕ
+    up : Many U S s
+    plan : Plan lt S ξ
+    see : Locs lt (at {lt = lt} φ x) (items (script plan))
+    room : (size (script plan) + 2) + s ≤ n
+
+  abbrev Up : World Λ → Spf Λ → ℕ → Type 0
+  Up [] ξ n = ⊥
+  Up (e ∷ x) ξ n = Below lt e.0 ξ × (Core (Up x) x ξ n ⊎ Up x ξ n)
+
+  abbrev Pend : World Λ → Spf Λ → ℕ → Type 0
+  Pend x ξ n = Core (Up x) x ξ n ⊎ Up x ξ n
+
+  -- 辺のすぐ下の計画。drop と ride のどちらで辺を越えるか
+  data Fly (Γ : List (Spf Λ)) (l : Λ) (a : Spf Λ) : Type 0 where
+    first : Plan lt Γ a → Fly Γ l a
+    again : Plan lt Γ (⟨ l ⟩ a) → Fly Γ l a
+
+  abbrev core : {Γ : List (Spf Λ)} {l : Λ} {a : Spf Λ} → Fly Γ l a → Spf Λ
+  core (first p) = script p
+  core (again p) = script p
+
+  -- 辺を 1 つも越えていないうちは、しるしが false で、air にはならない
+  data Stage (x : World Λ) : Bool → Spf Λ → List (Spf Λ) → ℕ → Type 0 where
+    ground : {f : Bool} {t : Spf Λ} {Γ : List (Spf Λ)} {b : ℕ} (p : Plan lt Γ t)
+        → Locs lt (at {lt = lt} φ x) (items (script p))
+        → suc (size (script p)) ≤ b
+        → Stage x f t Γ b
+    air : {l : Λ} {a : Spf Λ} {Γ : List (Spf Λ)} {b : ℕ} (m : Λ)
+        → Le lt l m
+        → All (Below lt m) Γ
+        → (f : Fly Γ l a) → Loc lt (at {lt = lt} φ x) (⟨ m ⟩ core f)
+        → suc (size (core f)) ≤ b
+        → Stage x true (⟨ l ⟩ a) Γ b
+
+  record Landed (x : World Λ) (t : Spf Λ) (Γ : List (Spf Λ)) (b : ℕ) : Type 0 where
+    plan : Plan lt Γ t
+    see : Locs lt (at {lt = lt} φ x) (items (script plan))
+    small : size (script plan) ≤ b
+
+  land : {x : World Λ} {f : Bool} {t : Spf Λ} {Γ : List (Spf Λ)} {b : ℕ}
+      → Stage x f t Γ b
+      → Landed x t Γ b
+  land (ground p s h) = record { plan = p; see = s; small = le_trans (le_step (le_refl _)) h }
+  land (air m h o (first p) s q) = record { plan = drop h o p; see = also s none; small = q }
+  land (air m h o (again p) s q) = record { plan = ride h o p; see = also s none; small = q }
+
+  -- x で折り返す u を 1 つ作る
+  emit :
+      {x : World Λ} {f : Bool} {t u : Spf Λ} (X : List (Spf Λ)) {S Y : List (Spf Λ)} {b : ℕ}
+      (p : Plan lt S u)
+      → Locs lt (at {lt = lt} φ x) (items (script p))
+      → Stage x f t (X ++ (u ∷ Y)) b
+      → Stage x f t (X ++ (S ++ Y)) (b + (size (script p) + 2))
+  emit X {b} p s (ground q s' h) = ground (make X p q) (see-app s s') (
+      given h (
+        lin (size (script p) ∷ size (script q) ∷ [ b ]) (((v 0 ⊕ v 1) ⊕ cn 2) ⊕ v 2)
+          ((v 2 ⊕ (v 0 ⊕ cn 2)) ⊕ (v 1 ⊕ cn 1)) refl))
+  emit X {b} p s (air m h o (first q) s' k) =
+      ground (make X p (drop h o q)) (see-app s (also s' none)) (
+        given k (
+          lin (size (script p) ∷ size (script q) ∷ [ b ]) (((v 0 ⊕ (v 1 ⊕ cn 1)) ⊕ cn 2) ⊕ v 2)
+            ((v 2 ⊕ (v 0 ⊕ cn 2)) ⊕ (v 1 ⊕ cn 1)) refl))
+  emit X {b} p s (air m h o (again q) s' k) =
+      ground (make X p (ride h o q)) (see-app s (also s' none)) (
+        given k (
+          lin (size (script p) ∷ size (script q) ∷ [ b ]) (((v 0 ⊕ (v 1 ⊕ cn 1)) ⊕ cn 2) ⊕ v 2)
+            ((v 2 ⊕ (v 0 ⊕ cn 2)) ⊕ (v 1 ⊕ cn 1)) refl))
+
+  -- 上りきった点での状態。残りの式は、どれももっと上で折り返す
+  record Settled (x : World Λ) (f : Bool) (t : Spf Λ) (N : ℕ) : Type 0 where
+    Γ : List (Spf Λ)
+    n : ℕ
+    b : ℕ
+    up : Many (Up x) Γ n
+    stage : Stage x f t Γ b
+    room : n + b ≤ N
+
+  settle : {x : World Λ} {f : Bool} {t : Spf Λ} (Γ X : List (Spf Λ)) {k n b N : ℕ}
+      → Many (Up x) X k
+      → Many (Pend x) Γ n
+      → Stage x f t (X ++ Γ) b
+      → (k + n) + b ≤ N
+      → Settled x f t N
+  settle {x} {f} {t} [] X {k} {n} {b} us ps st h = record {
+    Γ = X;
+    n = k;
+    b = b;
+    up = us;
+    stage = subst (λ Z. Stage x f t Z b) (append-nil X) st;
+    room = le_trans (lin (k ∷ n ∷ [ b ]) (v 0 ⊕ v 2) ((v 0 ⊕ v 1) ⊕ v 2) refl) h;
+  }
+  settle {x} {f} {t} (y ∷ Γ) X {k} {n} {b} us (cons {m = m} {k = r} (inr u) ps q) st h =
+      settle Γ (X ++ [ y ]) (many-app us (cons {k = zero} u nil (le_refl (m + zero)))) ps
+        (subst (λ Z. Stage x f t Z b) (sym (append_assoc X [ y ] Γ)) st)
+        (le_trans
+          (given q (
+            lin (k ∷ m ∷ r ∷ n ∷ [ b ]) ((((v 0 ⊕ (v 1 ⊕ cn 0)) ⊕ v 2) ⊕ v 4) ⊕ v 3)
+              (((v 0 ⊕ v 3) ⊕ v 4) ⊕ (v 1 ⊕ v 2)) refl))
+          h)
+  settle {x} {f} {t} (y ∷ Γ) X {k} {n} {b} us (cons {m = m} {k = r} (inl c) ps q) st h =
+      settle Γ (X ++ c.S) (many-app us c.up) ps
+        (subst (λ Z. Stage x f t Z (b + (size (script c.plan) + 2))) (sym (append_assoc X c.S Γ))
+          (emit X c.plan c.see st))
+        (le_trans
+          (given q (
+            given c.room (
+              lin (k ∷ m ∷ r ∷ n ∷ b ∷ c.s ∷ [ size (script c.plan) ])
+                (((((v 0 ⊕ v 5) ⊕ v 2) ⊕ (v 4 ⊕ (v 6 ⊕ cn 2))) ⊕ v 3) ⊕ v 1)
+                ((((v 0 ⊕ v 3) ⊕ v 4) ⊕ (v 1 ⊕ v 2)) ⊕ ((v 6 ⊕ cn 2) ⊕ v 5)) refl)))
+          h)
+
+  -- 辺を 1 つ上る
+  below : {e : Λ × Spf Λ} {x : World Λ} {Γ : List (Spf Λ)} {n : ℕ}
+      → Many (Up (e ∷ x)) Γ n
+      → All (Below lt e.0) Γ
+  below nil = λ y i. elim i [ ]
+  below {e} (cons u us q) = each (Below lt e.0) u.0 (below {e = e} us)
+
+  rest : {e : Λ × Spf Λ} {x : World Λ} {Γ : List (Spf Λ)} {n : ℕ}
+      → Many (Up (e ∷ x)) Γ n
+      → Many (Pend x) Γ n
+  rest nil = nil
+  rest {e} (cons u us q) = cons u.1 (rest {e = e} us) q
+
+  both-below : {m k : Λ} {Γ : List (Spf Λ)}
+      → All (Below lt m) Γ
+      → All (Below lt k) Γ
+      → (j : Λ) × Le lt j m
+        × Le lt j k
+        × All (Below lt j) Γ
+        × ((l : Λ) → Le lt l m → Le lt l k → Le lt l j)
+  both-below {m} {k} p q = elim (lt-or-le L m k) [
+    | inl h ↦ (m, inr refl, inl h, p, λ l a b. a)
+    | inr h ↦ (k, h, inr refl, q, λ l a b. b)
+  ]
+
+  -- 初めての辺
+  enter : {e : Λ × Spf Λ} {x : World Λ} {l : Λ} {a : Spf Λ} {Γ : List (Spf Λ)} {b : ℕ}
+      → Good {lt = lt} φ (e ∷ x)
+      → Le lt l e.0
+      → All (Below lt e.0) Γ
+      → Stage (e ∷ x) false a Γ b
+      → Stage x true (⟨ l ⟩ a) Γ b
+  enter {e} g h o (ground p s k) =
+      air e.0 h o (first p) (lift-fac g.0 (wormlab.Rc.Descent.Loc.stop (inr refl) s)) k
+
+  cross : {e : Λ × Spf Λ} {x : World Λ} {l : Λ} {a : Spf Λ} {Γ : List (Spf Λ)} {b : ℕ}
+      → Good {lt = lt} φ (e ∷ x)
+      → Le lt l e.0
+      → All (Below lt e.0) Γ
+      → Stage (e ∷ x) true (⟨ l ⟩ a) Γ b
+      → Stage x true (⟨ l ⟩ a) Γ b
+  cross {e} g h o (ground p s k) =
+      air e.0 h o (again p) (lift-fac g.0 (wormlab.Rc.Descent.Loc.stop (inr refl) s)) k
+  cross {e} g h o (air m i o' f s k) =
+      let r = both-below o' o in
+      air r.0 (r.4 _ i h) r.3 f (lift-fac g.0 (pass r.2 (relabel L r.1 s))) k
+
+  -- a まで上る
+  climb : {l : Λ} {t : Spf Λ} {N : ℕ} {a : World Λ} (y : World Λ)
+      → Ext (Le lt l) a y
+      → Good {lt = lt} φ y
+      → Settled y true (⟨ l ⟩ t) N
+      → Settled a true (⟨ l ⟩ t) N
+  climb y stop g s = s
+  climb (e ∷ y) (step h q) g s = climb y q g.1 (
+      settle s.Γ [] nil (rest {e = e} s.up) (cross g h (below {e = e} s.up) s.stage)
+        (le_trans (lin (s.n ∷ [ s.b ]) ((cn 0 ⊕ v 0) ⊕ v 1) (v 0 ⊕ v 1) refl) s.room))
+
+  -- x まで下ろす
+  sink : {l : Λ} {t : Spf Λ} {n : ℕ} {a : World Λ} (x : World Λ)
+      → Ext (lt l) a x
+      → Pend a (⟨ l ⟩ t) n
+      → Pend x (⟨ l ⟩ t) n
+  sink x stop p = p
+  sink (e ∷ x) (step h q) p = inr (dia h, sink x q p)
+
+  -- ---------------------------------------------------------- ψ についての帰納法
+  abbrev total : Spf Λ → ℕ
+  total ⊤ = zero
+  total (atom p) = zero
+  total (a ⋏ b) = total a + total b
+  total (⟨ l ⟩ a) = (total a + suc (size (strip a))) + 2
+
+  total-le : (a : Spf Λ) → total a + size (strip a) ≤ 4 * size a
+  total-le ⊤ = lin [] (cn 1) (cn 4) refl
+  total-le (atom p) = lin [] (cn 1) (cn 4) refl
+  total-le (a ⋏ b) = given (total-le a) (
+      given (total-le b) (
+        lin (total a ∷ total b ∷ size (strip a) ∷ size (strip b) ∷ size a ∷ [ size b ])
+          ((((v 0 ⊕ v 1) ⊕ ((v 2 ⊕ v 3) ⊕ cn 1)) ⊕ 4 ⊛ v 4) ⊕ 4 ⊛ v 5)
+          ((4 ⊛ ((v 4 ⊕ v 5) ⊕ cn 1) ⊕ (v 0 ⊕ v 2)) ⊕ (v 1 ⊕ v 3)) refl))
+  total-le (⟨ l ⟩ a) = given (total-le a) (
+      lin (total a ∷ size (strip a) ∷ [ size a ]) ((((v 0 ⊕ (v 1 ⊕ cn 1)) ⊕ cn 2) ⊕ cn 1) ⊕ 4 ⊛ v 2)
+        (4 ⊛ (v 2 ⊕ cn 1) ⊕ (v 0 ⊕ v 1)) refl)
+
+  abbrev pub F : World Λ → Spf Λ → Type 0
+  F = Forces (frame φ L) (val φ L)
+
+  see-strip : (a : Spf Λ) (x : World Λ) → F x a → Locs lt (at {lt = lt} φ x) (items (strip a))
+  see-strip ⊤ x f = none
+  see-strip (atom p) x f = also (lift-fac f var) none
+  see-strip (a ⋏ b) x f = see-app (see-strip a x f.0) (see-strip b x f.1)
+  see-strip (⟨ l ⟩ a) x f = none
+
+  -- ⟨l⟩a の証人 y から a₀ まで上り、そこでの計画を x に下ろす
+  turn : (l : Λ) (a : Spf Λ) (x : World Λ)
+      → Good {lt = lt} φ x
+      → F x (⟨ l ⟩ a)
+      → ((y : World Λ) → Good {lt = lt} φ y → F y a → Many (Pend y) (modals a) (total a))
+      → Pend x (⟨ l ⟩ a) (total (⟨ l ⟩ a))
+  turn l a x g ([], (gy, (z, e1, e2)), fy) ih = absurd e2
+  turn l a x g (e ∷ y, (gy, (z, e1, e2)), fy) ih =
+      let s0 =
+        settle {f = false} (modals a) [] {k = zero} {N = total a + suc (size (strip a))} nil
+          (ih (e ∷ y) gy fy)
+          (ground (leaf a) (see-strip a (e ∷ y) fy) (le_refl (suc (size (strip a)))))
+          (lin (total a ∷ [ size (strip a) ]) ((cn 0 ⊕ v 0) ⊕ (v 1 ⊕ cn 1)) (v 0 ⊕ (v 1 ⊕ cn 1))
+            refl) in
+      let s1 =
+        settle s0.Γ [] {k = zero} {N = total a + suc (size (strip a))} nil (rest {e = e} s0.up)
+          (enter gy (flip-le {lt = lt} e2.0) (below {e = e} s0.up) s0.stage)
+          (le_trans (lin (s0.n ∷ [ s0.b ]) ((cn 0 ⊕ v 0) ⊕ v 1) (v 0 ⊕ v 1) refl) s0.room) in
+      let s2 = climb y (ext-map (λ k h. flip-le {lt = lt} h) e2.1) gy.1 s1 in
+      let p = land s2.stage in
+      sink x e1 (
+        inl (record {
+          S = s2.Γ;
+          s = s2.n;
+          up = s2.up;
+          plan = p.plan;
+          see = p.see;
+          room = given p.small (
+              given s2.room (
+                lin (size (script p.plan) ∷ s2.n ∷ s2.b ∷ [ total a + suc (size (strip a)) ])
+                  ((((v 0 ⊕ cn 2) ⊕ v 1) ⊕ v 2) ⊕ v 3) (((v 3 ⊕ cn 2) ⊕ v 0) ⊕ (v 1 ⊕ v 2)) refl));
+        }))
+
+  -- y で a が成り立つとき、y で必要な ⟨l⟩χ の計画をすべて作る
+  goals :
+      (a : Spf Λ) (x : World Λ) → Good {lt = lt} φ x → F x a → Many (Pend x) (modals a) (total a)
+  goals ⊤ x g f = nil
+  goals (atom p) x g f = nil
+  goals (a ⋏ b) x g f = many-app (goals a x g f.0) (goals b x g f.1)
+  goals (⟨ l ⟩ a) x g f = cons {k = zero} (turn l a x g f (goals a)) nil (le_refl _)
+
+  -- 根では、残りの式はない
+  pub record Ready (t : Spf Λ) : Type 0 where
+    pub plan : Plan lt [] t
+    pub see : Locs lt φ (items (script plan))
+    pub small : size (script plan) ≤ 4 * size t + 1
+
+  pub ready : (t : Spf Λ) → F [] t → Ready t
+  ready t f = go s.Γ s.up s.stage s.room
+    where
+      s : Settled [] true t (total t + suc (size (strip t)))
+      s =
+          settle (modals t) [] {k = zero} nil (goals t [] tt f)
+            (ground (leaf t) (see-strip t [] f) (le_refl (suc (size (strip t)))))
+            (lin (total t ∷ [ size (strip t) ]) ((cn 0 ⊕ v 0) ⊕ (v 1 ⊕ cn 1)) (v 0 ⊕ (v 1 ⊕ cn 1))
+              refl)
+
+      go : (Γ : List (Spf Λ)) {n b : ℕ}
+          → Many (Up []) Γ n
+          → Stage [] true t Γ b
+          → n + b ≤ total t + suc (size (strip t))
+          → Ready t
+      go [] {n} {b} u st h =
+          let p = land st in
+          record {
+            plan = p.plan;
+            see = p.see;
+            small = given p.small (
+                given h (
+                  given (total-le t) (
+                    lin (size (script p.plan) ∷ n ∷ b ∷ total t ∷ size (strip t) ∷ [ size t ])
+                      (((v 0 ⊕ v 2) ⊕ (v 3 ⊕ (v 4 ⊕ cn 1))) ⊕ 4 ⊛ v 5)
+                      ((((4 ⊛ v 5 ⊕ cn 1) ⊕ v 0) ⊕ (v 1 ⊕ v 2)) ⊕ (v 3 ⊕ v 4)) refl)));
+          }
+      go (y ∷ Γ) (cons u us q) st h = absurd u

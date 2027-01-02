@@ -22,7 +22,7 @@ abbrev pub ◌⊢◌ : Spf ℕ → Spf ℕ → Type 0
 a ⊢ b = Der ◌<◌ a b
 
 -- 順序を保つ付け替えで導出は移る(番号を順位に直して検査してよい理由)
-pub transfer : {Λ Λ' : Type 0} {lt : Λ → Λ → Type 0} {lt' : Λ' → Λ' → Type 0} (f : Λ → Λ')
+unfoldable pub transfer : {Λ Λ' : Type 0} {lt : Λ → Λ → Type 0} {lt' : Λ' → Λ' → Type 0} (f : Λ → Λ')
     → ((m n : Λ) → lt m n → lt' (f m) (f n))
     → {a b : Spf Λ} → Der lt a b → Der lt' (rename f a) (rename f b)
 transfer f h Id = Id
